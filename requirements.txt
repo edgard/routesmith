@@ -1,0 +1,8 @@
+gpxpy>=1.6.2
+haversine>=2.9.0
+kompy>=0.0.12
+openai>=2.14.0
+requests>=2.32.5
+requests-ratelimiter>=0.8.0
+rich>=14.2.0
+typer>=0.21.0
