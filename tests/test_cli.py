@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 import requests
 import responses
+from rich.text import Text
 from typer.testing import CliRunner
 
 from routesmith import cli
@@ -54,7 +55,9 @@ def test_help_never_starts_sync(args, account, tmp_path):
     assert result.exit_code == 0, (result.exception, result.output)
     assert not account.calls and not list(tmp_path.iterdir())
     if args[0] == "sync":
-        assert set(re.findall(r"--[a-z-]+", result.output)) == {"--help"}
+        # Rich may style the two dashes separately on a color terminal.
+        visible = Text.from_ansi(result.output).plain
+        assert set(re.findall(r"--[a-z-]+", visible)) == {"--help"}
 
 
 @pytest.mark.parametrize("args", [[], ["sync"]])
