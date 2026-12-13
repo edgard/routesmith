@@ -1,0 +1,20 @@
+{
+  "elements": [
+    {"type": "node", "id": 4, "lat": 0.005, "lon": 0.035,
+     "tags": {"name": "Too far", "tourism": "viewpoint"}},
+    {"type": "node", "id": 1, "lat": 0.0, "lon": 0.001,
+     "tags": {"name": "Łąki", "name:en": "Meadows", "place": "village"}},
+    {"type": "way", "id": 1,
+     "geometry": [{"lat":0.0015,"lon":0.05},{"lat":0.0015,"lon":0.0501},
+                  {"lat":0.0016,"lon":0.0501},{"lat":0.0015,"lon":0.05}],
+     "tags": {"name": "Zamek", "historic": "castle"}},
+    {"type": "relation", "id": 1,
+     "members": [{"type":"way","ref":20,"role":"outer",
+        "geometry":[{"lat":0.002,"lon":0.095},{"lat":0.002,"lon":0.0951}]},
+       {"type":"way","ref":21,"role":"outer",
+        "geometry":[{"lat":0.002,"lon":0.0951},{"lat":0.0021,"lon":0.095},{"lat":0.002,"lon":0.095}]}],
+     "tags": {"name": "Staw", "type":"multipolygon", "natural": "water", "water": "lake"}},
+    {"type": "node", "id": 5, "lat": 0, "lon": 0.1,
+     "tags": {"name": "   ", "tourism": "attraction"}}
+  ]
+}

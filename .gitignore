@@ -1,5 +1,4 @@
-# App specific
-routes/
+# Local configuration
 .envrc
 
 # Python
@@ -12,6 +11,7 @@ __pycache__/
 venv/
 env/
 ENV/
+.ruff_cache/
 
 # IDE
 .vscode/
@@ -19,3 +19,10 @@ ENV/
 *.swp
 *.swo
 *~
+
+# Local builds and test runs
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
