@@ -27,9 +27,18 @@ If the journal is missing or damaged, suspend scheduling and leave remote edits 
 
 Stop distributing the affected installer. Turn off automatic deletion and disable Daily sync. Stop foreground work safely and allow issued requests to finish verification. Preserve all private data before changing binaries.
 
-The [profile reopen test](verification.md#desktop-profile-reopen) covers repeated sessions of the same build. Keep the original data intact until a replacement build can read the journal. The 2.x CLI cannot open a desktop profile.
+The [profile reopen test](verification.md#desktop-profile-reopen) covers repeated sessions of the same build. Keep the original data intact until a replacement build can read the journal. The 0.x CLI cannot open a desktop profile.
 
 Follow the [release guide](release.md) to verify the checksum signature and the replacement installer. Limit activity to **History → Check status** until outstanding requests are resolved. Check every affected run before deliberately enabling scheduling or deletion again.
+
+## Replace an earlier desktop build
+
+Version 1.0 starts the desktop release series. If an earlier build has a higher version number, Windows and Ubuntu may block an in-place installation.
+
+1. Disable Daily sync and automatic deletion. Let any active work finish and resolve outstanding changes in History.
+2. Quit Routesmith and [back up the entire private data directory](#keep-the-recovery-records). Keep this copy until you have checked your library and History.
+3. [Verify the new installer](release.md#verify-a-download). On macOS replace the app in Applications. On Windows or Ubuntu remove only the installed app, keep its data, then install the new package. Leave downgrade protections enabled.
+4. Check your account, library and History before re-enabling any automation. If anything is missing, keep the backup intact and leave automation off.
 
 ## Uninstall
 

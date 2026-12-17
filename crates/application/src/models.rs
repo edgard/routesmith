@@ -68,7 +68,7 @@ impl Default for Preferences {
             output_rate: None,
             overpass: "https://overpass-api.de/api/interpreter".into(),
             wikidata: "https://www.wikidata.org/w/api.php".into(),
-            agent: "RoutesmithDesktop/0.1".into(),
+            agent: concat!("RoutesmithDesktop/", env!("CARGO_PKG_VERSION")).into(),
             geocoder: String::new(),
             private_points: false,
             nextgis: false,

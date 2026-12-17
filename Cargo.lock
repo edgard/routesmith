@@ -3202,7 +3202,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-adapters"
-version = "3.0.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "dbus-secret-service",
@@ -3225,7 +3225,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-application"
-version = "3.0.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3243,7 +3243,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-desktop"
-version = "3.0.0"
+version = "1.0.0"
 dependencies = [
  "gtk",
  "objc2-foundation",
@@ -3259,7 +3259,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-domain"
-version = "3.0.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3268,7 +3268,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-worker"
-version = "3.0.0"
+version = "1.0.0"
 dependencies = [
  "routesmith-application",
  "uuid",

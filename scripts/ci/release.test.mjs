@@ -35,30 +35,38 @@ test('the desktop, worker, workspace and lockfiles agree on the version', () => 
 test('stable download links and reviewed notes name the packaged installers', () => {
   if (desktop.prerelease) return
   const readme = source('README.md')
-  const notes = source('docs/releases/' + desktop.tag + '.md')
+  const notesPath = 'docs/releases/' + desktop.tag + '.md'
+  const notes = source(notesPath)
+  const guide = source('docs/release.md')
+  assert(readme.includes('href="' + notesPath + '"'))
+  assert(guide.includes('commits/' + desktop.tag))
+  for (const [, ref] of notes.matchAll(/github\.com\/edgard\/routesmith\/blob\/([^/]+)\//g)) {
+    assert.equal(ref, desktop.tag)
+  }
   for (const name of Object.values(desktop.installers)) {
     assert(readme.includes('https://github.com/edgard/routesmith/releases/download/' + desktop.tag + '/' + name))
     assert(notes.includes(name))
+    assert(guide.includes(name))
   }
 })
 
 test('candidate filenames use SemVer while native versions sort before stable', () => {
-  const rc = desktopVersion('3.2.1-rc.12')
-  assert.equal(rc.tag, 'v3.2.1-rc.12')
+  const rc = desktopVersion('1.2.1-rc.12')
+  assert.equal(rc.tag, 'v1.2.1-rc.12')
   assert.equal(rc.prerelease, true)
-  assert.equal(rc.stable, '3.2.1')
-  assert.equal(rc.macBuild, '3.2.1fc12')
-  assert.equal(rc.debVersion, '3.2.1~rc.12')
+  assert.equal(rc.stable, '1.2.1')
+  assert.equal(rc.macBuild, '1.2.1fc12')
+  assert.equal(rc.debVersion, '1.2.1~rc.12')
   assert.deepEqual(Object.values(rc.installers).sort(), [
-    'Routesmith_3.2.1-rc.12_amd64.deb',
-    'Routesmith_3.2.1-rc.12_universal.dmg',
-    'Routesmith_3.2.1-rc.12_x64-setup.exe',
+    'Routesmith_1.2.1-rc.12_amd64.deb',
+    'Routesmith_1.2.1-rc.12_universal.dmg',
+    'Routesmith_1.2.1-rc.12_x64-setup.exe',
   ])
   const stable = desktopVersion(rc.stable)
   assert.equal(stable.prerelease, false)
   assert.equal(stable.macBuild, stable.version)
   assert.equal(stable.debVersion, stable.version)
-  for (const version of ['v3', '3.0', '3.0.0-rc.0', '3.0.0-rc.256', '3.0.0\n', '../bin', '3.0.0+build']) {
+  for (const version of ['v1', '1.0', '1.0.0-rc.0', '1.0.0-rc.256', '1.0.0\n', '../bin', '1.0.0+build']) {
     assert.throws(() => desktopVersion(version))
   }
 })
@@ -82,7 +90,7 @@ test('only an explicit dispatch on master can request publication of this versio
     { GITHUB_EVENT_NAME: 'pull_request' },
     { GITHUB_REPOSITORY: 'fork/routesmith' },
     { GITHUB_REF: dryRun.GITHUB_REF },
-    { RELEASE_TAG: 'v2.2.0' },
+    { RELEASE_TAG: 'v0.9.0' },
     { RELEASE_TAG: desktop.tag + '\nprerelease=false' },
     { PUBLISH: undefined },
   ]) {

@@ -8,7 +8,7 @@ Find a route, compare the climbs and organize your collection on macOS, Windows 
 <p align="center">
   <a href="#download">Download</a> ·
   <a href="docs/guide.md">User guide</a> ·
-  <a href="docs/releases/v3.0.0.md">What’s new</a> ·
+  <a href="docs/releases/v1.0.0.md">What’s new</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
@@ -24,16 +24,18 @@ Find a route, compare the climbs and organize your collection on macOS, Windows 
 
 | Platform | Installer | Getting started |
 | --- | --- | --- |
-| macOS 14+ · Apple silicon and Intel | [Universal DMG](https://github.com/edgard/routesmith/releases/download/v3.0.0/Routesmith_3.0.0_universal.dmg) | Drag Routesmith into Applications and open it there. |
-| Windows 11 · x64 | [Windows setup](https://github.com/edgard/routesmith/releases/download/v3.0.0/Routesmith_3.0.0_x64-setup.exe) | Install for your user. Setup can download WebView2 if needed. |
-| Ubuntu 24.04 · x86-64 | [Debian package](https://github.com/edgard/routesmith/releases/download/v3.0.0/Routesmith_3.0.0_amd64.deb) | Open the package in your software installer. Use a graphical session with Secret Service. |
+| macOS 14+ · Apple silicon and Intel | [Universal DMG](https://github.com/edgard/routesmith/releases/download/v1.0.0/Routesmith_1.0.0_universal.dmg) | Drag Routesmith into Applications and open it there. |
+| Windows 11 · x64 | [Windows setup](https://github.com/edgard/routesmith/releases/download/v1.0.0/Routesmith_1.0.0_x64-setup.exe) | Install for your user. Setup can download WebView2 if needed. |
+| Ubuntu 24.04 · x86-64 | [Debian package](https://github.com/edgard/routesmith/releases/download/v1.0.0/Routesmith_1.0.0_amd64.deb) | Open the package in your software installer. Use a graphical session with Secret Service. |
 
 [All releases](https://github.com/edgard/routesmith/releases) · [Verify your download](docs/release.md#verify-a-download) · [Platform test coverage](docs/verification.md)
 
 The checksum manifest has a Sigstore signature. The installers lack platform code signing and macOS notarization. If your system blocks installation, keep its protections enabled and [build from source](#build-and-test).
 
 > [!IMPORTANT]
-> **Upgrading from 2.x?** Routesmith 3 replaces the CLI. Sign in again to load your plans from Komoot. The app starts fresh and leaves older settings, files and scheduled jobs alone. Disable any old automation separately to avoid overlapping changes.
+> **Moving from the 0.x CLI?** Routesmith 1.0 starts with a new desktop profile. Sign in again to load your plans from Komoot. The app leaves older settings, files and scheduled jobs alone. Disable any old automation separately to avoid overlapping changes.
+
+Already installed a desktop build with a higher version number? [Follow the reinstall steps](docs/recovery.md#replace-an-earlier-desktop-build) to keep your data.
 
 ## From a saved route to a weekend ride
 

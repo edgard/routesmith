@@ -2,7 +2,7 @@
 
 The [hosted checks](https://github.com/edgard/routesmith/actions/workflows/check.yml) and [release workflow](https://github.com/edgard/routesmith/actions/workflows/release.yml) record results for each commit. Local measurements below apply to the stated configurations. Follow the [release guide](release.md) to check a downloaded installer.
 
-## Coverage for v3.0.0
+## Coverage for v1.0.0
 
 - **Refresh.** A read-only run with an empty cache verified every returned track and matched both complete inventories. The original transient failure did not recur. [Adapter tests](../crates/adapters/src/komoot/tests.rs) reproduce mismatches, including recovery on a second read, persistent disagreement and a concurrent revision change.
 - **Platforms.** The target matrix includes both Mac architectures, Ubuntu and Windows Server 2025. An interactive Windows 11 pass and a full manual screen reader walkthrough remain outstanding. Automated layout and accessibility results cover only the paths exercised.

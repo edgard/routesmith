@@ -130,4 +130,8 @@ jobs:
           gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded"
           diff --recursive --brief installers "$RUNNER_TEMP/uploaded"
           verify_release_tag
-          gh release edit "$TAG" --verify-tag --draft=false --prerelease="$PRERELEASE"
+          if [[ "$PRERELEASE" == true ]]; then
+            gh release edit "$TAG" --verify-tag --draft=false --prerelease
+          else
+            gh release edit "$TAG" --verify-tag --draft=false --prerelease=false --latest
+          fi
