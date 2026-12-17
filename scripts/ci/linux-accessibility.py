@@ -25,13 +25,17 @@ desktop = ax.Registry.getDesktop(0)
 controls = (ax.ROLE_PUSH_BUTTON, ax.ROLE_TOGGLE_BUTTON, ax.ROLE_CHECK_BOX, ax.ROLE_SLIDER)
 
 
-def walk(node):
+def walk(node, in_document=False):
     try:
-        if node.getRole() in controls:
+        # GTK's native Close button and the History dialog's Close button
+        # share a name. Only WebKit document controls are test targets.
+        role = node.getRole()
+        in_document = in_document or role == ax.ROLE_DOCUMENT_WEB
+        if in_document and role in controls:
             yield node
         for child in node:
             if child:
-                yield from walk(child)
+                yield from walk(child, in_document)
     except Exception:
         # A document can be replaced while we walk it. The next poll starts
         # at the desktop again and still requires the exact accessible name.
@@ -105,10 +109,40 @@ def announcement(text):
     raise RuntimeError(f"No completed announcement for {text!r} after {last_message_id}")
 
 
-def key(name):
+def check_window():
     active = subprocess.check_output(["xdotool", "getwindowfocus"], text=True).strip()
     if active != window:
         raise RuntimeError("The offline window lost focus")
+
+
+def capture_library():
+    directory = os.environ.get("ROUTESMITH_CAPTURE_DIR")
+    if not directory or speech:
+        return
+    import gi
+
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import Gdk, GdkX11
+
+    # AT-SPI can announce the controls before the WebView's next paint.
+    # Read just the decorated app XID in private Xvfb, never the desktop.
+    time.sleep(0.5)
+    check_window()
+    display = Gdk.Display.open(os.environ["DISPLAY"])
+    target = GdkX11.X11Window.foreign_new_for_display(display, int(window))
+    if not target or not target.is_viewable():
+        raise RuntimeError("Offline library window is unavailable for capture")
+    width, height = target.get_width(), target.get_height()
+    image = Gdk.pixbuf_get_from_window(target, 0, 0, width, height)
+    path = Path(directory) / "window-linux.png"
+    if not image or not image.savev(str(path), "png", [], []):
+        raise RuntimeError("Failed to capture the decorated offline library window")
+    print(f"Captured offline library at {width} x {height}", flush=True)
+
+
+def key(name):
+    check_window()
     subprocess.run(["xdotool", "key", name], check=True)
 
 
@@ -141,6 +175,7 @@ if not wait("Open offline library").queryAction().doAction(0):
     raise RuntimeError("Failed to open the offline library")
 wait("View River meadows Road cycling · Tyniec")
 wait("List", pressed=True)
+capture_library()
 press("Grid")
 wait("Grid", pressed=True)
 wait("Select River meadows")

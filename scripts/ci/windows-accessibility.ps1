@@ -108,6 +108,77 @@ function Invoke-RoutesmithButton {
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+function Save-RoutesmithHostedWindow {
+    # Print only the synthetic host's HWND, including its non-client frame.
+    # Never fall back to reading screen pixels if WebView2 cannot be printed.
+    try {
+        $destination = Join-Path $env:RUNNER_TEMP 'window-windows.png'
+        Add-Type -ReferencedAssemblies 'System.Drawing.dll' -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+
+public static class RoutesmithHostedWindow {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+
+    public static Task<byte[]> Start(IntPtr window, uint pid) {
+        return Task.Run(() => Capture(window, pid));
+    }
+
+    private static byte[] Capture(IntPtr window, uint pid) {
+        uint owner;
+        Rect bounds;
+        if (window == IntPtr.Zero || !GetWindowRect(window, out bounds)) return null;
+        int w = bounds.Right - bounds.Left, h = bounds.Bottom - bounds.Top;
+        if (w < 700 || h < 500 || w > 6000 || h > 4000) return null;
+        using (var image = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
+            using (var graphics = Graphics.FromImage(image)) {
+                var dc = graphics.GetHdc();
+                try {
+                    if (GetWindowThreadProcessId(window, out owner) == 0 || owner != pid) return null;
+                    if (!PrintWindow(window, dc, 2)) return null; // PW_RENDERFULLCONTENT
+                    if (GetWindowThreadProcessId(window, out owner) == 0 || owner != pid) return null;
+                } finally { graphics.ReleaseHdc(dc); }
+            }
+            // Some graphics drivers return success but leave the WebView blank.
+            int low = 765, high = 0;
+            for (int y = h / 3; y < h * 9 / 10; y += 9) {
+                for (int x = w / 4; x < w * 9 / 10; x += 9) {
+                    var c = image.GetPixel(x, y);
+                    int sum = c.R + c.G + c.B;
+                    low = Math.Min(low, sum);
+                    high = Math.Max(high, sum);
+                }
+            }
+            if (high - low < 200) return null;
+            using (var bytes = new MemoryStream()) {
+                image.Save(bytes, ImageFormat.Png);
+                return bytes.ToArray();
+            }
+        }
+    }
+}
+'@
+        Start-Sleep -Milliseconds 500
+        $app.Refresh()
+        if ($app.HasExited -or $app.MainWindowTitle -cne 'Routesmith') { throw 'Offline window unavailable.' }
+        $capture = [RoutesmithHostedWindow]::Start($app.MainWindowHandle, $app.Id)
+        if (!$capture.Wait(5000) -or !$capture.Result) { throw 'No rendered WebView2 image was returned.' }
+        $file = [IO.File]::Open($destination, [IO.FileMode]::CreateNew)
+        try { $file.Write($capture.Result, 0, $capture.Result.Length) } finally { $file.Dispose() }
+        Write-Host 'Saved the decorated offline library window.'
+    } catch {
+        Write-Warning "Offline window image unavailable. $($_.Exception.Message)"
+    }
+}
+
 $launch = [System.Diagnostics.ProcessStartInfo]::new($executable)
 $launch.UseShellExecute = $false
 $launch.CreateNoWindow = $true
@@ -125,6 +196,11 @@ try {
     $null = Wait-RoutesmithControl 'Refresh'
     $null = Wait-RoutesmithControl 'Select River meadows' -Role ([System.Windows.Automation.ControlType]::CheckBox)
     $null = Wait-RoutesmithControl ("View River meadows Road cycling " + [char]0x00b7 + " Tyniec")
+    if ($PSCmdlet.ParameterSetName -eq 'Build' -and $env:GITHUB_ACTIONS -ceq 'true' -and
+        $env:ROUTESMITH_SMOKE_HOST -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and
+        $env:RUNNER_TEMP) {
+        Save-RoutesmithHostedWindow
+    }
     Invoke-RoutesmithButton 'Full Auto' -Navigation
     $null = Wait-RoutesmithControl 'Run Full Auto'
     Invoke-RoutesmithButton 'Library' -Navigation

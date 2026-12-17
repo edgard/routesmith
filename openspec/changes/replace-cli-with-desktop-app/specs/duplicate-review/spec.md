@@ -97,6 +97,11 @@ Automatic deletion SHALL be off on first use and after each account switch. Only
 ### Requirement: Fail closed before and after deletion
 Immediately before each removal the app MUST verify the current account, authorization, inventory, both tour details and both fresh GPX exports. It MUST durably save a private snapshot and journal entry before submitting one deletion. Only verified absence of the older tour and survival of the unchanged keeper SHALL count as success.
 
+#### Scenario: Verify absence independently
+- **WHEN** the removed tour is absent from the returned inventory
+- **THEN** require two complete matching inventories, a direct not-found response for that exact ID and an unchanged keeper with fresh tour and GPX evidence
+- **AND** a denied read, timeout or inconsistent result remains unresolved and never authorizes another deletion
+
 #### Scenario: Review a run with automatic deletion
 - **WHEN** a run with permission reaches a removal
 - **THEN** progress distinguishes checking both tracks, removal sent and verified removal, and the result separates permanent removals from reversible edits

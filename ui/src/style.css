@@ -12,6 +12,7 @@
   --tint: #eff3ea;
   --pad: 40px;
   --map-height: 412px;
+  --toolbar-inset: 24px;
   --mono: 'IBM Plex Mono', monospace;
   --rail: 320px;
   --cover: 168px;
@@ -225,6 +226,9 @@ button.secondary:not(:disabled):hover {
 @media (max-width: 1199px) {
   :root {
     --rail: 0px;
+  }
+  :root.mac-overlay {
+    --toolbar-inset: 36px;
   }
 }
 @media (max-width: 900px) {

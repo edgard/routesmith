@@ -57,10 +57,13 @@ pub fn watchdog(app: &tauri::App) {
 pub fn attach(builder: Builder<Wry>, mut context: Context<Wry>) -> (Builder<Wry>, Context<Wry>) {
     if acceptance() {
         for window in &mut context.config_mut().app.windows {
-            // Keep title bar heights outside measured viewports, and prevent
-            // macOS from suspending in-flight timers on an unattended runner.
-            // The Mac overlay is part of the actual measured client area.
-            if !cfg!(target_os = "macos") {
+            // Hosted Macs can have only 686 pt of visible height. AppKit
+            // clamps titled windows to that area. Keep the actual overlay
+            // layout and measure a borderless client on the virtual display.
+            // Interactive Mac checks retain the native controls.
+            if !cfg!(target_os = "macos")
+                || std::env::var("ROUTESMITH_SMOKE_HOST").as_deref() == Ok("github-hosted")
+            {
                 window.decorations = false;
             }
             window.background_throttling = Some(BackgroundThrottlingPolicy::Disabled);

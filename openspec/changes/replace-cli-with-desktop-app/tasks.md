@@ -117,9 +117,13 @@
 
 ## 11. Verify installed desktop releases
 
-- [ ] 11.1 Build a signed, notarized universal macOS DMG, signed Windows 11 x64 per-user installer with WebView2 handling and Ubuntu 24.04 x86-64 Debian package with WebKitGTK dependencies. Check package contents, signatures and clean launch on each target architecture.
+- [x] 11.1 Build the unsigned universal macOS DMG, Windows x64 per-user installer with WebView2 handling and Ubuntu 24.04 x86-64 Debian package with WebKitGTK dependencies. Check package contents, clean launch, removal and retained data on both Mac architectures, Windows Server 2025 and Ubuntu. Provide a separate disposable Windows 11 x64 verification kit.
 - [ ] 11.2 Exercise the named Doop flows on all three platforms at 1440 × 940, 1280 × 800 and 1024 × 720, with 150% text, both unit systems, keyboard, screen reader and reduced motion. Verify drawer, focus, scrolling, maps, covers and dialogs.
 - [x] 11.3 Run a fresh synthetic account through refresh, organize, analyze, selective save, partial restore and restart. Include archive during review, offline reopen, clear downloads, backup replacement and an account round trip. Check every count and surviving permission.
 - [x] 11.4 Run foreground and signed-in scheduled scenarios against controlled fixtures. Include withdrawal during dispatch, pending duplicates, stale bindings and interrupted restore. Gate live mutations on passing evidence, verification and consent checks on every target.
 - [x] 11.5 Document supported systems, new installation, service privacy, costs, local organization backup, independent external jobs, scheduling and recovery. Verify uninstall and failed-release procedures preserve remote routes and recovery evidence and distribute only the new desktop product.
 - [x] 11.6 Check the compact Doop references at 1280 × 800 and 1024 × 720 and test 150% text on all three platforms. Measure aligned covers, equal map heights, visible focused controls, long dialog scrolling, keyboard return and destructive cancellation.
+- [x] 11.7 Keep platform window controls native. Verify the Mac overlay against the brand, drawer, map actions and compact headers. Check desktop contrast handling and keep client measurements independent of system captions.
+- [x] 11.8 Run the local GET-only Komoot preflight. Compare both elevation sources, build an in-memory title-only request and verify unchanged membership, revision, fields and geometry. Keep live edits blocked on missing acceptance.
+
+Signing and notarization are deferred by the project owner. The [verification record](../../../docs/verification.md) distinguishes hosted checks from Windows 11 client testing and native spoken walkthroughs. The [provider guide](../../../docs/komoot-verification.md) lists the controlled trials needed before enabling live writes. No distribution or acceptance decision is implied by these checks.

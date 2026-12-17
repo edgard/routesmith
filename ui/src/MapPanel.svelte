@@ -464,7 +464,7 @@
           class="cursor"
           class:flip={cursor.x > width / 2}
           style:left={cursor.x + 'px'}
-          style:top={Math.max(96, Math.min(height - 80, cursor.y)) + 'px'}
+          style:top={'max(calc(var(--toolbar-inset) + 78px), ' + Math.min(height - 80, cursor.y) + 'px)'}
         >
           <span title={cursorLabel}>{cursorLabel}</span> <b>{distance(current.km, imperial)}</b>
         </div>
@@ -616,7 +616,7 @@
     gap: 10px;
   }
   .controls {
-    top: 24px;
+    top: var(--toolbar-inset);
     left: 24px;
     flex-wrap: wrap;
     max-width: calc(100% - 176px);
@@ -630,16 +630,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  :global(.mac-overlay) .large .controls {
-    top: 36px;
-  }
-  @media (max-width: 1199px) {
-    :global(.mac-overlay) .controls {
-      top: 36px;
-    }
+  :global(.mac-overlay) .large {
+    --toolbar-inset: 36px;
   }
   .modes {
-    top: 24px;
+    top: var(--toolbar-inset);
     right: 24px;
   }
   .modes .command {

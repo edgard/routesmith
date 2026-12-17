@@ -109,6 +109,8 @@ jobs:
           cargo test --frozen -p routesmith-application --features synthetic --test mutations
           cargo test --frozen -p routesmith-application --features synthetic --lib schedule::tests
       - name: Smoke test bundled frontend in the native WebView
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             xvfb-run -a -s '-screen 0 1600x1080x24' node scripts/ci/native-webview.mjs
@@ -118,6 +120,8 @@ jobs:
       - name: Verify offline WebKit controls through AT-SPI with Orca
         if: runner.os == 'Linux'
         timeout-minutes: 8
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
         run: |
           cargo build --frozen -p routesmith-desktop --features synthetic,custom-protocol
           bash scripts/ci/linux-accessibility.sh target/debug/routesmith-desktop
@@ -130,9 +134,21 @@ jobs:
         shell: powershell
         timeout-minutes: 8
         env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
           HTTP_PROXY: http://127.0.0.1:9
           HTTPS_PROXY: http://127.0.0.1:9
           NO_PROXY: localhost,127.0.0.1,::1
         run: ./scripts/ci/windows-accessibility.ps1
+      - name: Keep the generated library window for visual inspection
+        if: >-
+          !cancelled() && runner.environment == 'github-hosted' &&
+          (runner.os == 'Linux' || runner.os == 'Windows') &&
+          github.event_name == 'push' && github.ref == 'refs/heads/codex-desktop-verification'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Offline-window-${{ runner.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/window-${{ runner.os == 'Linux' && 'linux' || 'windows' }}.png
+          retention-days: 1
+          if-no-files-found: warn
       - name: Compile desktop with bundled UI and private worker
         run: cargo build --frozen --workspace --features routesmith-desktop/custom-protocol

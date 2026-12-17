@@ -1579,7 +1579,7 @@
   button.menu {
     position: fixed;
     right: 24px;
-    top: 24px;
+    top: var(--toolbar-inset);
     z-index: 5;
   }
   button.menu.overmap {

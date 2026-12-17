@@ -63,6 +63,7 @@ for (const scale of [100, 150]) {
       if (compact) {
         const menu = (await btn(page, 'Menu').boundingBox())!
         expect(menu.y).toBeGreaterThanOrEqual(strip.height)
+        expect(menu.y).toBe(switcher.y)
         expect(menu.x + menu.width).toBeLessThan(switcher.x)
       }
       await btn(page, 'List').click()
@@ -74,6 +75,7 @@ for (const scale of [100, 150]) {
       await expect(back).toBeVisible()
       const action = (await back.boundingBox())!
       expect(action.y).toBeGreaterThanOrEqual(compact ? 32 : strip.height)
+      expect(action.y).toBe(switcher.y)
       expect(action.x).toBeGreaterThanOrEqual(rail)
       await back.click()
       await expect(btn(page, 'View River meadows Road cycling · Tyniec')).toBeFocused()

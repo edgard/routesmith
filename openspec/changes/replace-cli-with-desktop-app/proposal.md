@@ -12,7 +12,8 @@ Riders need a desktop home for finding, comparing and organizing their planned K
 - Request read-only analysis separately. Open Review from the library for a route or queue. Protect manual and restored names. Compare suggestions against current values, choose a title or individual edits and verify only the approved changes. Keep Full Auto one action away for enabled edits across all active routes, regardless of browsing filters.
 - **BREAKING** Keep exact duplicates for review by default. Confirm the specific copy and all current losses for each manual removal. Only a separate, revocable opt-in for the current account allows unattended deletion in Full Auto, including scheduled runs.
 - Bring library preferences, automation and independent service connections together in Settings. Let riders edit the daily schedule, disconnect Komoot or remove individual provider credentials. Keep organization and recovery evidence private across sign-out. Verify each outcome in History and allow selective restoration only within the approved scope and field dependencies.
-- Follow the Routesmith identity and desktop designs and library-first prototype across all screens and dialogs.
+- Follow the Routesmith cycling identity and library-first prototype across all screens and dialogs. Keep native window controls on macOS, Windows and Linux. Preserve the reference layout inside the window.
+- Deliver unsigned verification packages with a read-only Komoot connection. Separate offline editing practice from live accounts and keep remote changes disabled until a single revision has platform and provider evidence. Defer signing and notarization to release preparation.
 
 ## Capabilities
 

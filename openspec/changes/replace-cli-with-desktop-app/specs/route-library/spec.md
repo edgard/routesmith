@@ -211,6 +211,11 @@ The app SHALL preview one filename per selected route, file count and total dist
 - **WHEN** a route's download lacks segment boundaries, elevations are partial or detail and GPX revisions or coordinates disagree
 - **THEN** segment breaks and known elevations must be verifiable against the same source revision, unknown heights remain missing and the app offers refetch or skips unverifiable files with reasons
 
+#### Scenario: Different elevation profiles
+- **WHEN** Komoot supplies the same ordered geographic samples with different planner and GPX heights
+- **THEN** the library SHALL preserve each planner height, use the matching GPX sample only where a planner height is absent and leave a height missing when both sources lack one
+- **AND** export and mutation verification MUST detect a change or disappearance in either series even under a reused revision, without rounding away discrepancies or relaxing coordinate checks
+
 ### Requirement: Large library usability
 Library SHALL remain navigable during refresh and scrolling, filtering, sorting and switching views with thousands of routes. Background work SHALL NOT change a selection by row position or replace newer results with older responses.
 

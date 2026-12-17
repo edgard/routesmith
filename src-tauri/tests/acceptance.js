@@ -148,6 +148,11 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
       const area = surface(find('main .map-panel'), name)
       near(area.height, map, name + ' height')
       checkDrag(rail || width)
+      const top = rect(find('main .map-panel > .modes')).top
+      near(top, mac && !rail ? 36 : 24, name + ' toolbar')
+      const controls = find('main .map-panel > .controls')
+      if (controls?.childElementCount) near(rect(controls).top, top, name + ' left controls')
+      if (!rail) near(rect(button('Menu')).top, top, name + ' menu')
       if (!rail) clearTitleBar(button('Menu'), 'Map menu')
       visible(find('main .footer'), name + ' actions')
     }

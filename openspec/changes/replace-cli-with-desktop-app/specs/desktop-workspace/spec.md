@@ -22,6 +22,24 @@ Routesmith SHALL install and launch as a desktop app on macOS, Windows and Linux
 - **WHEN** a connected rider reopens the app
 - **THEN** the app opens that account's All routes in the saved view, defaulting to List, without starting maintenance
 
+### Requirement: Native window controls
+The desktop SHALL retain native window controls, resizing and platform shortcuts. It MUST present the product as Routesmith, reserve space for controls and respect system contrast settings. All reference dimensions SHALL describe the client area.
+
+#### Scenario: Integrated Mac window
+- **WHEN** a rider opens Welcome, Library, a drawer or a map on macOS
+- **THEN** the native traffic lights overlay the top left without a second title strip and the brand, heading and map actions clear those controls
+- **AND** dragging the Welcome background, brand or top strip moves the window without capturing button presses or gestures inside the map
+
+#### Scenario: Windows and Linux decoration
+- **WHEN** the app opens on Windows 11 or a GTK desktop
+- **THEN** a pine caption with light text uses the native Windows buttons and snap behavior or the GTK header with the desktop's button order
+- **AND** high contrast or unavailable color support preserves system styling and the title bar consumes no space inside the reference layout
+
+#### Scenario: Compact and expanded overlays
+- **WHEN** the Mac window is narrower than 1200 px or a map expands across the window
+- **THEN** the map's left and right control groups and any visible Menu share a 36 px top inset, with the original horizontal padding
+- **AND** resize, zoom, drawer dismissal and switching views preserve context and keyboard access
+
 ### Requirement: Library-first navigation
 The desktop SHALL keep Library and Full Auto as distinct destinations. Its sidebar SHALL provide All routes, Favorites, Archive, smart folders, folders, tags, Duplicates with the pending pair count, History and Settings. Review SHALL be contextual to the library. Navigation alone MUST NOT initiate paid analysis, remote changes or permission changes.
 

@@ -209,6 +209,11 @@ The system SHALL preserve each retained tour's identity, track, elevation, direc
 - **THEN** only that leg splits at the sample and undo rejoins the exact original leg if still safe
 - **AND** ambiguous samples, unsupported legs and later conflicting edits prevent the operation
 
+#### Scenario: Incomplete planner evidence
+- **WHEN** there is a pending provider route update, an unsupported reference, incomplete coordinates or an unmatched timeline visit
+- **THEN** the app MUST refuse a planner replacement and never attempt a replan
+- **AND** a separately approved text-only request must send only selected text fields, on the same ID, with fresh route checks and independent readback
+
 #### Scenario: Unexpected route change
 - **WHEN** a planner save returns altered geometry or its result cannot be established
 - **THEN** the app records an unresolved action, stops further writes and reports the affected tour without an automatic retry
