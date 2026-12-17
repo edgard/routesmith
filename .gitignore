@@ -25,7 +25,7 @@
 /test-results/
 /playwright-report/
 
-# Local tools and generated files left by 0.x checkouts
+# Local tools and generated files left by 0.x CLI checkouts
 .venv/
 __pycache__/
 /*.egg-info/

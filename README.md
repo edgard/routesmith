@@ -33,7 +33,9 @@ Find a route, compare the climbs and organize your collection on macOS, Windows 
 The checksum manifest has a Sigstore signature. The installers lack platform code signing and macOS notarization. If your system blocks installation, keep its protections enabled and [build from source](#build-and-test).
 
 > [!IMPORTANT]
-> **Upgrading from 0.x?** Routesmith 1.0 replaces the CLI. Sign in again to load your plans from Komoot. The app starts fresh and leaves older settings, files and scheduled jobs alone. Disable any old automation separately to avoid overlapping changes.
+> **Moving from the 0.x CLI?** Routesmith 1.0 starts with a new desktop profile. Sign in again to load your plans from Komoot. The app leaves older settings, files and scheduled jobs alone. Disable any old automation separately to avoid overlapping changes.
+
+Already installed a desktop build with a higher version number? [Follow the reinstall steps](docs/recovery.md#replace-an-earlier-desktop-build) to keep your data.
 
 ## From a saved route to a weekend ride
 

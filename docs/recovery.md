@@ -31,6 +31,15 @@ The [profile reopen test](verification.md#desktop-profile-reopen) covers repeate
 
 Follow the [release guide](release.md) to verify the checksum signature and the replacement installer. Limit activity to **History → Check status** until outstanding requests are resolved. Check every affected run before deliberately enabling scheduling or deletion again.
 
+## Replace an earlier desktop build
+
+Version 1.0 starts the desktop release series. If an earlier build has a higher version number, Windows and Ubuntu may block an in-place installation.
+
+1. Disable Daily sync and automatic deletion. Let any active work finish and resolve outstanding changes in History.
+2. Quit Routesmith and [back up the entire private data directory](#keep-the-recovery-records). Keep this copy until you have checked your library and History.
+3. [Verify the new installer](release.md#verify-a-download). On macOS replace the app in Applications. On Windows or Ubuntu remove only the installed app, keep its data, then install the new package. Leave downgrade protections enabled.
+4. Check your account, library and History before re-enabling any automation. If anything is missing, keep the backup intact and leave automation off.
+
 ## Uninstall
 
 1. In **Settings → Automation**, disable Daily sync and confirm that no job or next run is shown. Turn off automatic deletion. If the task is stale, use the app’s repair or removal action. Each OS user with a registration should do this in their own session.

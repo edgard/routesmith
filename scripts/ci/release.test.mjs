@@ -35,10 +35,18 @@ test('the desktop, worker, workspace and lockfiles agree on the version', () => 
 test('stable download links and reviewed notes name the packaged installers', () => {
   if (desktop.prerelease) return
   const readme = source('README.md')
-  const notes = source('docs/releases/' + desktop.tag + '.md')
+  const notesPath = 'docs/releases/' + desktop.tag + '.md'
+  const notes = source(notesPath)
+  const guide = source('docs/release.md')
+  assert(readme.includes('href="' + notesPath + '"'))
+  assert(guide.includes('commits/' + desktop.tag))
+  for (const [, ref] of notes.matchAll(/github\.com\/edgard\/routesmith\/blob\/([^/]+)\//g)) {
+    assert.equal(ref, desktop.tag)
+  }
   for (const name of Object.values(desktop.installers)) {
     assert(readme.includes('https://github.com/edgard/routesmith/releases/download/' + desktop.tag + '/' + name))
     assert(notes.includes(name))
+    assert(guide.includes(name))
   }
 })
 
