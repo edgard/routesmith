@@ -47,11 +47,6 @@
   }: Props = $props()
   const registration = $derived(snapshot.schedule)
   const enabled = $derived(!!registration?.enabled)
-  const blocked = $derived(
-    !snapshot.synthetic &&
-      !snapshot.connected &&
-      (!!categories(snapshot.preferences) || snapshot.policy.enabled),
-  )
   let scheduleError = $state('')
   const tabs = [
     { key: 'library', name: 'Library & data', icon: Library },
@@ -120,7 +115,7 @@
     } else change(key)
   }
   async function register(value?: boolean) {
-    if (saving || (value && (dirty || blocked || !registration?.available))) return
+    if (saving || (value && (dirty || !registration?.available))) return
     saving = true
     scheduleError = ''
     try {
@@ -301,10 +296,7 @@
       <div>
         <h3>Daily sync</h3>
         <p>{scheduleLabel(registration)}</p>
-        {#if dirty}<p>Save or revert these changes before enabling a schedule.</p>
-        {:else if blocked}<p>
-            Connected accounts can schedule checks with all edits and deletion turned off.
-          </p>{/if}
+        {#if dirty}<p>Save or revert these changes before enabling a schedule.</p>{/if}
       </div>
       <div class="field-pair">
         <input type="time" aria-label="Daily sync time" required bind:value={draft.time} disabled={saving} />
@@ -314,7 +306,7 @@
           role="switch"
           aria-checked={enabled}
           aria-label="Daily sync"
-          disabled={saving || (!enabled && (!registration?.available || dirty || blocked))}
+          disabled={saving || (!enabled && (!registration?.available || dirty))}
           onclick={() => show('schedule')}>{enabled ? 'On' : 'Off'}<span></span></button
         >
       </div>
@@ -405,9 +397,9 @@
       <p>
         {categories(snapshot.preferences)
           ? 'Edit ' + categories(snapshot.preferences) + ' on all active routes, including private rides.'
-          : 'Checks only. No paid editing analysis.'}
+          : 'No automatic edits or paid analysis.'}
       </p>
-      {#if snapshot.preferences.titles || snapshot.preferences.stops}
+      {#if !snapshot.synthetic && (snapshot.preferences.titles || snapshot.preferences.stops)}
         {#if snapshot.preferences.titles}
           <p>
             {snapshot.preferences.ai} · {snapshot.preferences.model}. Route facts and place names may reveal
@@ -428,7 +420,6 @@
           ? 'The next run can permanently remove older exact copies.'
           : 'Enabling or repairing the job never grants deletion.'}
       </p>
-      {#if blocked}<p>Turn off automatic edits and deletion before registering a connected account.</p>{/if}
       {#if dirty}<p>Save or revert unsaved preferences before enabling a schedule.</p>{/if}
       {#if scheduleError}<p role="alert">{scheduleError}</p>{/if}
     </div>
@@ -441,7 +432,7 @@
         >
       {/if}
       {#if !enabled && registration?.available}
-        <button class="primary" disabled={saving || dirty || blocked} onclick={() => register(true)}>
+        <button class="primary" disabled={saving || dirty} onclick={() => register(true)}>
           {registration.state === 'repair'
             ? 'Repair registration'
             : registration.state === 'suspended'

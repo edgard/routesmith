@@ -1,5 +1,4 @@
-//! Reviewed one-use operations. Only the isolated development account can
-//! dispatch until the connected transport passes platform acceptance.
+//! Reviewed one-use operations and account-bound Full Auto plans.
 use crate::{
     Inventory, Preferences, Run, Snapshot,
     maintenance::{Field, Intent, Journal, Operation, Selection, State, changes, current},
@@ -25,7 +24,6 @@ pub use history::retain;
 pub use restore::{prepare_restore, prepare_resume};
 
 type Result<T> = std::result::Result<T, String>;
-const LOCKED: &str = "Connected Komoot changes are disabled pending platform verification.";
 const STALE: &str =
     "Route, policy or evidence changed. Review the current library and confirm again.";
 const EMPTY: &str = "Choose at least one eligible change.";

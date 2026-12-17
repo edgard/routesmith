@@ -1,8 +1,7 @@
 //! Manual, test-binary-only contract check. No CLI, IPC or worker entry point.
 //! Pin one private tour with GETs first. A write never resolves a selector.
 use super::{
-    CHANGED, CONNECTED_ACCEPTED, Evidence, Planner, Prepared, Readback, Receipt, Request, Result,
-    Route, Session, write_client,
+    CHANGED, Evidence, Planner, Prepared, Readback, Receipt, Request, Result, Route, Session,
 };
 use crate::{
     komoot::{client, controlled::inspect, list, valid_id},
@@ -283,9 +282,7 @@ impl Trial {
     fn send(&mut self, desktop: &Store, writer: &Writer<'_>, session: &Session) -> Result<()> {
         let evidence = self.observe(session, desktop, true)?;
         let (patch, pending) = self.prepare(&evidence)?;
-        let http = write_client()?;
-        let req = patch.build(&http, session)?;
-        let staged = Prepared::stage(move || async move {
+        let staged = patch.prepare_with(session, |http, req| async move {
             let response = http.execute(req).await.ok()?;
             println!(
                 "Komoot title PATCH returned HTTP {}.",
@@ -337,7 +334,6 @@ fn private_title() -> Result<()> {
     let op = env::var("ROUTESMITH_QA_TITLE").unwrap_or_default();
     if env::var_os("CI").is_some()
         || env::var_os("GITHUB_ACTIONS").is_some()
-        || CONNECTED_ACCEPTED
         || !matches!(
             op.as_str(),
             "once" | "pin" | "round-trip" | "check" | "restore"

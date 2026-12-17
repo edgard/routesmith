@@ -21,10 +21,9 @@ export type Work =
 export type Scoped =
   | { type: 'disconnect' | 'clear' | 'grant' | 'backup' | 'replace' | 'map' }
   | Plan
-  | { type: 'analyze' | 'auto'; nonce: number }
+  | { type: 'refresh' | 'analyze' | 'auto'; nonce: number }
   | { type: 'resolve'; run: string; end: boolean }
   | { type: 'schedule'; enabled: boolean }
-  | { type: 'refresh'; checks: boolean; nonce: number }
   | { type: 'preferences'; prefs: Preferences }
   | { type: 'edit'; edit: Edit }
   | { type: 'export'; ids: string[] }

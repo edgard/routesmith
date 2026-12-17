@@ -158,42 +158,27 @@ fn text_patch_without_initial_planner_still_requires_matching_independent_gpx() 
 }
 
 #[test]
-fn each_platform_must_accept_the_same_full_revision() {
-    let sha = Some("abcdef0123456789abcdef0123456789abcdef01");
-    let different = Some("abcdef0123456789abcdef0123456789abcdef02");
-    assert!(matrix_passed(sha, [sha; 3]));
-    for bad in [
-        None,
-        Some(""),
-        Some("abc"),
-        Some("0000000000000000000000000000000000000000"),
-        Some("ABCDEFGH12345678ABCDEFGH12345678ABCDEFGH"),
+fn refuses_cross_account_and_fixture_requests_before_staging() {
+    let before = evidence("7");
+    let mut desired = before.route.clone();
+    desired.title = "Updated".into();
+    for (request, account) in [
+        (Request::edit("42", &before, &desired, None).unwrap(), "8"),
+        (
+            Request::fixture_edit("42", &before, &desired, None).unwrap(),
+            "42",
+        ),
     ] {
-        assert!(!matrix_passed(bad, [bad; 3]));
-    }
-    for job in 0..3 {
-        for missing in [None, different] {
-            let mut reports = [sha; 3];
-            reports[job] = missing;
-            assert!(!matrix_passed(sha, reports));
-        }
+        let session = Session::from_token(account, "fixture".into()).unwrap();
+        let result = request.prepare_with(&session, |_, _| async {
+            panic!("forbidden request reached sender")
+        });
+        assert_eq!(result.err().as_deref(), Some(CHANGED));
     }
 }
 
 #[test]
-#[ignore = "CI explicitly runs this with the four accepted build revisions"]
-fn enabled_acceptance_requires_connected_transport() {
-    let revision = std::env::var("ROUTESMITH_BUILD_SHA").expect("missing acceptance revision");
-    assert_eq!(option_env!("ROUTESMITH_BUILD_SHA"), Some(revision.as_str()));
-    assert!(
-        std::hint::black_box(CONNECTED_ACCEPTED),
-        "connected transport was compiled disabled"
-    );
-    compiled_dispatch_only_uses_the_controlled_sender_and_never_retries();
-}
-
-#[test]
-fn compiled_dispatch_only_uses_the_controlled_sender_and_never_retries() {
+fn dispatches_patch_put_and_delete_once_with_injected_sender() {
     let session = Session::from_token("42", "fixture".into()).unwrap();
     let before = evidence("7");
     let mut desired = before.route.clone();
@@ -207,40 +192,38 @@ fn compiled_dispatch_only_uses_the_controlled_sender_and_never_retries() {
     });
     let planner = Request::edit("42", &before, &desired, None).unwrap();
     let remove = Request::remove("42", &before, &evidence("9")).unwrap();
-    for (req, reply, expected) in [
-        (patch, Some(StatusCode::OK), Receipt::Sent),
+    for (req, method, reply, expected) in [
+        (patch, Method::PATCH, Some(StatusCode::OK), Receipt::Sent),
         (
             planner,
+            Method::PUT,
             Some(StatusCode::PRECONDITION_FAILED),
             Receipt::Rejected,
         ),
-        (remove, None, Receipt::Uncertain),
+        (remove, Method::DELETE, None, Receipt::Uncertain),
     ] {
-        let method = req.method.clone();
         let body = wire(&req, method.clone());
         let (sender, captured) = std::sync::mpsc::channel();
-        let result = req.prepare_with(&session, move |_client, request| async move {
-            sender.send(request).unwrap();
-            reply
-        });
+        let prepared = req
+            .prepare_with(&session, move |_client, request| async move {
+                sender.send(request).unwrap();
+                reply
+            })
+            .unwrap();
         assert!(captured.try_recv().is_err());
-        if CONNECTED_ACCEPTED {
-            assert_eq!(result.unwrap().submit().unwrap().wait(), expected);
-            // Assert on the caller thread: a transport panic is itself an
-            // uncertain receipt and must never make this fixture pass.
-            let request = captured.try_recv().unwrap();
-            assert_eq!(request.method(), method);
-            assert_eq!(request.url().as_str(), TOUR_URL);
-            assert!(request.headers()[reqwest::header::AUTHORIZATION].is_sensitive());
-            assert_eq!(
-                request
-                    .body()
-                    .map(|b| serde_json::from_slice::<Value>(b.as_bytes().unwrap()).unwrap()),
-                body
-            );
-        } else {
-            assert_eq!(result.err().unwrap(), LOCKED);
-        }
+        assert_eq!(prepared.submit().unwrap().wait(), expected);
+        // Assert on the caller thread: a transport panic is itself an
+        // uncertain receipt and must never make this fixture pass.
+        let request = captured.try_recv().unwrap();
+        assert_eq!(request.method(), method);
+        assert_eq!(request.url().as_str(), TOUR_URL);
+        assert!(request.headers()[reqwest::header::AUTHORIZATION].is_sensitive());
+        assert_eq!(
+            request
+                .body()
+                .map(|b| serde_json::from_slice::<Value>(b.as_bytes().unwrap()).unwrap()),
+            body
+        );
         assert!(captured.try_recv().is_err());
     }
 }

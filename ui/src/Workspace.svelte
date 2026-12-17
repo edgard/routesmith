@@ -78,7 +78,7 @@
     request: <T>(a: Scoped) => Promise<T>
     mutate: (a: Scoped) => Promise<boolean>
     load: () => Promise<void>
-    refresh: (checks?: boolean) => Promise<boolean>
+    refresh: () => Promise<boolean>
     login: (email: string, password: string) => Promise<boolean>
     revoke: () => Promise<void>
     busy: boolean
@@ -121,8 +121,7 @@
   const pending = $derived(
     snapshot.history.find((item) => item.status === 'paused' || item.status === 'unresolved'),
   )
-  const writeAccess = $derived(snapshot.synthetic || snapshot.connected)
-  const writable = $derived(!!writeAccess && !busy && !offline)
+  const writable = $derived(!busy && !offline)
   const canEdit = $derived(writable && !pending)
   const lib = $derived(project(snapshot, suggestions)),
     prefs = $derived(snapshot.preferences),
@@ -695,10 +694,7 @@
     token = preview.token
     ask(
       title,
-      a.type === 'grant' && !writeAccess
-        ? preview.message +
-            '\n\nConnected changes are disabled in this build. You can withdraw permission at any time.'
-        : preview.message,
+      preview.message,
       label,
       async () => {
         token = undefined
@@ -746,15 +742,16 @@
     }
   }
   function showSwitch() {
+    if (snapshot.synthetic) {
+      info('Offline sample', 'This session uses generated routes and cannot connect to Komoot.')
+      return
+    }
     email = ''
     password = ''
     popup = 'switch'
   }
   async function runCheck() {
-    if (!writeAccess) {
-      if (await refresh(true)) history(null)
-      return
-    }
+    if (!canEdit || working || activity) return
     if (!snapshot.synthetic && prefs.titles) {
       const available = await attempt(() =>
         request<boolean>({ type: 'provider', provider: 'ai', change: false, key: null }),
@@ -1064,10 +1061,12 @@
         onconnect={showSwitch}
         ondisconnect={() =>
           ask(
-            'Disconnect Komoot?',
-            'Remove the Komoot session for ' +
-              snapshot.account +
-              ' and revoke automatic deletion. Local records stay private until you sign in again. Other service keys stay in the vault. No Komoot routes are changed.',
+            snapshot.synthetic ? 'Disconnect the offline sample?' : 'Disconnect Komoot?',
+            snapshot.synthetic
+              ? 'Return to the welcome screen. No Komoot account is connected.'
+              : 'Remove the Komoot session for ' +
+                  snapshot.account +
+                  ' and revoke automatic deletion. Local records stay private until you sign in again. Other service keys stay in the vault. No Komoot routes are changed.',
             'Disconnect',
             async () => {
               await mutate({ type: 'disconnect' })
@@ -1266,7 +1265,7 @@
     {#snippet actions()}{@render cancel()}
       <button
         class={snapshot.policy.enabled && lib.pairs.length ? 'danger' : 'primary'}
-        disabled={busy || !!pending}
+        disabled={!canEdit}
         onclick={() => begin('auto', { type: 'auto' })}
       >
         {snapshot.policy.enabled && lib.pairs.length
@@ -1373,7 +1372,6 @@
               >
             </div>
           {/each}
-          {#if !writeAccess}<p>Saving edits to a connected account is unavailable in this build.</p>{/if}
           <button class="link" onclick={() => focus && review(focus)}
             >Review route <ArrowRight size={16} /></button
           >{/if}

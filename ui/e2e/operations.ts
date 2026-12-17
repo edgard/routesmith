@@ -56,7 +56,13 @@ export function installOperations() {
           s.account +
           ' · ' +
           (a.type === 'remove'
-            ? 'Keep ' + a.keeper + ' and permanently remove ' + a.copy
+            ? 'Keep ' +
+              a.keeper +
+              ' and permanently remove ' +
+              routes.find((r) => r.id === a.copy)?.title +
+              ' (' +
+              a.copy +
+              ')'
             : a.fields.join(', ')),
       }
     }
@@ -142,7 +148,7 @@ export function installOperations() {
             stop: protection ? null : label,
             protection,
             waypoint: protection ? null : { ...peak, name: label },
-            reason: 'Offline sample generated from recorded tracks.',
+            reason: 'Generated from recorded tracks.',
           } satisfies Suggestion
         }
         run.proposed = 5

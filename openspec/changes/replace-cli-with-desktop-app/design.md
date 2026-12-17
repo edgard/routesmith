@@ -57,7 +57,8 @@ Use the Routesmith canvas, its cycling identity guidelines and the interactive p
 | Advanced · Models and pricing · Maps and location sharing | Endpoint-specific setup, privacy, local maps, rates and device paths |
 | Checks only · Deletion only · Withdraw during a run · Keep both | Independent scheduling, reversible edit categories and permission, temporary deferral and safe withdrawal |
 | Check status · Confirm exact scope · Verified restore · Remaining edits | Readback before explicit resume, archived route exception, partial restore and original-run link |
-| [History status check](https://doop.edgard.org/c/4NdXE81-e1?frame=CNRN9_Eh-G) | A read-only installation can inspect the original pending request for the connected account. Keep one run and its cost through restart. Check status can read the result but cannot resend, restore or delete. |
+| [History status check](https://doop.edgard.org/c/4NdXE81-e1?frame=CNRN9_Eh-G) | Inspect the original pending request for the connected account. Keep one run and its cost through restart. Check status can read the result but cannot resend, restore or delete. |
+| [Full Auto with edits off](https://doop.edgard.org/c/4NdXE81-e1?frame=-itXQBzfjD) | With all three editing categories and automatic deletion off, Check routes runs without AI or remote changes. Review and eligible restores stay available independently. |
 | Empty · Offline · Archive map · By distance · Changed favorite | Persistent refresh outcomes, excluded routes, matching tracks and a named comparison reference |
 | Review in miles · Manual title · After removal · Review History | Queue membership and units, protected decisions, partial saves and the resulting field history |
 | Disconnect · Missing AI key · Remove key · Schedule status | Independent services, empty credentials, verified registration and binding changes |
@@ -221,7 +222,9 @@ Under the writer lock check revision, enabled state, binding and current due slo
 
 ### Verification builds and provider evidence
 
-Separate three cases. Preview uses generated data in disposable storage. The default application connects to an account for reads, local organization and exports, with remote changes disabled. A connected build needs independent platform approvals on the exact packaged revision and the [controlled Komoot trials](../../../docs/komoot-verification.md). A connected session alone grants no permission to mutate a tour. Never record a rider's identity, title, raw provider document, geometry or credentials in test reports.
+Preview uses generated data in disposable storage. The standard desktop and worker include all supported Komoot operations on every platform. Sign-in, library refresh, analysis and status checks never submit edits. The app validates the rider's decision, account, scope and current evidence before sending a change. The worker also validates the scheduled registration. A registration created for a different worker policy requires explicit rebinding. Daily sync and automatic deletion start off and require distinct opt-ins.
+
+Test the production request path with an injected sender for text changes (PATCH), planner changes (PUT) and exact duplicate removal (DELETE). Keep installer tests offline with respect to Komoot. Document [controlled Komoot trials](../../../docs/komoot-verification.md) separately from automated coverage. Build metadata and test results confer no authority over a rider's routes. Never record a rider's identity, title, raw provider document, geometry or credentials in test reports.
 
 An ignored local adapter test can verify a temporary title and its inverse under explicit rider authorization. It is absent from both shipped binaries. Resolve any rider-authorized selection to one numeric account and one owned private planned route during read-only discovery. Keep a separate private trial journal, check both names for conflicts and hold the desktop writer lock. Each title-only request requires fresh evidence and a durable pending checkpoint. Require an independent readback with a new revision before restoring the original name. Reconcile uncertain outcomes with reads only. This trial cannot approve other fields, enable automatic changes or remove a route.
 
@@ -243,6 +246,6 @@ Read full tour details on both sides of the independent GPX request. Bind the pa
 ## Release and recovery
 
 1. Build new desktop and worker binaries from new sources. Start with read-only discovery and interactive synthetic accounts. Validate the design against the named Doop flows, including failure states and accessibility.
-2. Keep live mutation adapters gated until deterministic tests cover field ownership, consent, deletion, readback, interruptions and rollback scope. Exercise both foreground and signed-in background operation on each target OS.
+2. Verify field ownership, consent, deletion, readback, interruptions and rollback scope with deterministic tests. Exercise both foreground and signed-in background operation on each target OS.
 3. Test clean installation, first connection, per-user storage isolation, scheduler repair and removal. For a separately authorized future release, verify signed packages and publish only desktop deliverables with documented runtime requirements. Instructions explain that independent jobs remain outside this app.
 4. If a release fails, stop its own jobs, keep journals intact and disable new writes. Reconcile already-sent requests using a verified desktop build. Offer History restoration only for eligible fields. Uninstallation never alters remote routes.

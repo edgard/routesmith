@@ -190,7 +190,7 @@
             {#if local(pair.copy)}<li>Local organization · {local(pair.copy)}</li>{/if}
             <li>Any opportunity to restore edits to this copy. Nothing transfers to the keeper.</li>
           </ul>
-          <p class="notice">Preview only. Permanent removal is unavailable for this account.</p>
+          <p class="notice">Preview only. Finish any pending work and refresh before deleting.</p>
         {:else}
           <p>Deferring this decision leaves the pair in Duplicates. No changes will be made now.</p>
         {/if}

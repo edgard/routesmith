@@ -23,15 +23,12 @@ const system = {
 }[process.platform]
 assert(system, 'Use a native desktop runner')
 const bundleDir = join(target, system.target, 'release', 'bundle')
-const accepted = process.argv[2] === '--accepted'
-assert.deepEqual(process.argv.slice(2), accepted ? ['--accepted'] : [])
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+assert.equal(process.argv.length, 2, 'The unsigned package build takes no arguments')
 const env = {
-  ...packagingEnvironment(process.env, accepted, accepted ? git('rev-parse', 'HEAD') : ''),
+  ...packagingEnvironment(process.env),
   CI: 'true',
   CARGO_TARGET_DIR: target,
 }
-if (accepted) assert.equal(git('status', '--porcelain'), '', 'Release checkout must be clean')
 const run = (program, ...args) => execFileSync(program, args, { cwd: root, env, stdio: 'inherit' })
 const read = (program, ...args) => execFileSync(program, args, { cwd: root, env, encoding: 'utf8' }).trim()
 const binary = (arch) => sidecar + '-' + arch + exe

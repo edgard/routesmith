@@ -104,9 +104,6 @@ fn profile(store: &Store, prefs: &Preferences) -> Result<String> {
     serde_json::to_string(&(
         store.data_dir(),
         store.cache_dir(),
-        // Moving between read-only and accepted builds changes what the
-        // worker may do. Require the rider to rebind before it can run.
-        routesmith_adapters::komoot::transport::CONNECTED_ACCEPTED,
         &prefs.ai,
         &prefs.model,
         &prefs.analyst,
@@ -118,18 +115,6 @@ fn profile(store: &Store, prefs: &Preferences) -> Result<String> {
         prefs.nextgis,
     ))
     .map_err(|_| STALE.into())
-}
-
-pub(crate) fn verify_policy(
-    enabled: bool,
-    can_edit: bool,
-    prefs: &Preferences,
-    deletion: bool,
-) -> Result<()> {
-    if enabled && !can_edit && (prefs.titles || prefs.descriptions || prefs.stops || deletion) {
-        return Err("This build can schedule checks only. Turn off daily sync before allowing edits or deletion, or keep all four options off.".into());
-    }
-    Ok(())
 }
 
 pub fn status(store: &Store, prefs: &Preferences) -> Result<Status> {

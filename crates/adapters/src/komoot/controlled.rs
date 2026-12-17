@@ -1,4 +1,4 @@
-//! Local GET-only contract probe. Never run on CI or with a write-enabled build.
+//! Local GET-only contract probe. Never run on CI.
 //! Read only the chosen private route in detail. Don't log the account, IDs,
 //! coordinates, request body, provider response or vault entry.
 use super::{Route, Session, client, list, track, transport, valid_id};
@@ -31,11 +31,8 @@ pub(super) fn inspect(session: &Session, summary: &Route) -> Result<Route, Strin
 #[ignore = "manual read-only check using the desktop session and an explicitly selected private tour"]
 fn read_only_preflight() -> Result<(), String> {
     use std::env;
-    if env::var_os("CI").is_some()
-        || env::var_os("GITHUB_ACTIONS").is_some()
-        || transport::CONNECTED_ACCEPTED
-    {
-        return Err("Use a local read-only build outside CI.".into());
+    if env::var_os("CI").is_some() || env::var_os("GITHUB_ACTIONS").is_some() {
+        return Err("Run this read-only check locally outside CI.".into());
     }
     let expected = env::var("ROUTESMITH_QA_ACCOUNT").unwrap_or_default();
     let target = env::var("ROUTESMITH_QA_ROUTE").unwrap_or_default();

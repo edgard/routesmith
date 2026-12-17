@@ -105,7 +105,6 @@ export type Snapshot = {
   account: string
   version: string
   synthetic: boolean
-  connected?: boolean
   inventory: { routes: Omit<Route, keyof Assignment | 'status'>[]; refreshed: number | null }
   organization: { collections: Collection[]; assignments: Record<string, Assignment> }
   preferences: Preferences

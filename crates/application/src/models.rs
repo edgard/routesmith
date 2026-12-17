@@ -188,7 +188,6 @@ pub struct Snapshot {
     pub cache: String,
     pub bytes: u64,
     pub synthetic: bool,
-    pub connected: bool,
     pub suggestions: std::collections::BTreeMap<String, Suggestion>,
     pub analyzed: Vec<String>,
     pub schedule: crate::schedule::Status,

@@ -2,7 +2,7 @@
 
 ## If a run stops
 
-1. Open History for the correct Komoot account. An interrupted request may already have reached Komoot. Choose **Check status**. This works even in a read-only build and never submits the original change again. Refresh and Analyze preserve ownership of the affected fields until verification finishes.
+1. Open History for the correct Komoot account. An interrupted request may already have reached Komoot. Choose **Check status**. It reads the result and never submits the original change again. Refresh and Analyze preserve ownership of the affected fields until verification finishes.
 2. If verification is inconclusive, leave that run unresolved. Check your connection, reconnect the same account if needed, and check again. A timeout alone cannot show whether a save happened. Avoid another client editing that ride until you know the result.
 3. Use **Resume** only for the remaining approved restore operations you still want. Check any archived rides named in the preview. **End remaining work** releases unissued work after outstanding requests are accounted for. It leaves verified changes in place. Run details retain the reasons for any fields skipped at preview, even after a restart. A skipped field needs a new review before another restore.
 4. To undo another field, open the original run and approve that field separately. Recoverable edits require a matching current state. Permanent deletions cannot be undone. Resolved records and deletion checkpoints expire after 365 days. Unresolved evidence and active protections survive retention.
@@ -25,7 +25,7 @@ If the journal is missing or damaged, suspend scheduling and leave remote edits 
 
 ## If a build fails
 
-Stop distributing the affected installer. Turn off automatic deletion and disable Daily sync. Stop foreground work safely and allow issued requests to finish verification. Preserve all private data before changing binaries. A build without platform approval blocks new writes. Use a verified build of this desktop product that can read the existing journal to resolve outstanding requests. Check every affected run in History before deliberately enabling scheduling or deletion again. Avoid downgrading across an incompatible data format.
+Stop distributing the affected installer. Turn off automatic deletion and disable Daily sync. Stop foreground work safely and allow issued requests to finish verification. Preserve all private data before changing binaries. Use a verified build of this desktop product that can read the existing journal. Limit activity to **History → Check status** until outstanding requests are resolved. Check every affected run before deliberately enabling scheduling or deletion again. Avoid downgrading across an incompatible data format.
 
 ## Uninstall
 

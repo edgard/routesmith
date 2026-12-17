@@ -209,14 +209,14 @@
       busy = false
     }
   }
-  async function refresh(checks = false) {
+  async function refresh() {
     if (!snapshot || busy) return false
     busy = true
     progress = null
     error = ''
     nonce = crypto.getRandomValues(new Uint32Array(1))[0]
     try {
-      await request({ type: 'refresh', checks, nonce })
+      await request({ type: 'refresh', nonce })
       await load()
       offline = ''
       return true

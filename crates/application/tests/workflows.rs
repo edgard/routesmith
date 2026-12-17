@@ -20,7 +20,7 @@ fn scope(s: &Snapshot) -> Scope {
 fn setup() -> (Desktop, Snapshot) {
     let app = Desktop::open().unwrap();
     app.connect(None, String::new(), String::new()).unwrap();
-    app.refresh(&scope(&state(&app)), false, |_| {}).unwrap();
+    app.refresh(&scope(&state(&app)), |_| {}).unwrap();
     let s = state(&app);
     (app, s)
 }
@@ -136,7 +136,7 @@ fn refresh_before_status_check_preserves_ownership_for_save_and_restore() -> Tes
         let interrupted = state(&reopened);
         let run = &interrupted.history[0];
         assert_eq!(run.status, "unresolved");
-        reopened.refresh(&scope(&interrupted), false, |_| {})?;
+        reopened.refresh(&scope(&interrupted), |_| {})?;
         let refreshed = state(&reopened);
         let changed = &refreshed.inventory.routes[0];
         assert_ne!(changed.title, prior.inventory.routes[0].title);
@@ -190,7 +190,7 @@ fn auto_observation_failure_keeps_verified_changes_and_restore_in_one_run() -> T
                 .iter()
                 .any(|c| c.status == "applied" && c.restorable)
         );
-        app.refresh(&scope(&after), false, |_| {})?;
+        app.refresh(&scope(&after), |_| {})?;
         assert_eq!(state(&app).history.len(), 1);
     }
     Ok(())
@@ -415,7 +415,7 @@ fn verified_save_undo_backup_restart_and_account_round_trip_preserve_only_the_ri
     );
     assert!(app.progress()?.is_none());
     assert!(app.confirm(&scope(&other), &pending.token, None).is_err());
-    app.refresh(&scope(&other), false, |_| {})?;
+    app.refresh(&scope(&other), |_| {})?;
     let empty = state(&app);
     assert!(empty.inventory.refreshed.is_some() && empty.inventory.routes.is_empty());
     let quiet = app.analyze(&scope(&empty), |_| {})?;
@@ -434,7 +434,7 @@ fn verified_save_undo_backup_restart_and_account_round_trip_preserve_only_the_ri
             && cleared.suggestions.is_empty()
     );
     assert_eq!(cleared.history.len(), 3);
-    app.refresh(&scope(&cleared), false, |_| {})?;
+    app.refresh(&scope(&cleared), |_| {})?;
     let again = state(&app);
     assert_eq!(again.inventory.routes, back.inventory.routes);
     app.analyze(&scope(&again), |_| {})?;
@@ -537,7 +537,7 @@ fn a_restored_stop_pauses_both_automatic_fields_even_after_clearing_cached_asses
     )?;
     app.confirm(&scope(&changed), &undo.token, None)?;
     app.clear(&scope(&state(&app)))?;
-    app.refresh(&scope(&state(&app)), false, |_| {})?;
+    app.refresh(&scope(&state(&app)), |_| {})?;
     let fresh = state(&app);
     let result = app.auto(&scope(&fresh), |_| {})?;
     assert_eq!(result.updated, 4);

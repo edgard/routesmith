@@ -156,8 +156,9 @@ export async function start(page: Page, welcome = false, mode = '') {
         routes[0].title = 'Long route ' + 'ő'.repeat(170)
         routes[0].segments = []
       }
-      if (mode === 'review') {
-        snapshot.synthetic = true
+      const maintenance = mode === 'review' || mode === 'signed-in'
+      if (maintenance) {
+        snapshot.synthetic = mode === 'review'
         Object.assign(snapshot, {
           schedule: {
             available: true,
@@ -193,6 +194,7 @@ export async function start(page: Page, welcome = false, mode = '') {
         routes[8].segments = []
       }
       const providers = new Set<string>()
+      if (mode === 'signed-in') providers.add(snapshot.preferences.ai)
       if (mode === 'settings' && sessionStorage.prefs) snapshot.preferences = JSON.parse(sessionStorage.prefs)
       let progressHandler: (event: unknown) => void = () => {}
       const state = {
@@ -239,6 +241,11 @@ export async function start(page: Page, welcome = false, mode = '') {
               }
             }
             if (a.type === 'stamp') return document.body?.dataset.switchAccount || 'local-A'
+            if (a.type === 'connect' && welcome && mode === 'signed-in') {
+              window.testRequests.push({ type: a.type, previous: a.previous })
+              welcome = false
+              return
+            }
             if (a.type === 'announceCounts') {
               window.testRequests.push(structuredClone(a))
               if (mode === 'native-counts-failed') throw 'Announcement unavailable'
@@ -260,7 +267,7 @@ export async function start(page: Page, welcome = false, mode = '') {
             }
             if (
               a.type === 'map' ||
-              (mode === 'review' &&
+              (maintenance &&
                 [
                   'analyze',
                   'auto',
@@ -310,25 +317,7 @@ export async function start(page: Page, welcome = false, mode = '') {
               return
             }
             if (a.type === 'refresh') {
-              if (a.checks) {
-                if (
-                  snapshot.policy.enabled ||
-                  snapshot.preferences.titles ||
-                  snapshot.preferences.descriptions ||
-                  snapshot.preferences.stops
-                )
-                  throw 'Unexpected request for maintenance'
-                const archived = routes.filter((r) => assignments[r.id].archived).length
-                const history: unknown[] = snapshot.history
-                history.unshift({
-                  id: 'run-1',
-                  at: 1700000000000,
-                  checked: routes.length - archived,
-                  archived,
-                  source: 'Full Auto',
-                  pairs: 1,
-                })
-              }
+              if (mode === 'signed-in') window.testRequests.push(structuredClone(a))
               if (mode === 'offline') throw 'Refresh failed'
               if (mode === 'stale') {
                 progressHandler({ payload: [a.nonce + 1, { ...state, job: 'old', completed: 7 }] })

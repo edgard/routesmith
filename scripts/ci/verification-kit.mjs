@@ -118,7 +118,9 @@ writeFileSync(
   staged('README.md'),
   `# Routesmith desktop verification
 
-Use a test display with at least 1440 × 940 logical pixels. These builds are unsigned for distribution. If platform protection blocks a binary or script, stop and record the result. Do not disable system protections. No account credentials or scheduled sync are required. Leave the test windows open until the report confirms completion.
+Use a test display with at least 1440 × 940 logical pixels. These builds are unsigned for distribution. If platform protection blocks a binary or script, stop and record the result. Do not disable system protections.
+
+The installer contains the connected app, which can change and delete real Komoot routes. Keep it signed out and leave scheduled sync off. Use only the separate offline preview for interactive checks. Leave the test windows open until the report confirms completion.
 ${instructions}
 
 ## Manual screen reader checks
@@ -131,7 +133,7 @@ Repeat with 1280x800 and 1440x940. For standard text, replace 150 with 100. Allo
 
 ${walkthrough}
 
-Record the system, architecture, scaling, screen reader and its version along with the observed results. Keep the report private. This kit never submits a report or grants connected write access.
+Record the system, architecture, scaling, screen reader and its version along with the observed results. Keep the report private. This kit never submits a report.
 `,
 )
 const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')

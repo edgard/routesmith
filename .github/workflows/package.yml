@@ -3,18 +3,12 @@ on:
   push:
     branches: [codex-desktop-verification]
   workflow_dispatch:
-    inputs:
-      connected:
-        type: boolean
-        description: Use existing per-platform acceptance records for connected writes
-        default: false
 
 permissions:
   contents: read
 
 jobs:
-  # Branch pushes already start check.yml. Manual builds require its success
-  # on this exact commit before packaging, including for connected builds.
+  # Branch pushes already start check.yml. Run the same tests on manual builds.
   verify:
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/check.yml
@@ -62,22 +56,12 @@ jobs:
           fi
           cargo fetch --locked
           npm ci --no-audit --no-fund
-      - name: Build and verify the read-only package without signing or publishing
-        if: ${{ !inputs.connected }}
+      - name: Build and verify the connected package without signing or publishing
         run: node scripts/ci/package.mjs
-      # Records are independent of this workflow. CI cannot approve its own
-      # revision, and copying github.sha into these inputs would bypass QA.
-      - name: Build with existing acceptance for this exact revision
-        if: github.event_name == 'workflow_dispatch' && inputs.connected
-        env:
-          ROUTESMITH_MACOS_ACCEPTED_SHA: ${{ vars.ROUTESMITH_MACOS_ACCEPTED_SHA }}
-          ROUTESMITH_WINDOWS_ACCEPTED_SHA: ${{ vars.ROUTESMITH_WINDOWS_ACCEPTED_SHA }}
-          ROUTESMITH_LINUX_ACCEPTED_SHA: ${{ vars.ROUTESMITH_LINUX_ACCEPTED_SHA }}
-        run: node scripts/ci/package.mjs --accepted
       - name: Pass the unsigned installer to a clean test machine
         uses: actions/upload-artifact@v7
         with:
-          name: Routesmith-${{ inputs.connected && 'connected' || 'readonly' }}-unsigned-${{ matrix.os }}-${{ github.sha }}
+          name: Routesmith-connected-unsigned-${{ matrix.os }}-${{ github.sha }}
           path: ${{ matrix.installer }}
           if-no-files-found: error
           compression-level: 0
@@ -115,7 +99,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: Routesmith-${{ inputs.connected && 'connected' || 'readonly' }}-unsigned-${{ matrix.package }}-${{ github.sha }}
+          name: Routesmith-connected-unsigned-${{ matrix.package }}-${{ github.sha }}
           path: ${{ runner.temp }}/installer
           digest-mismatch: error
       - name: Verify the installed desktop and retained local files

@@ -21,40 +21,23 @@ test('native acceptance requires distinct cases and final workflow confirmation'
   }
 })
 
-const head = 'a'.repeat(40)
-const approved = {
-  GITHUB_ACTIONS: 'true',
-  GITHUB_EVENT_NAME: 'workflow_dispatch',
-  GITHUB_SHA: head,
-  ROUTESMITH_MACOS_ACCEPTED_SHA: head,
-  ROUTESMITH_WINDOWS_ACCEPTED_SHA: head,
-  ROUTESMITH_LINUX_ACCEPTED_SHA: head,
-}
-
-test('default installers cannot inherit permissions or signing material', () => {
-  const env = packagingEnvironment(
-    {
-      ...approved,
-      ROUTESMITH_BUILD_SHA: head,
-      Routesmith_Untrusted: 'test',
-      APPLE_ID: 'test',
-      WINDOWS_CERTIFICATE: 'test',
-    },
-    false,
-  )
-  assert.deepEqual(Object.keys(env), ['GITHUB_ACTIONS', 'GITHUB_EVENT_NAME', 'GITHUB_SHA'])
+test('unsigned builds need only the local toolchain environment', () => {
+  const toolchain = { PATH: '/bin', CARGO_TARGET_DIR: '/tmp/build' }
+  assert.deepEqual(packagingEnvironment(toolchain), toolchain)
 })
 
-test('promotion requires all target records, manual dispatch and an identical checkout', () => {
-  const build = (overrides = {}, revision = head) =>
-    packagingEnvironment({ ...approved, ...overrides }, true, revision)
-  for (const key of Object.keys(approved)) {
-    assert.throws(() => build({ [key]: undefined }))
-    assert.throws(() => build({ [key]: 'b'.repeat(40) }))
-  }
-  assert.throws(() => build({ GITHUB_EVENT_NAME: 'push' }))
-  assert.throws(() => build({}, 'b'.repeat(40)))
-  for (const invalid of ['', '0'.repeat(40), 'a'.repeat(7), head.toUpperCase()])
-    assert.throws(() => build({ GITHUB_SHA: invalid }, invalid))
-  assert.deepEqual(build(), { ...approved, ROUTESMITH_BUILD_SHA: head })
+test('packaging strips account, preview and signing variables without mutating the caller', () => {
+  const source = Object.freeze({
+    PATH: '/bin',
+    GITHUB_EVENT_NAME: 'push',
+    Routesmith_QA_Account: 'test',
+    ROUTESMITH_NATIVE_ACCEPTANCE: '1',
+    KOMOOT_TOKEN: 'test',
+    VITE_KOMOOT_TOKEN: 'test',
+    APPLE_ID: 'test',
+    TAURI_SIGNING_PRIVATE_KEY: 'test',
+    Windows_Certificate: 'test',
+    WINDOWS_SIGNING_KEY: 'test',
+  })
+  assert.deepEqual(packagingEnvironment(source), { PATH: '/bin', GITHUB_EVENT_NAME: 'push' })
 })

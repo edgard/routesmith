@@ -310,7 +310,7 @@
           </p>{/if}
         {#if candidates.length}
           <p>{summary(candidates)} available to {resume ? 'resume' : 'restore'}.</p>
-          {#if !writable}<p>Changes are unavailable for this account.</p>{/if}
+          {#if !writable}<p>Wait for other work to finish or refresh the library before restoring.</p>{/if}
         {/if}
         {#if activePairs && run.pairs}<button
             class="link"

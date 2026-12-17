@@ -47,8 +47,8 @@ The system MUST record each mutation durably before sending it, link actual veri
 - **WHEN** fresh evidence confirms the prior change
 - **THEN** history credits the original run exactly once and exposes eligible undo without another save
 
-#### Scenario: Check an existing request in a read-only build
-- **WHEN** the same signed-in rider opens an unresolved run in a build without connected write approval
+#### Scenario: Check an existing request without initiating a write
+- **WHEN** the same signed-in rider opens an unresolved run and chooses Check status
 - **THEN** Check status SHALL permit independent readback and reconciliation of the original request without preparing, resending or authorizing any remote change
 - **AND** Refresh and Analyze SHALL preserve prior field ownership and analysis evidence on affected routes until the operation is resolved
 

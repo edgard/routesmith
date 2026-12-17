@@ -314,8 +314,10 @@
       ><CircleCheck size={17} />{interrupted
         ? 'Verify the interrupted operation in History before making changes.'
         : writable
-          ? (synthetic ? 'Offline sample · ' : '') + 'Next route keeps your choices without saving.'
-          : 'This review is read-only. Applying edits is unavailable.'}</span
+          ? synthetic
+            ? 'Offline sample · Next route keeps your choices without saving.'
+            : 'Apply to save to Komoot. Next route keeps your choices without saving.'
+          : 'Wait for other work to finish or refresh the library before applying edits.'}</span
     >
     {#if position > 0}
       <button

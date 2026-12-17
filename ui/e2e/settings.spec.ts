@@ -119,6 +119,18 @@ test('download cleanup explains its scope, handles cancellation and disables a s
   await expect(page.getByRole('button', { name: /^Day trips / })).toBeVisible()
 })
 
+test('the offline sample never offers Komoot sign-in or account switching', async ({ page }) => {
+  await start(page, false, 'review')
+  await button(page, 'Settings').click()
+  await button(page, 'Connections').click()
+  await expect(page.getByText('Generated routes only.', { exact: false })).toBeVisible()
+  await button(page, 'Manage').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('This session cannot access Komoot')
+  await expect(button(page, 'Reconnect or switch…')).toHaveCount(0)
+  await expect(field(page, 'Password')).toHaveCount(0)
+})
+
 test('Komoot reconnection and disconnection are separate, cancellable account decisions', async ({
   page,
 }) => {
@@ -128,6 +140,7 @@ test('Komoot reconnection and disconnection are separate, cancellable account de
   const dialog = page.getByRole('dialog')
   await manage.click()
   await expect(dialog).toContainText('private and friends-only routes')
+  await expect(dialog).toContainText('Automatic deletion needs separate approval')
   await reconnect.click()
   await expect(dialog).toContainText('Switching accounts turns off deletion permission')
   await field(page, 'Email address').fill('fixture@example.invalid')

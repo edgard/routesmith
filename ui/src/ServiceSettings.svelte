@@ -270,7 +270,11 @@
 <div class="setting">
   <div>
     <h3>Komoot</h3>
-    <p>Account {snapshot.account} · Includes private and friends-only routes.</p>
+    <p>
+      {snapshot.synthetic
+        ? 'Generated routes only. No Komoot account is connected.'
+        : 'Account ' + snapshot.account + ' · Includes private and friends-only routes.'}
+    </p>
   </div>
   <div class="center">
     <span class="center muted"
@@ -347,16 +351,23 @@
     </header>
     <div class="fields" bind:this={fields} onfocusin={revealFocus}>
       {#if mode === 'komoot'}
-        <p>Routesmith reads the planned routes you own, including private and friends-only routes.</p>
-        <div class="pref">
-          <div>
-            <h3>Switching accounts</h3>
-            <p>
-              Each account keeps its own library and History. Switching turns off daily sync and automatic
-              deletion.
-            </p>
+        {#if snapshot.synthetic}
+          <p>Review and Full Auto change only the sample routes. This session cannot access Komoot.</p>
+        {:else}
+          <p>
+            Routesmith reads the planned routes you own, including private and friends-only routes. Edits and
+            deletions you approve apply to Komoot. Automatic deletion needs separate approval.
+          </p>
+          <div class="pref">
+            <div>
+              <h3>Switching accounts</h3>
+              <p>
+                Each account keeps its own library and History. Switching turns off daily sync and automatic
+                deletion.
+              </p>
+            </div>
           </div>
-        </div>
+        {/if}
         <div class="pref">
           <div>
             <h3>Disconnect</h3>
@@ -711,7 +722,7 @@
       >
         {mode === 'advanced' ? 'Done' : mode === 'komoot' ? 'Close' : 'Cancel'}
       </button>
-      {#if mode === 'komoot'}
+      {#if mode === 'komoot' && !snapshot.synthetic}
         <button
           type="button"
           class="primary"

@@ -32,7 +32,6 @@
   const count = $derived(snapshot.pairs.length)
   const keeper = $derived(routes.find((route) => route.id === snapshot.pairs[0]?.keeper))
   const last = $derived(snapshot.history.find((run) => /auto|daily/i.test(run.source)))
-  const gated = $derived(!snapshot.synthetic && !snapshot.connected && (edits || enabled))
   const categories = $derived([
     {
       title: 'Route titles',
@@ -107,7 +106,7 @@
               (count === 1 ? 'copy is' : 'copies are') +
               ' eligible for permanent removal.'
             : keeper && count === 1
-              ? 'Both copies of ' + keeper.title + ' will stay in Komoot.'
+              ? 'Both copies of ' + keeper.title + ' will stay in your library.'
               : 'Both copies stay in your library until you decide.'}
       </p>
     </div>
@@ -133,15 +132,11 @@
   {#if blocked}
     <span class="note">Resolve any interrupted work in History or retry the library refresh.</span>
     <button class="primary" onclick={onhistory}>View history</button>
-  {:else if gated}
-    <span class="note"
-      >Remote changes are unavailable. Turn off all edits and deletion for read-only checks.</span
-    >
-    <button class="primary" onclick={onsettings}>Set up checks</button>
   {:else}
     <span class="note"
       >{snapshot.synthetic ? 'Offline sample · ' : ''}{edits
-        ? 'Edits apply immediately.' + (prefs.titles && !snapshot.synthetic ? ' AI charges may apply.' : '')
+        ? 'Edits apply after confirmation.' +
+          (prefs.titles && !snapshot.synthetic ? ' AI charges may apply.' : '')
         : enabled
           ? 'No paid analysis.'
           : 'Check routes without changing Komoot or using AI.'}
@@ -175,8 +170,8 @@
         Library filters and checked rows only affect local actions.
       </p>
       <p>
-        To run checks, turn off the three edit categories in Automation. Routesmith refreshes the inventory
-        and checks for exact duplicate tracks without spending AI credits or changing Komoot.
+        For checks only, turn off all three edit categories and automatic deletion in Automation. Routesmith
+        refreshes the library and checks for exact duplicates without spending AI credits or changing Komoot.
       </p>
       <p>
         Run preferences apply to foreground and registered daily runs. Saving preferences never starts a job.

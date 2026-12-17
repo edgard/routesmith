@@ -1,6 +1,5 @@
-//! Candidate provider write contract. Production dispatch stays closed until
-//! each platform and the live wire format pass explicit acceptance. The gate
-//! is not a user preference, environment variable or renderer argument.
+//! Account-bound writes for verified planned tours. Preparation is inert until
+//! the caller submits a journaled operation under its authorization lock.
 use super::{
     CHANGED, Point, Route, Session, Stop, UNVERIFIED,
     planner::{self, Planner, Update},
@@ -19,48 +18,6 @@ mod tests;
 #[cfg(test)]
 mod trial;
 
-// Supplied by trusted packaging only. A missing, malformed or stale matrix
-// result fails closed. No process environment is consulted at runtime.
-pub const CONNECTED_ACCEPTED: bool = matrix_passed(
-    option_env!("ROUTESMITH_BUILD_SHA"),
-    [
-        option_env!("ROUTESMITH_MACOS_ACCEPTED_SHA"),
-        option_env!("ROUTESMITH_WINDOWS_ACCEPTED_SHA"),
-        option_env!("ROUTESMITH_LINUX_ACCEPTED_SHA"),
-    ],
-);
-
-const fn matrix_passed(build: Option<&str>, jobs: [Option<&str>; 3]) -> bool {
-    let Some(sha) = build else {
-        return false;
-    };
-    let bytes = sha.as_bytes();
-    if bytes.len() != 40 {
-        return false;
-    }
-    let mut at = 0;
-    let mut nonzero = false;
-    while at < 40 {
-        let b = bytes[at];
-        if !matches!(b,b'0'..=b'9'|b'a'..=b'f') {
-            return false;
-        }
-        nonzero |= b != b'0';
-        let mut job = 0;
-        while job < jobs.len() {
-            let Some(revision) = jobs[job] else {
-                return false;
-            };
-            if revision.len() != 40 || revision.as_bytes()[at] != b {
-                return false;
-            }
-            job += 1;
-        }
-        at += 1;
-    }
-    nonzero
-}
-pub const LOCKED: &str = "Connected Komoot changes are disabled pending platform verification.";
 type Result<T> = std::result::Result<T, String>;
 
 pub struct Evidence {
@@ -326,7 +283,7 @@ impl Request {
     }
 
     /// The local provider owns synthetic planner documents. They are never
-    /// accepted by the HTTP transport, even in a verified build.
+    /// accepted by the HTTP transport.
     pub fn fixture_edit(
         account: &str,
         before: &Evidence,
@@ -451,9 +408,6 @@ impl Request {
         session: &Session,
         send: impl FnOnce(reqwest::Client, reqwest::Request) -> F + Send + 'static,
     ) -> Result<Prepared> {
-        if !CONNECTED_ACCEPTED {
-            return Err(LOCKED.into());
-        }
         let client = write_client()?;
         let request = self.build(&client, session)?;
         Prepared::stage(move || send(client, request))

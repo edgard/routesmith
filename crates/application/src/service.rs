@@ -153,8 +153,6 @@ impl Desktop {
             cache: self.store.cache_dir().display().to_string(),
             bytes: self.store.download_bytes()?,
             synthetic: cfg!(feature = "synthetic"),
-            connected: !cfg!(feature = "synthetic")
-                && routesmith_adapters::komoot::transport::CONNECTED_ACCEPTED,
         }))
     }
 
@@ -250,23 +248,9 @@ impl Desktop {
         suspension
     }
 
-    pub fn refresh(&self, scope: &Scope, checks_only: bool, send: impl Fn(Progress)) -> Result<()> {
+    pub fn refresh(&self, scope: &Scope, send: impl Fn(Progress)) -> Result<()> {
         let (writer, s) = self.exclusive(scope)?;
         *self.pending.lock().unwrap() = None;
-        if checks_only {
-            crate::maintenance::Journal::load(&self.store, &s.account)?.ensure_ready(&s.account)?;
-        }
-        if checks_only
-            && (s.policy.enabled
-                || s.preferences.titles
-                || s.preferences.descriptions
-                || s.preferences.stops)
-        {
-            return Err(
-                "This build supports checks only. Turn off edits and automatic deletion first."
-                    .into(),
-            );
-        }
         let mut p = Progress {
             job: random(),
             account: s.account.clone(),
@@ -308,10 +292,6 @@ impl Desktop {
                 },
             )?;
             analysis::observe(&self.store, &writer, &s.account)?;
-            if checks_only {
-                let refreshed = self.snapshot()?.ok_or(STALE)?;
-                record_check(&self.store, &writer, refreshed, at, "Full Auto")?;
-            }
             Ok(())
         })();
         p.sequence += 1;
@@ -330,12 +310,6 @@ impl Desktop {
     pub fn preferences(&self, scope: &Scope, prefs: Preferences) -> Result<()> {
         prefs.validate()?;
         let (writer, s) = self.exclusive(scope)?;
-        schedule::verify_policy(
-            s.schedule.enabled,
-            s.synthetic || s.connected,
-            &prefs,
-            s.policy.enabled,
-        )?;
         *self.pending.lock().unwrap() = None;
         if prefs.private_points && prefs.geocoder != s.preferences.geocoder {
             return Err("Save the new destination before consenting to private points.".into());
@@ -410,12 +384,6 @@ impl Desktop {
         if s.policy.enabled {
             return Err(STALE.into());
         }
-        schedule::verify_policy(
-            s.schedule.enabled,
-            s.synthetic || s.connected,
-            &s.preferences,
-            true,
-        )?;
         Ok(self.preview(scope,Intent::Grant,format!("Allow Full Auto for Komoot account {} to permanently delete exact older copies, including during daily runs. You may lose shared links, notes, stops, tags and undo history. This does not start a run. You can withdraw permission at any time.",s.account)))
     }
     pub fn backup(&self, scope: &Scope, path: &Path) -> Result<()> {
@@ -524,41 +492,4 @@ impl Desktop {
             }
         }
     }
-}
-
-fn record_check(
-    store: &Store,
-    writer: &Writer<'_>,
-    s: Snapshot,
-    at: i64,
-    source: &str,
-) -> Result<()> {
-    let mut history = s.history;
-    let archived = s
-        .inventory
-        .routes
-        .iter()
-        .filter(|r| {
-            s.organization
-                .assignments
-                .get(&r.id)
-                .is_some_and(|a| a.archived)
-        })
-        .count();
-    history.insert(
-        0,
-        Run {
-            id: random(),
-            at,
-            source: source.into(),
-            checked: s.inventory.routes.len() - archived,
-            archived,
-            pairs: s.pairs.len(),
-            status: "unchanged".into(),
-            cost: Some(0.),
-            ..Run::default()
-        },
-    );
-    mutations::retain(store, writer, &s.account, &mut history, at)?;
-    writer.write(&s.account, Record::Summary, &history)
 }

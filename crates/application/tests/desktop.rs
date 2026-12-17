@@ -29,7 +29,7 @@ fn sign_in(app: &Desktop) -> Snapshot {
 fn library() -> (Desktop, Snapshot) {
     let app = Desktop::open().unwrap();
     let account = sign_in(&app);
-    app.refresh(&scope(&account), false, |_| {}).unwrap();
+    app.refresh(&scope(&account), |_| {}).unwrap();
     let s = snapshot(&app);
     (app, s)
 }
@@ -54,6 +54,7 @@ fn fresh_account_has_no_authority_credentials_or_exportable_cache() -> TestResul
     assert!(s.synthetic);
     assert!(s.history.is_empty());
     assert!(!s.policy.enabled);
+    assert!(!s.schedule.enabled);
     assert_eq!(s.preferences, Preferences::default());
     assert!(s.inventory.routes.is_empty());
     assert!(s.inventory.refreshed.is_none());
@@ -74,7 +75,7 @@ fn refresh_publishes_reattachable_progress_and_a_complete_persisted_inventory() 
     let app = Desktop::open()?;
     let before = sign_in(&app);
     let events = RefCell::new(Vec::new());
-    app.refresh(&scope(&before), false, |event| {
+    app.refresh(&scope(&before), |event| {
         let current = app.progress().unwrap().unwrap();
         assert_eq!(current.job, event.job);
         assert_eq!(current.sequence, event.sequence);
@@ -152,7 +153,7 @@ fn selection_is_atomic_and_organization_survives_refresh_and_reconnect() -> Test
     assert_eq!(updated.organization, expected);
     assert!(!s.pairs.is_empty() && updated.pairs.is_empty());
     assert_eq!(updated.inventory.routes, s.inventory.routes);
-    app.refresh(&scope(&updated), false, |_| {})?;
+    app.refresh(&scope(&updated), |_| {})?;
     let refreshed = snapshot(&app);
     assert_eq!(refreshed.organization, expected);
     app.disconnect(&scope(&refreshed))?;
@@ -302,8 +303,7 @@ fn automatic_deletion_requires_explicit_consent_and_can_be_withdrawn_during_refr
     assert!(allowed.history.is_empty());
     assert_eq!(allowed.preferences, s.preferences);
     assert!(app.revoke("42").is_err());
-    assert!(app.refresh(&scope(&allowed), true, |_| {}).is_err());
-    app.refresh(&scope(&allowed), false, |p| {
+    app.refresh(&scope(&allowed), |p| {
         if p.sequence == 1 {
             app.revoke(&allowed.account).unwrap();
         }
@@ -312,6 +312,7 @@ fn automatic_deletion_requires_explicit_consent_and_can_be_withdrawn_during_refr
     assert!(!withdrawn.policy.enabled && withdrawn.policy.revision > allowed.policy.revision);
     assert!(app.confirm(&scope(&s), &grant.token, None).is_err());
     assert_eq!(withdrawn.inventory.routes, original.inventory.routes);
+    assert!(withdrawn.history.is_empty());
     assert_eq!(withdrawn.preferences, s.preferences);
     Ok(())
 }
@@ -319,10 +320,11 @@ fn automatic_deletion_requires_explicit_consent_and_can_be_withdrawn_during_refr
 #[test]
 fn checks_only_history_excludes_archive_and_survives_cleared_downloads() -> TestResult {
     let (app, original) = library();
-    assert!(app.refresh(&scope(&original), true, |_| {}).is_err());
-    assert!(snapshot(&app).history.is_empty());
+    assert!(original.history.is_empty());
     let s = checks_only(&app, &original);
-    app.refresh(&scope(&s), true, |_| {})?;
+    let result = app.auto(&scope(&s), |_| {})?;
+    assert_eq!(result.status, "unchanged");
+    assert_eq!((result.updated, result.deleted), (0, 0));
     let checked = snapshot(&app);
     assert_eq!(checked.inventory.routes, original.inventory.routes);
     assert_eq!(checked.history.len(), 1);
@@ -343,7 +345,7 @@ fn checks_only_history_excludes_archive_and_survives_cleared_downloads() -> Test
         app.prepare_export(scope(&cleared), vec!["1000".into()])
             .is_err()
     );
-    app.refresh(&scope(&cleared), true, |_| {})?;
+    app.auto(&scope(&cleared), |_| {})?;
     let next = snapshot(&app);
     assert_eq!(next.history.len(), 2);
     assert_eq!(next.history[1].id, run.id);
@@ -362,7 +364,7 @@ fn sign_out_forgets_progress_pending_previews_and_deletion_authority() -> TestRe
     app.disconnect(&scope(&allowed))?;
     assert!(app.snapshot()?.is_none());
     assert!(app.progress()?.is_none());
-    assert!(app.refresh(&scope(&allowed), false, |_| {}).is_err());
+    assert!(app.refresh(&scope(&allowed), |_| {}).is_err());
     let resumed = sign_in(&app);
     assert!(!resumed.policy.enabled);
     assert_eq!(resumed.account, allowed.account);

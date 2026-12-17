@@ -189,14 +189,17 @@ test('manual duplicate approval binds both IDs and removes only the older queue 
   expect(sent[3]).toMatchObject({ copy: '994', keeper: '1000' })
 })
 
-test('paid analysis needs explicit provider setup and offline cancellation retains a run', async ({
-  page,
-}) => {
+test('paid analysis and automatic titles require a configured provider before any work', async ({ page }) => {
   await start(page)
   await button(page, 'Analyze routes…').click()
   await expect(dialog(page)).toHaveAccessibleName('Choose an AI provider')
   await act(page, 'Set up AI').click()
   await expect(button(page, 'Configure AI provider')).toBeVisible()
+  await button(page, 'Full Auto').click()
+  await button(page, 'Run Full Auto').click()
+  await expect(dialog(page)).toContainText('Full Auto needs a key to suggest titles')
+  await expect(act(page, 'Run now')).toHaveCount(0)
+  expect(await requests(page)).toEqual([])
 })
 
 test('cancel, partial provider failure, retry and empty analysis never submit an edit', async ({ page }) => {
@@ -243,7 +246,7 @@ test('native close can stay, or request a safe stop before destroying the webvie
 test('daily registration and automatic deletion require separate approvals and can be withdrawn independently', async ({
   page,
 }) => {
-  await start(page, false, 'review')
+  await start(page, false, 'signed-in')
   await button(page, 'Settings').click()
   await button(page, 'Automation').click()
   const daily = page.getByRole('switch', { name: 'Daily sync' })
@@ -253,6 +256,8 @@ test('daily registration and automatic deletion require separate approvals and c
   await button(page, 'Save changes').click()
   await daily.click()
   await expect(dialog(page)).toContainText('09:30 local')
+  await expect(dialog(page)).toContainText('Charges may apply')
+  await expect(dialog(page)).toContainText('never grants deletion')
   await act(page, 'Enable daily sync').click()
   await expect(daily).toHaveAttribute('aria-checked', 'true')
   await button(page, 'Review permission…').click()
@@ -529,43 +534,55 @@ test('deferred fields count the same route once in analysis and History', async 
   await expect(dialog(page)).toContainText('525 input · 176 output')
 })
 
-for (const connected of [false, true]) {
-  test(
-    'connected account analysis remains available with editing capability ' + connected,
-    async ({ page }) => {
-      await start(page, false, 'review')
-      // Expose an account flag and saved key through the fake host, never a remote URL.
-      await page.evaluate((value) => {
-        const host = (window as any).__TAURI_INTERNALS__
-        const invoke = host.invoke
-        host.invoke = async (cmd: string, args: any) => {
-          if (args?.action?.type === 'provider') return true
-          const result = await invoke(cmd, args)
-          if (args?.action?.type === 'open')
-            Object.assign(result.snapshot, { synthetic: false, connected: value })
-          return result
-        }
-      }, connected)
-      await button(page, 'Refresh').click()
-      await button(page, 'Analyze routes…').click()
-      await expect(dialog(page)).toContainText('Requests may incur charges.')
-      await expect(dialog(page)).toContainText('https://example.org/v1')
-      await act(page, 'Analyze 9 routes').click()
-      await act(page, 'Review 8 routes').click()
-      const apply = button(page, 'Apply 3 edits')
-      if (connected) {
-        await expect(apply).toBeEnabled()
-        await expect(page.locator('main .footer')).not.toContainText('Offline sample')
-      } else {
-        await expect(apply).toBeDisabled()
-        await expect(page.locator('main .footer')).toContainText('read-only')
-      }
-      await button(page, 'Full Auto').click()
-      await expect(button(page, connected ? 'Run Full Auto' : 'Set up checks')).toBeVisible()
-      expect((await requests(page)).map((r) => r.type)).toEqual(['analyze'])
-    },
-  )
-}
+test('signed-in Review and History apply only confirmed edits and restores', async ({ page }) => {
+  await start(page, false, 'signed-in')
+  await button(page, 'Analyze routes…').click()
+  await expect(dialog(page)).toContainText('Requests may incur charges.')
+  await expect(dialog(page)).toContainText('https://example.org/v1')
+  await act(page, 'Analyze 9 routes').click()
+  await act(page, 'Review 8 routes').click()
+  await expect(page.locator('main .footer')).toContainText('save to Komoot')
+  await button(page, 'Apply 3 edits').click()
+  await act(page, 'Cancel').click()
+  expect((await requests(page)).map((r) => r.type)).toEqual(['analyze', 'apply', 'cancel'])
+  await apply(page, 3)
+  await act(page, 'View history').click()
+  await act(page, 'Restore changes…').click()
+  await act(page, 'Preview restore').click()
+  await expect(dialog(page)).toHaveAccessibleName('Restore earlier values?')
+  expect((await requests(page)).filter((r) => r.type === 'confirm')).toHaveLength(1)
+  await act(page, 'Restore changes').click()
+  await expect(dialog(page)).toHaveAccessibleName('Restore complete')
+  const sent = await requests(page)
+  expect(sent.map((r) => r.type)).toEqual([
+    'analyze',
+    'apply',
+    'cancel',
+    'apply',
+    'confirm',
+    'restore',
+    'confirm',
+  ])
+  expect(sent[3]).toMatchObject({ fields: ['title', 'description', 'stops'], id: '1000' })
+  expect(sent[5]).toMatchObject({ ids: ['1000'], resume: false })
+  expect(sent[4].token).not.toEqual(sent[6].token)
+})
+
+test('signed-in Full Auto requires confirmation and leaves automatic deletion off by default', async ({
+  page,
+}) => {
+  await start(page, false, 'signed-in')
+  await button(page, 'Full Auto').click()
+  await button(page, 'Run Full Auto').click()
+  await expect(dialog(page)).toContainText('AI requests to https://example.org/v1 may incur charges')
+  await expect(dialog(page)).toContainText('Nothing will be deleted')
+  await act(page, 'Cancel').click()
+  expect(await requests(page)).toEqual([])
+  await button(page, 'Run Full Auto').click()
+  await act(page, 'Run now').click()
+  await expect(dialog(page)).toContainText('0 deleted')
+  expect((await requests(page)).map((r) => r.type)).toEqual(['auto'])
+})
 test('worker progress attaches without replacing an open dialog or draft and reloads after completion', async ({
   page,
 }) => {

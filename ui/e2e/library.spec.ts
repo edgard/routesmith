@@ -16,6 +16,10 @@ const btn = (page: Page, name: string | RegExp) =>
 test('fresh profile discloses the read-only refresh before asking for credentials', async ({ page }) => {
   await start(page, true)
   await expect(page.getByText('Connect your Komoot account')).toBeVisible()
+  await expect(page.locator('.welcome')).toContainText('first refresh makes no edits or paid requests')
+  await expect(page.locator('.welcome')).toContainText(
+    'Daily sync and automatic deletion each need your approval',
+  )
   await capture(page, 'welcome')
   await btn(page, 'Connect Komoot').click()
   await expect(page.getByLabel('Password')).toBeVisible()
@@ -23,6 +27,31 @@ test('fresh profile discloses the read-only refresh before asking for credential
   await expect(page.getByLabel('Password')).toHaveCount(0)
   await expect(page.locator('.window-drag')).toBeHidden()
   await expect(page.locator('.welcome')).not.toHaveAttribute('data-tauri-drag-region')
+})
+
+test('sign-in and subsequent refreshes only load the library, even with automatic edits configured', async ({
+  page,
+}) => {
+  await start(page, true, 'signed-in')
+  await btn(page, 'Connect Komoot').click()
+  await page.getByLabel('Email address').fill('reader@example.invalid')
+  await page.getByLabel('Password').fill('fixture-only')
+  await btn(page, 'Sign in and refresh').click()
+  await expect(btn(page, 'Refresh')).toBeEnabled()
+  await btn(page, 'Refresh').click()
+  await expect(btn(page, 'Refresh')).toBeEnabled()
+  const requests = await page.evaluate(() => window.testRequests)
+  expect(requests.map((r) => r.type)).toEqual(['connect', 'refresh', 'refresh'])
+  expect(requests[0].previous).toBeNull()
+  for (const request of requests.slice(1))
+    expect(request).toEqual({
+      type: 'refresh',
+      scope: { account: '990001', version: 'a' },
+      nonce: expect.any(Number),
+    })
+  await btn(page, 'Full Auto').click()
+  await expect(page.getByText('Automatic deletion is off', { exact: true })).toBeVisible()
+  await expect(btn(page, 'Run Full Auto')).toBeEnabled()
 })
 
 for (const scale of [100, 150]) {
@@ -287,6 +316,13 @@ test('refresh failure keeps the last complete library and offers another read', 
   await expect(btn(page, 'View River meadows Road cycling · Tyniec')).toBeVisible()
   await expect(btn(page, 'Refresh')).toBeEnabled()
   await expect(btn(page, 'Analyze routes…')).toBeDisabled()
+  await btn(page, 'Full Auto').click()
+  await expect(btn(page, 'Run Full Auto')).toHaveCount(0)
+  await btn(page, 'Duplicates 1').click()
+  await btn(page, 'Review deletion…').click()
+  await expect(page.getByRole('dialog')).toContainText('Preview only')
+  await expect(btn(page, 'Delete older copy')).toHaveCount(0)
+  expect(await page.evaluate(() => window.testRequests)).toEqual([])
 })
 test('stale events cannot claim a new refresh before its first update', async ({ page }) => {
   await start(page, false, 'stale')
@@ -385,7 +421,7 @@ test('compact sizes retain the selected route, drawer and reachable actions at 1
 test('Full Auto requires separate consent, supports revocation, then checks every active route', async ({
   page,
 }) => {
-  await start(page)
+  await start(page, false, 'signed-in')
   await page.getByLabel('Search routes').fill('Valley')
   await btn(page, 'Full Auto').click()
   await btn(page, 'Review permission…').click()
@@ -397,7 +433,7 @@ test('Full Auto requires separate consent, supports revocation, then checks ever
   await btn(page, 'Manage automation').click()
   await btn(page, 'Turn off deletion').click()
   await expect(btn(page, 'Review permission…')).toBeEnabled()
-  await expect(page.getByRole('switch', { name: 'Daily sync' })).toBeDisabled()
+  await expect(page.getByRole('switch', { name: 'Daily sync' })).toBeEnabled()
   for (const name of ['Route titles', 'Descriptions', 'Stops'])
     await page.getByRole('switch', { name, exact: true }).click()
   await expect(btn(page, 'Review permission…')).toBeDisabled()
@@ -405,6 +441,12 @@ test('Full Auto requires separate consent, supports revocation, then checks ever
   await expect(btn(page, 'Save changes')).toBeDisabled()
   await btn(page, 'Open Full Auto').click()
   await btn(page, 'Check routes').click()
+  await expect(page.getByRole('dialog')).toContainText('No editing or paid analysis')
+  await expect(page.getByRole('dialog')).toContainText('Nothing will be deleted')
+  await btn(page, 'Run now').click()
+  await expect(page.getByRole('dialog')).toContainText('9 routes checked · 0 updated · 0 deleted')
+  await btn(page, 'View history').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.getByText('9 routes', { exact: true })).toBeVisible()
   await expect(page.getByText('2 skipped', { exact: true })).toBeVisible()
   await btn(page, 'Compare copies').click()

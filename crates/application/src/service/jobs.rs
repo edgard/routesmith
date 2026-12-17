@@ -142,12 +142,6 @@ impl Desktop {
     }
     pub fn schedule(&self, scope: &Scope, enabled: bool) -> Result<()> {
         let (writer, s) = self.exclusive(scope)?;
-        schedule::verify_policy(
-            enabled,
-            s.synthetic || s.connected,
-            &s.preferences,
-            s.policy.enabled,
-        )?;
         *self.pending.lock().unwrap() = None;
         schedule::configure(&self.store, &writer, &s, enabled)
     }
@@ -292,9 +286,6 @@ impl Job<'_> {
             // Wait for explicit readback before replacing the cached inventory.
             mutations::require_resolved(launch)?;
             Journal::load(store, &launch.account)?.ensure_ready(&launch.account)?;
-            if !launch.synthetic && !launch.connected && (editing || removing) {
-                return Err("Connected changes require verified platform support. Checks are available with edits and deletion turned off.".into());
-            }
         }
         if self.stopped() {
             return Ok(None);
@@ -311,7 +302,7 @@ impl Job<'_> {
         if self.stopped() {
             return Ok(None);
         }
-        if routes != launch.inventory.routes || launch.inventory.refreshed.is_none() {
+        if auto || routes != launch.inventory.routes || launch.inventory.refreshed.is_none() {
             writer.write(
                 &launch.account,
                 Record::Downloads,

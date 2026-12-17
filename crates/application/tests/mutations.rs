@@ -20,7 +20,7 @@ fn scope(s: &Snapshot) -> Scope {
 fn setup() -> (Desktop, Snapshot) {
     let app = Desktop::open().unwrap();
     app.connect(None, String::new(), String::new()).unwrap();
-    app.refresh(&scope(&state(&app)), false, |_| {}).unwrap();
+    app.refresh(&scope(&state(&app)), |_| {}).unwrap();
     let s = state(&app);
     (app, s)
 }
@@ -313,7 +313,7 @@ fn restore_recovery_retains_preflight_skips_once_with_the_original_reason() -> T
         store
             .writer()?
             .write(&s.account, Record::Journal, &journal)?;
-        app.refresh(&scope(&state(&app)), false, |_| {})?;
+        app.refresh(&scope(&state(&app)), |_| {})?;
         let fresh = state(&app);
         let (plan, preview) = mutations::prepare_restore(
             &store,
@@ -450,7 +450,7 @@ fn resume_skips_changed_tours_and_only_restores_the_confirmed_archived_field() -
         .write(&s.account, Record::Journal, &journal)?;
     assert!(app.confirm(&scope(&archived), &prior.token, None).is_err());
     assert_eq!(state(&app).history[0].status, "paused");
-    app.refresh(&scope(&state(&app)), false, |_| {})?;
+    app.refresh(&scope(&state(&app)), |_| {})?;
     let refreshed = state(&app);
     let narrowed = resume(&refreshed)?;
     assert!(narrowed.message.contains("1 skipped"));
@@ -494,7 +494,7 @@ fn resume_skips_changed_tours_and_only_restores_the_confirmed_archived_field() -
     store
         .writer()?
         .write(&s.account, Record::Journal, &journal)?;
-    app.refresh(&scope(&state(&app)), false, |_| {})?;
+    app.refresh(&scope(&state(&app)), |_| {})?;
     let reverted = state(&app);
     let approved = app.prepare_restore(
         scope(&reverted),
@@ -706,7 +706,7 @@ fn locked_unrelated_tracks_keep_names_reserved_without_blocking_verified_work() 
     store
         .writer()?
         .write(&s.account, Record::Journal, &journal)?;
-    app.refresh(&scope(&s), false, |_| {})?;
+    app.refresh(&scope(&s), |_| {})?;
     let s = state(&app);
     assert_eq!(s.inventory.routes, routes);
     assert!(s.organization.assignments["991"].archived);
@@ -843,7 +843,7 @@ fn account_switch_or_category_change_disposes_the_old_pair_token_and_authority()
         app.confirm(&scope(&other), &replacement.token, None)
             .is_err()
     );
-    app.refresh(&scope(&other), false, |_| {})?;
+    app.refresh(&scope(&other), |_| {})?;
     let empty = state(&app);
     assert!(empty.inventory.routes.is_empty() && empty.inventory.refreshed.is_some());
     app.connect(Some(scope(&empty)), String::new(), String::new())?;
@@ -1035,7 +1035,7 @@ fn review_only_issues_approved_fields_once_and_restores_them_separately() -> Tes
             .is_err()
     );
     app.clear(&scope(&final_state))?;
-    app.refresh(&scope(&state(&app)), false, |_| {})?;
+    app.refresh(&scope(&state(&app)), |_| {})?;
     assert_eq!(route(&state(&app), id), restored);
     Ok(())
 }
@@ -1094,7 +1094,7 @@ fn explicit_pair_approval_binds_losses_and_excludes_deletion_from_undo() -> Test
         app.prepare_restore(scope(&after), &run, vec![], fields(&["title"]), false)
             .is_err()
     );
-    app.refresh(&scope(&after), false, |_| {})?;
+    app.refresh(&scope(&after), |_| {})?;
     assert!(state(&app).pairs.is_empty());
     Ok(())
 }

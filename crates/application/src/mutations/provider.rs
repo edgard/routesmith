@@ -13,8 +13,7 @@ use routesmith_domain::Point;
 #[cfg(feature = "synthetic")]
 use serde_json::json;
 
-// Readback can list and inspect tours even in an unapproved build. Only
-// the separately gated dispatcher can prepare or submit a mutation.
+// Inspection and recovery never dispatch a mutation.
 pub(super) enum Readback {
     Connected(komoot::Session),
     #[cfg(feature = "synthetic")]
@@ -62,7 +61,7 @@ impl Readback {
             return Ok(Self::Offline(Sandbox::new(fixture(store, account)?)));
         }
         if cfg!(feature = "synthetic") || synthetic {
-            return Err(LOCKED.into());
+            return Err(STALE.into());
         }
         Ok(Self::Connected(session(account)?))
     }
@@ -114,9 +113,6 @@ pub(super) struct Dispatcher(Readback);
 
 impl Dispatcher {
     pub fn open(store: &Store, s: &Snapshot) -> Result<Self> {
-        if !s.synthetic && (!s.connected || !transport::CONNECTED_ACCEPTED) {
-            return Err(LOCKED.into());
-        }
         Readback::open(store, s).map(Self)
     }
 
@@ -324,7 +320,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn readback_requires_the_matching_account_but_no_write_grant() {
+    fn account_and_fixture_mismatches_fail_before_session_access() {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::at(temp.path().join("data"), temp.path().join("cache")).unwrap();
         let writer = store.writer().unwrap();
@@ -344,17 +340,16 @@ mod tests {
             ))
             .err()
             .as_deref(),
-            Some(LOCKED)
+            Some(STALE)
         );
         // Inject a failed lookup rather than reading a developer's Keychain.
-        // On an unsigned read-only build the readback must reach the vault,
-        // whereas synthetic builds must never try to read a real session.
+        // The isolated build must never try to read a real session.
         let result = Readback::load(&store, "42", false, |account| {
             assert_eq!(account, "42");
             Err("mock session unavailable".into())
         });
         let expected = if cfg!(feature = "synthetic") {
-            LOCKED
+            STALE
         } else {
             "mock session unavailable"
         };

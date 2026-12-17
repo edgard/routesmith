@@ -38,11 +38,14 @@
           account or network is used.
         </p>
       {:else if !form}
-        <p>Sign in to load your own planned routes. This first refresh makes no edits or paid requests.</p>
+        <p>
+          Sign in to load your planned routes. This first refresh makes no edits or paid requests. Save
+          changes to Komoot later through Review or Full Auto.
+        </p>
       {:else}
         <p>
           Sign in directly with Komoot to read your planned routes, including private and friends-only rides.
-          Your password is never saved.
+          Your password is never saved. Your session stays in your system’s secure storage.
         </p>
         <form id="login" onsubmit={submit} class="stack">
           <label
@@ -62,16 +65,21 @@
         <div class="tip">
           <h3>Your library stays personal</h3>
           <p>
-            Folders, tags, favorites and Archive start empty here. Other apps and their scheduled jobs can
+            Folders, tags, favorites and Archive stay on this device. Other apps and their scheduled jobs can
             still change Komoot.
           </p>
         </div>
         <div class="tip">
-          <h3>You control every connection</h3>
-          <p>
-            Set up AI and map services separately when needed. Credentials stay in your system’s secure
-            storage.
-          </p>
+          {#if synthetic}
+            <h3>Try Review and Full Auto</h3>
+            <p>Edits and deletions affect only the sample routes. No paid services or daily jobs run.</p>
+          {:else}
+            <h3>You control every connection</h3>
+            <p>
+              Set up AI and map services separately. Daily sync and automatic deletion each need your
+              approval.
+            </p>
+          {/if}
         </div>
       {/if}
       {#if error}<p role="alert">{error}</p>{/if}

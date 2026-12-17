@@ -59,6 +59,8 @@ kitTest('clean staging creates the script folders and archives only checksummed 
   assert.equal(result.stdout.trim(), sha(readFileSync(zip)) + '  ' + name + '.zip')
   const extract = (file) => execFileSync('/usr/bin/unzip', ['-p', zip, name + '/' + file])
   const instructions = extract('README.md').toString()
+  assert.match(instructions, /can change and delete real Komoot routes\. Keep it signed out/)
+  assert.match(instructions, /Use only the separate offline preview for interactive checks/)
   assert.match(
     instructions,
     /ROUTESMITH_READER_SIZE=1024x720&&set ROUTESMITH_READER_TEXT=150&&preview\\routesmith-desktop\.exe/,

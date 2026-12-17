@@ -6,6 +6,18 @@ Let riders choose individual changes or automate the same maintenance safely acr
 
 ## ADDED Requirements
 
+### Requirement: Connected maintenance and isolated Preview
+The standard desktop and worker SHALL support the applicable Komoot operations on each platform without build approval flags. Opening the app, connecting and refreshing MUST NOT initiate maintenance. Preview MUST use only a disposable account and a simulated provider.
+
+#### Scenario: A rider uses a standard installation
+- **WHEN** the rider authorizes an eligible action on the connected account and the required evidence checks pass
+- **THEN** the app can save a title, description or supported stop, restore eligible fields or remove a confirmed older exact duplicate
+- **AND** Full Auto and its scheduled worker can apply only the configured categories and separately authorized removals
+
+#### Scenario: A rider practices in Preview
+- **WHEN** the rider edits, restores or removes a sample route
+- **THEN** only the simulated provider changes and no Komoot request, credential lookup or real schedule is created
+
 ### Requirement: Complete and current library
 The system SHALL treat Komoot as authoritative. It MUST establish complete ownership, pagination, revisions and track coverage and recheck inventory before starting new writes, even for one selected tour. Completed activities, other users' tours and local GPX edits MUST remain outside the write set.
 

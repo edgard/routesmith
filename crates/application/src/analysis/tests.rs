@@ -43,7 +43,6 @@ fn library() -> (Desktop, Snapshot) {
             account: s.account,
             version: s.version,
         },
-        false,
         |_| {},
     )
     .unwrap();

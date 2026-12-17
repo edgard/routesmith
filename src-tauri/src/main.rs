@@ -37,7 +37,6 @@ enum Request {
     },
     Refresh {
         scope: Scope,
-        checks: bool,
         nonce: u32,
     },
     Analyze {
@@ -183,11 +182,7 @@ async fn request(
                 password,
             } => app.connect(previous, email, password)?,
             Request::Disconnect { scope } => app.disconnect(&scope)?,
-            Request::Refresh {
-                scope,
-                checks,
-                nonce,
-            } => app.refresh(&scope, checks, |p| {
+            Request::Refresh { scope, nonce } => app.refresh(&scope, |p| {
                 let _ = window.emit("library-progress", (nonce, p));
             })?,
             Request::Analyze { scope, nonce } => {
@@ -422,13 +417,26 @@ mod tests {
     }
 
     #[test]
+    fn refresh_accepts_only_the_library_scope_and_progress_nonce() {
+        let mut request = serde_json::json!({
+            "type": "refresh", "scope": {"account": "7", "version": "v1"}, "nonce": 1
+        });
+        assert!(matches!(
+            serde_json::from_value::<Request>(request.clone()),
+            Ok(Request::Refresh { .. })
+        ));
+        request["checks"] = true.into();
+        assert!(serde_json::from_value::<Request>(request).is_err());
+    }
+
+    #[test]
     fn rejects_unscoped_or_arbitrary_commands() {
         for value in [
             r#"{"type":"sql","statement":"select 1"}"#,
             r#"{"type":"save","payload":{}}"#,
             r#"{"type":"delete","id":"7"}"#,
             r#"{"type":"open","path":"/tmp"}"#,
-            r#"{"type":"refresh","checks":true}"#,
+            r#"{"type":"refresh","nonce":1}"#,
             r#"{"type":"shell"}"#,
             r#"{"type":"fetch","url":"https://example.org"}"#,
         ] {

@@ -667,22 +667,39 @@ fn competing_triggers_claim_once_across_time_changes_and_process_exit() {
 }
 
 #[test]
-fn read_only_daily_checks_cannot_be_promoted_by_preferences_or_deletion_consent() {
-    for fields in 0..16 {
-        let prefs = Preferences {
-            titles: fields & 1 != 0,
-            descriptions: fields & 2 != 0,
-            stops: fields & 4 != 0,
-            ..Default::default()
-        };
-        let deletion = fields & 8 != 0;
-        assert_eq!(
-            verify_policy(true, false, &prefs, deletion).is_ok(),
-            fields == 0
-        );
-        assert!(verify_policy(false, false, &prefs, deletion).is_ok());
-        assert!(verify_policy(true, true, &prefs, deletion).is_ok());
-    }
+fn a_prior_checks_only_registration_requires_explicit_rebinding() -> Result<()> {
+    let (_temp, store, host) = setup();
+    let prefs = Preferences::default();
+    let previous = serde_json::json!([
+        store.data_dir(),
+        store.cache_dir(),
+        false,
+        prefs.ai,
+        prefs.model,
+        prefs.analyst,
+        prefs.overpass,
+        prefs.wikidata,
+        prefs.agent,
+        prefs.geocoder,
+        prefs.private_points,
+        prefs.nextgis
+    ]);
+    let writer = store.writer()?;
+    let job = writer.prepare_schedule(RIDER, &previous.to_string(), minute(&prefs)?)?;
+    host.install(&job)?;
+    writer.activate_schedule(&job.revision, time(1, 6))?;
+    drop(writer);
+    let status = inspect(&store, &prefs, &host, time(1, 7))?;
+    assert!(!status.enabled);
+    assert_eq!(status.state, "suspended");
+    blocked(&store, &host, &job.revision, time(1, 8));
+
+    let current = register(&store, &host);
+    assert_ne!(current, job.revision);
+    blocked(&store, &host, &job.revision, time(1, 8));
+    assert!(inspect(&store, &prefs, &host, time(1, 7))?.enabled);
+    assert!(!store.policy(RIDER)?.enabled);
+    Ok(())
 }
 
 #[test]
@@ -770,7 +787,7 @@ fn desktop_switch_and_rebind_retire_prior_plans_and_progress() -> Result<()> {
         }
     };
     app.connect(None, String::new(), String::new())?;
-    app.refresh(&scope(), false, |_| {})?;
+    app.refresh(&scope(), |_| {})?;
     let original = open();
     assert_eq!(original.schedule.state, "off");
     app.schedule(&scope(), true)?;
@@ -843,7 +860,7 @@ fn scheduled_operation_runs_the_shared_pipeline_with_current_archives_and_catego
         }
     };
     app.connect(None, String::new(), String::new())?;
-    app.refresh(&scope(), false, |_| {})?;
+    app.refresh(&scope(), |_| {})?;
     let first = open();
     let store = Store::at(first.data.into(), first.cache.into())?;
     let os = host();
@@ -914,7 +931,6 @@ fn daily_reopens_an_isolated_account_in_a_fresh_process() -> Result<()> {
             version: rider.version,
             account: rider.account,
         },
-        false,
         |_| {},
     )?;
     let first = state();
