@@ -1,16 +1,31 @@
 use super::*;
-use crate::maintenance::Observation;
+use crate::maintenance::{KeeperEvidence, Observation};
 use provider::{Dispatcher, Readback};
 use routesmith_adapters::komoot::transport::{Receipt, Request};
 
-fn request(provider: &Readback, j: &mut Journal, account: &str, id: &str) -> Result<Request> {
+#[derive(PartialEq)]
+enum Check {
+    Preflight,
+    Dispatch,
+}
+
+fn request(
+    provider: &Readback,
+    j: &mut Journal,
+    account: &str,
+    id: &str,
+    check: Check,
+) -> Result<Request> {
     let op = j.ops.get(id).ok_or(STALE)?;
     let before = provider.inspect(&op.before)?;
     // Group preflight can see more planner metadata than the inventory.
     // Never replace that evidence on a reused provider revision.
-    if op.planner_before.is_some() && op.planner_before != before.planner {
+    if (check == Check::Dispatch || op.planner_before.is_some())
+        && op.planner_before != before.planner
+    {
         return Err(STALE.into());
     }
+    let mut keeper_evidence = None;
     let request = match &op.intent {
         Intent::Edit {
             desired,
@@ -29,12 +44,52 @@ fn request(provider: &Readback, j: &mut Journal, account: &str, id: &str) -> Res
                 Readback::Connected(_) => Request::edit(account, &before, desired, original)?,
             }
         }
-        Intent::Remove { keeper } => Request::remove(account, &before, &provider.inspect(keeper)?)?,
+        Intent::Remove { keeper } => {
+            let retained = provider.inspect(keeper)?;
+            let request = Request::remove(account, &before, &retained)?;
+            keeper_evidence = Some(KeeperEvidence {
+                planner: retained.planner,
+            });
+            if check == Check::Dispatch && op.keeper_evidence != keeper_evidence {
+                return Err(STALE.into());
+            }
+            request
+        }
     };
-    let op = j.ops.get_mut(id).ok_or(STALE)?;
-    op.planner_before = before.planner;
-    op.planner_after = request.expected_planner().cloned();
+    if check == Check::Preflight {
+        let op = j.ops.get_mut(id).ok_or(STALE)?;
+        op.planner_before = before.planner;
+        op.planner_after = request.expected_planner().cloned();
+        op.keeper_evidence = keeper_evidence;
+    }
     Ok(request)
+}
+
+// A group may include several removals sharing a keeper, followed by a
+// separately authorized edit of that keeper. Require a single starting state
+// for it across the whole group before the first irreversible request.
+fn check_group(j: &Journal, ids: &[String]) -> Result<()> {
+    let mut planners = BTreeMap::new();
+    for id in ids {
+        let op = j.ops.get(id).ok_or(STALE)?;
+        let mut check = |route, planner| {
+            if planners
+                .insert(route, planner)
+                .is_some_and(|prior| prior != planner)
+            {
+                return Err(STALE.to_owned());
+            }
+            Ok(())
+        };
+        check(&op.before.id, &op.planner_before)?;
+        if let Intent::Remove { keeper } = &op.intent {
+            check(
+                &keeper.id,
+                &op.keeper_evidence.as_ref().ok_or(STALE)?.planner,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn verify(provider: &Readback, op: &Operation, observed: &[Route]) -> Result<()> {
@@ -55,9 +110,16 @@ fn verify(provider: &Readback, op: &Operation, observed: &[Route]) -> Result<()>
             }
         }
         Intent::Remove { keeper } => {
-            provider.inspect(keeper)?;
-            if let Some(copy) = current(observed, &op.before.id) {
-                provider.inspect(copy)?;
+            let evidence = op.keeper_evidence.as_ref().ok_or(STALE)?;
+            if current(observed, &keeper.id) != Some(keeper)
+                || provider.inspect(keeper)?.planner != evidence.planner
+            {
+                return Err(STALE.into());
+            }
+            if let Some(copy) = current(observed, &op.before.id)
+                && (copy != &op.before || provider.inspect(copy)?.planner != op.planner_before)
+            {
+                return Err(STALE.into());
             }
         }
     }
@@ -146,8 +208,15 @@ pub fn execute_with_events(
     // Validate the entire candidate set before even the first deletion. A
     // missing provider or an invalid split cannot cause a partial launch.
     for id in &plan.ids {
-        request(dispatcher.reader(), &mut plan.journal, &s.account, id)?;
+        request(
+            dispatcher.reader(),
+            &mut plan.journal,
+            &s.account,
+            id,
+            Check::Preflight,
+        )?;
     }
+    check_group(&plan.journal, &plan.ids)?;
     let mut pending = std::mem::take(&mut plan.ids);
     let total = pending.len();
     let mut confirmed = 0;
@@ -209,7 +278,13 @@ pub fn execute_with_events(
             confirmed,
             total,
         );
-        let req = request(dispatcher.reader(), &mut plan.journal, &s.account, &id)?;
+        let req = request(
+            dispatcher.reader(),
+            &mut plan.journal,
+            &s.account,
+            &id,
+            Check::Dispatch,
+        )?;
         let prepared = dispatcher.stage(req);
         if canceled() {
             pending.insert(index, id);
@@ -448,4 +523,107 @@ pub fn resolve(
         }
     }
     history::publish(store, writer, s, &mut j, summary, &fresh, &[])
+}
+
+#[cfg(all(test, feature = "synthetic"))]
+mod tests {
+    use super::*;
+    use crate::synthetic::{ID, inventory};
+    use provider::Sandbox;
+    use routesmith_adapters::komoot::planner::{Moment, Planner};
+
+    fn pair() -> [Route; 2] {
+        let routes = inventory();
+        let pair = exact_pairs(&routes, &Organization::default()).remove(0);
+        [pair.copy, pair.keeper].map(|id| current(&routes, &id).unwrap().clone())
+    }
+
+    fn reader(routes: &[Route], overrides: &[(&str, Option<Planner>)]) -> Readback {
+        let mut provider = Sandbox::new(routes.to_vec());
+        for (id, planner) in overrides {
+            provider
+                .planner_overrides
+                .insert((*id).into(), planner.clone());
+        }
+        Readback::Offline(provider)
+    }
+
+    #[test]
+    fn removal_rechecks_both_planners_at_dispatch_and_on_readback() -> Result<()> {
+        let routes = pair();
+        let [copy, keeper] = &routes;
+        let original = reader(&routes, &[]);
+        let mut j = Journal::new(ID);
+        let id = j.prepare_removal(ID, "batch", copy, keeper)?;
+        request(&original, &mut j, ID, &id, Check::Preflight)?;
+        for route in &routes {
+            let mut changed = original.inspect(route)?.planner.unwrap();
+            changed.legs[0].kind = "OffGrid".into();
+            for planner in [Some(changed), None] {
+                let drift = reader(&routes, &[(&route.id, planner)]);
+                assert!(request(&drift, &mut j, ID, &id, Check::Dispatch).is_err());
+                // A rejection cannot be classified as unchanged if either
+                // surviving planner differs from the original checkpoint.
+                assert!(verify(&drift, &j.ops[&id], &routes).is_err());
+                if route == keeper {
+                    assert!(verify(&drift, &j.ops[&id], &routes[1..]).is_err());
+                }
+            }
+        }
+        request(&original, &mut j, ID, &id, Check::Dispatch)?;
+        verify(&original, &j.ops[&id], &routes)?;
+        verify(&reader(&routes[1..], &[]), &j.ops[&id], &routes[1..])?;
+        Ok(())
+    }
+
+    #[test]
+    fn removal_distinguishes_unavailable_planners_from_missing_checkpoints() -> Result<()> {
+        let routes = pair();
+        let [copy, keeper] = &routes;
+        let missing = reader(&routes, &[(&copy.id, None), (&keeper.id, None)]);
+        let mut j = Journal::new(ID);
+        let id = j.prepare_removal(ID, "batch", copy, keeper)?;
+        assert!(request(&missing, &mut j, ID, &id, Check::Dispatch).is_err());
+        assert!(verify(&missing, &j.ops[&id], &routes[1..]).is_err());
+        request(&missing, &mut j, ID, &id, Check::Preflight)?;
+        request(&missing, &mut j, ID, &id, Check::Dispatch)?;
+        let j: Journal = serde_json::from_slice(&serde_json::to_vec(&j).unwrap()).unwrap();
+        verify(&missing, &j.ops[&id], &routes)?;
+        verify(&missing, &j.ops[&id], &routes[1..])?;
+        assert!(verify(&reader(&routes, &[]), &j.ops[&id], &routes[1..]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn shared_keeper_requires_one_planner_across_all_removals_and_edits() -> Result<()> {
+        let [copy, keeper] = pair();
+        let mut extra = copy.clone();
+        extra.id = "10".into();
+        let mut edited = keeper.clone();
+        edited.title.push('!');
+        let routes = [copy, extra, keeper];
+        let original = reader(&routes, &[]);
+        let [copy, extra, keeper] = &routes;
+        let mut changed = original.inspect(keeper)?.planner.unwrap();
+        changed.timeline[0][1] = Moment::Seconds(1);
+        let drift = reader(&routes, &[(&keeper.id, Some(changed))]);
+        for conflict in [None, Some(0), Some(1), Some(2)] {
+            let mut j = Journal::new(ID);
+            let ids = [
+                j.prepare_removal(ID, "batch", copy, keeper)?,
+                j.prepare_removal(ID, "batch", extra, keeper)?,
+                j.prepare_edit(ID, "batch", keeper, &edited)?,
+            ];
+            for (i, id) in ids.iter().enumerate() {
+                let provider = if conflict == Some(i) {
+                    &drift
+                } else {
+                    &original
+                };
+                request(provider, &mut j, ID, id, Check::Preflight)?;
+            }
+            assert_eq!(check_group(&j, &ids).is_ok(), conflict.is_none());
+        }
+        Ok(())
+    }
 }

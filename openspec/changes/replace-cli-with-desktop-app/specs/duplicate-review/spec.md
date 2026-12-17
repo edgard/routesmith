@@ -114,10 +114,12 @@ Immediately before each removal the app MUST verify the current account, authori
 #### Scenario: Stale match or missing protection
 - **WHEN** either tour changes or enters Archive, the keeper no longer qualifies, exports disagree or private storage fails
 - **THEN** no deletion is sent, dependent plans are invalidated and the app explains why a fresh check is needed
+- **AND** every operation sharing a keeper must agree on its planner evidence before the first removal, even if the revision and exported track appear unchanged
 
 #### Scenario: Restart during deletion
 - **WHEN** the app closes after sending a removal and before readback
 - **THEN** the durable record identifies the exact account, both IDs, both pre-delete revisions, track evidence and keeper metadata required to verify unchanged survival
+- **AND** the check compares the keeper's planner against the saved evidence, including whether it was available, and applies the same check to the older copy if it still exists
 - **AND** a missing older ID alone or ambiguous keeper evidence leaves the outcome unresolved with a read-only status check and no repeat deletion
 
 #### Scenario: Unknown outcome

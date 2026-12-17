@@ -159,16 +159,23 @@ impl Dispatcher {
 pub(super) struct Sandbox {
     routes: Vec<Route>,
     exports: BTreeMap<String, Vec<Vec<Point>>>,
+    #[cfg(test)]
+    pub(super) planner_overrides: BTreeMap<String, Option<planner::Planner>>,
 }
 
 #[cfg(feature = "synthetic")]
 impl Sandbox {
-    fn new(routes: Vec<Route>) -> Self {
+    pub(super) fn new(routes: Vec<Route>) -> Self {
         let exports = routes
             .iter()
             .map(|r| (r.id.clone(), r.segments.clone()))
             .collect();
-        Self { routes, exports }
+        Self {
+            routes,
+            exports,
+            #[cfg(test)]
+            planner_overrides: BTreeMap::new(),
+        }
     }
 
     fn inspect(&self, route: &Route) -> Result<Evidence> {
@@ -202,9 +209,16 @@ impl Sandbox {
         let document = json!({"id":route.id,"type":"tour_planned","name":route.title,"description":route.description,
             "changed_at":route.revision,"status":route.visibility,"sport":route.sport,
             "path":path,"segments":planner.segments(),"_embedded":{"coordinates":{"items":points}}});
+        let planner = Some(planner);
+        #[cfg(test)]
+        let planner = self
+            .planner_overrides
+            .get(&route.id)
+            .cloned()
+            .unwrap_or(planner);
         Ok(Evidence {
             route: route.clone(),
-            planner: Some(planner),
+            planner,
             document,
             export: self.exports.get(&route.id).ok_or(STALE)?.clone(),
         })

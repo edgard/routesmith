@@ -82,6 +82,37 @@ fn restart_after_handoff_or_before_checkpoint_reconciles_exactly_once() -> Test 
         let run = interrupted.history[0].id.clone();
         assert_eq!(interrupted.history[0].status, "unresolved");
         assert_eq!(interrupted.inventory.routes, s.inventory.routes);
+        if boundary == "Removal sent" {
+            // The provider already removed the copy. A different keeper
+            // timeline under the same revision and GPX must stay unresolved
+            // across restarts, including when a checkpoint is missing.
+            let original: serde_json::Value = store.read(&s.account, Record::Journal)?.unwrap();
+            for missing in [true, false] {
+                let mut record = original.clone();
+                let op = record["ops"]
+                    .as_object_mut()
+                    .unwrap()
+                    .values_mut()
+                    .next()
+                    .unwrap();
+                if missing {
+                    op.as_object_mut().unwrap().remove("keeper_evidence");
+                } else {
+                    op["keeper_evidence"]["planner"]["timeline"][0][1] =
+                        serde_json::json!({"milliseconds": 1001});
+                }
+                store
+                    .writer()?
+                    .write(&s.account, Record::Journal, &record)?;
+                let result = app.resolve(&scope(&state(&app)), &run, false)?;
+                assert_eq!(result.status, "unresolved");
+                assert_eq!(result.deleted, 0);
+                assert_eq!(state(&app).inventory.routes, s.inventory.routes);
+            }
+            store
+                .writer()?
+                .write(&s.account, Record::Journal, &original)?;
+        }
         assert!(
             mutations::prepare(&store, &interrupted, "Duplicates", vec![], s.pairs.clone())
                 .is_err()

@@ -5,7 +5,10 @@
 //! A pending checkpoint is durable before dispatch can return. A timeout may
 //! outlive a process, so rereading the original route never enables a replay.
 
-use routesmith_adapters::store::{Record, Store, Writer};
+use routesmith_adapters::{
+    komoot::planner::Planner,
+    store::{Record, Store, Writer},
+};
 use routesmith_domain::{
     Route,
     library::{Assignment, Collection, Organization, fold},
@@ -77,6 +80,13 @@ pub(crate) enum Intent {
     },
 }
 
+// Record a completed inspection even when no planner could be decoded.
+// A missing checkpoint must never count as two matching unavailable plans.
+#[derive(Serialize, Deserialize, PartialEq)]
+pub(crate) struct KeeperEvidence {
+    pub(crate) planner: Option<Planner>,
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Operation {
     pub(crate) run: String,
@@ -87,8 +97,9 @@ pub(crate) struct Operation {
     last_observation: Option<Observation>,
     rejection_confirmed: bool,
     pub(crate) verified: Option<Route>,
-    pub(crate) planner_before: Option<routesmith_adapters::komoot::planner::Planner>,
-    pub(crate) planner_after: Option<routesmith_adapters::komoot::planner::Planner>,
+    pub(crate) planner_before: Option<Planner>,
+    pub(crate) planner_after: Option<Planner>,
+    pub(crate) keeper_evidence: Option<KeeperEvidence>,
     losses: Option<Losses>,
     // The original before/after checkpoints never change. The cursor moves
     // separately after each confirmed selective inverse.
@@ -175,6 +186,7 @@ impl Operation {
             verified: None,
             planner_before: None,
             planner_after: None,
+            keeper_evidence: None,
             losses: None,
             cursor: None,
             remaining: BTreeSet::new(),
