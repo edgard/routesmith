@@ -212,6 +212,12 @@ The app SHALL support keyboard navigation, visible focus, accessible names and s
 - **AND** switching between List, Grid and Map keeps focus on the newly selected control, except when returning from comparison to a matching route
 - **AND** a change to the matching or selected route count is announced without moving focus
 
+#### Scenario: Hear the final library counts
+- **WHEN** a rider selects rides or types a filter in List or Grid
+- **THEN** the app announces the matching and selected counts together after removing selections outside the filter
+- **AND** the app keeps focus on the active control and avoids duplicate announcements from the native window and the web view
+- **AND** a pending announcement is cancelled when the rider leaves the library or switches accounts
+
 #### Scenario: Keep decisions reachable at small sizes
 - **WHEN** a rider opens Review, History, Full Auto, Settings, map services or a destructive confirmation at 1024 × 720 or 150% text
 - **THEN** the account, decision and primary and secondary actions remain accessible, a long dialog scrolls within the available viewport and the focused field stays visible above its action bar

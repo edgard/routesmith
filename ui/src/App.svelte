@@ -11,6 +11,7 @@
   let snapshot = $state.raw<Snapshot | null>(null),
     loading = $state(true),
     synthetic = $state(false),
+    nativeCounts = $state(false),
     busy = $state(false)
   let error = $state(''),
     offline = $state(''),
@@ -115,7 +116,9 @@
   }
   async function load() {
     const ticket = ++generation
-    const response = await call<{ snapshot: Snapshot | null; synthetic: boolean }>({ type: 'open' })
+    const response = await call<{ snapshot: Snapshot | null; synthetic: boolean; nativeCounts?: boolean }>({
+      type: 'open',
+    })
     if (ticket !== generation) return
     if (response.snapshot?.account !== snapshot?.account) {
       progress = null
@@ -126,6 +129,7 @@
     }
     snapshot = response.snapshot
     synthetic = response.synthetic
+    nativeCounts = response.nativeCounts === true
   }
   function message(e: unknown) {
     return typeof e === 'string' ? e : 'Unable to reach the desktop host. Reopen Routesmith.'
@@ -295,6 +299,7 @@
   {#key snapshot.account}
     <Workspace
       {snapshot}
+      {nativeCounts}
       {request}
       {execute}
       {mutate}

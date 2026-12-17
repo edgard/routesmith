@@ -74,6 +74,8 @@ Use the **Desktop windows** page on the Routesmith Doop canvas alongside the exi
 
 On Windows 11 tint the native DWM caption pine and its title chalk. Preserve snap, maximize, resize and system menus. On Linux use a native GTK header bar with theme-provided button order. Honor high contrast, falling back to system colors when necessary. Set the initial window background to pine. Keep the native caption outside client measurements on those systems.
 
+Keep Library results in an atomic status region. WebKitGTK exposes this region to Orca 46.1, but changing its contents can leave the reader silent. Where the Linux window supports native announcements, let the filter and selection settle for 400 ms and send only the two counts. The focused window announces the result through GTK. Keep one speech path active and retain the web status as a fallback.
+
 #### Visual system
 
 Use locally bundled, licensed type and icons. Redraw the hairpin R as a production vector and check the cut at 16 and 24 px. Pair it with the forward-slanted (11°) DM Sans 900 wordmark. Keep pine `#04352E` for navigation and primary actions, jersey yellow `#FFD234` for active routes and markers, river `#95CEBE`, chalk `#FCFCF7`, ink `#102D27` and slate `#526963`. Use DM Sans 820 at 44 px for section titles and 38 px for route and map titles, 740 at 19 px for groups, 550–700 at 14–16 px for controls and IBM Plex Mono 500 at 11–12 px for short labels and positions.

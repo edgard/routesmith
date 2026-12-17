@@ -57,6 +57,7 @@
 
   let {
     snapshot,
+    nativeCounts,
     request,
     execute,
     mutate,
@@ -72,6 +73,7 @@
     error = $bindable(),
   }: {
     snapshot: Snapshot
+    nativeCounts: boolean
     execute: (a: Work) => Promise<Entry>
     request: <T>(a: Scoped) => Promise<T>
     mutate: (a: Scoped) => Promise<boolean>
@@ -260,6 +262,36 @@
     }
     const keep = intersect(selected, matches)
     if (keep.length !== selected.length) selected = keep
+  })
+  // WebKitGTK exposes the status but Orca needs a native announcement.
+  // Debounce the two counts together so filtering can settle the selection.
+  let countsFailed = $state(false)
+  const nativeResults = $derived(nativeCounts && !countsFailed && view !== 'map')
+  const matchingCount = $derived(matches.length)
+  const selectedCount = $derived(selected.length)
+  let lastCounts: { matching: number; selected: number } | undefined
+  function countsActive() {
+    return !document.hidden && document.hasFocus() && !document.querySelector('dialog[open]')
+  }
+  $effect(() => {
+    if (!nativeResults || page !== 'library' || !refreshed || popup !== 'none' || activity || quick) {
+      lastCounts = undefined
+      return
+    }
+    const counts = { matching: matchingCount, selected: selectedCount }
+    if (!lastCounts || !countsActive()) {
+      lastCounts = counts
+      return
+    }
+    if (counts.matching === lastCounts.matching && counts.selected === lastCounts.selected) return
+    const timeout = setTimeout(() => {
+      lastCounts = counts
+      if (!countsActive()) return
+      void call({ type: 'announceCounts', ...counts }).catch(() => {
+        countsFailed = true
+      })
+    }, 400)
+    return () => clearTimeout(timeout)
   })
   $effect(() => {
     void query.base
@@ -807,7 +839,13 @@
           onorganize={() => (popup = 'organize')}
           onsave={() => editCollection('smart')}
         />
-        <span class="counts" role="status" aria-label="Library results" aria-atomic="true">
+        <span
+          class="counts"
+          role="status"
+          aria-label="Library results"
+          aria-live={nativeResults ? 'off' : undefined}
+          aria-atomic="true"
+        >
           {#if refreshed}{quantity(matches.length, 'matching route')} · {selected.length} selected{/if}
         </span>
         {#if offline}<div class="warning" role="status">

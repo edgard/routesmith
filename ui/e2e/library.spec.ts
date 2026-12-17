@@ -169,6 +169,7 @@ test('switching library views by keyboard preserves focus and the selected mode'
 test('navigation exposes the current workspace and announces filtering and selection changes', async ({
   page,
 }) => {
+  await page.clock.install()
   await start(page)
   const mode = page.getByRole('group', { name: 'Workspace' }).locator('[aria-current=true]')
   await expect(mode).toHaveAccessibleName('Library')
@@ -176,6 +177,7 @@ test('navigation exposes the current workspace and announces filtering and selec
   await expect(mode).toHaveAccessibleName('Full Auto')
   await btn(page, 'Library').press('Enter')
   const counts = page.getByRole('status', { name: 'Library results' })
+  await expect(counts).not.toHaveAttribute('aria-live', 'off')
   await expect(counts).toHaveText('9 matching routes · 0 selected')
   await page.getByLabel('Select River meadows', { exact: true }).press('Space')
   await expect(counts).toHaveText('9 matching routes · 1 selected')
@@ -183,6 +185,69 @@ test('navigation exposes the current workspace and announces filtering and selec
   await expect(counts).toHaveText('2 matching routes · 1 selected')
   await page.getByLabel('Search routes').fill('Valley')
   await expect(counts).toHaveText('1 matching route · 0 selected')
+  await page.clock.runFor(600)
+  expect(await page.evaluate(() => window.testRequests)).toEqual([])
+})
+
+test('native announcements coalesce List and Grid counts without speaking search text or moving focus', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-12-17T10:00:00Z') })
+  await start(page, false, 'native-counts')
+  const counts = page.getByRole('status', { name: 'Library results' })
+  const requests = () => page.evaluate(() => window.testRequests)
+  await expect(counts).toHaveAttribute('aria-live', 'off')
+  await expect(counts).toHaveText('9 matching routes · 0 selected')
+  await page.clock.pauseAt(new Date('2026-12-17T10:01:00Z'))
+  expect(await requests()).toEqual([])
+
+  await page.getByLabel('Select River meadows', { exact: true }).press('Space')
+  const forest = page.getByLabel('Select Forest lanes', { exact: true })
+  await forest.press('Space')
+  await page.clock.runFor(600)
+  const selected = { type: 'announceCounts', matching: 9, selected: 2 }
+  expect(await requests()).toEqual([selected])
+  await expect(forest).toBeFocused()
+
+  await btn(page, 'Grid').press('Enter')
+  await expect(counts).toHaveAttribute('aria-live', 'off')
+  const search = page.getByLabel('Search routes')
+  await search.fill('Me')
+  await expect(counts).toHaveText('3 matching routes · 1 selected')
+  await page.clock.runFor(250)
+  await search.fill('Meadows')
+  await expect(counts).toHaveText('2 matching routes · 1 selected')
+  await page.clock.runFor(250)
+  expect(await requests()).toEqual([selected])
+  await page.clock.runFor(350)
+  const filtered = { type: 'announceCounts', matching: 2, selected: 1 }
+  expect(await requests()).toEqual([selected, filtered])
+  await expect(search).toBeFocused()
+
+  await search.fill('Valley')
+  await expect(counts).toHaveText('1 matching route · 0 selected')
+  await btn(page, 'Full Auto').press('Enter')
+  await expect(counts).toHaveCount(0)
+  await page.clock.runFor(600)
+  expect(await requests()).toEqual([selected, filtered])
+})
+
+test('a failed native announcement restores the live Library status', async ({ page }) => {
+  await page.clock.install()
+  await start(page, false, 'native-counts-failed')
+  const counts = page.getByRole('status', { name: 'Library results' })
+  await expect(counts).toHaveAttribute('aria-live', 'off')
+  const search = page.getByLabel('Search routes')
+  await search.fill('Meadows')
+  await page.clock.runFor(600)
+  await expect(counts).not.toHaveAttribute('aria-live', 'off')
+  await search.fill('Valley')
+  await expect(counts).toHaveText('1 matching route · 0 selected')
+  await expect(search).toBeFocused()
+  await page.clock.runFor(600)
+  expect(await page.evaluate(() => window.testRequests)).toEqual([
+    { type: 'announceCounts', matching: 2, selected: 0 },
+  ])
 })
 
 test('collections, detail, sorting, filters and compact drawer', async ({ page }) => {

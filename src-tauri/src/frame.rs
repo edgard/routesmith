@@ -60,12 +60,79 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
         .get_webview_window("main")
         .ok_or(tauri::Error::WindowNotFound)?;
     #[cfg(target_os = "linux")]
-    if window.is_decorated()? {
-        header(&window.gtk_window()?);
+    {
+        use gtk::{glib::subclass::SignalId, prelude::*};
+        let native = window.gtk_window()?;
+        if window.is_decorated()? {
+            header(&native);
+        }
+        // ATK added announcement in 2.46. Leave the web live region active
+        // when unavailable. Only the signal ID may leave the GTK thread.
+        if let Some(target) = native.accessible()
+            && let Some(id) = SignalId::lookup("announcement", target.type_())
+        {
+            app.manage(CountAnnouncement(id));
+        }
     }
     #[cfg(target_os = "windows")]
     tint(&window.as_ref().window());
     window.show()
+}
+
+#[cfg(target_os = "linux")]
+struct CountAnnouncement(gtk::glib::subclass::SignalId);
+
+#[cfg(target_os = "linux")]
+pub fn native_counts(window: &tauri::Window) -> bool {
+    window.try_state::<CountAnnouncement>().is_some()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn count_message(matching: u32, selected: u32) -> Result<String, &'static str> {
+    if selected > matching {
+        return Err("Invalid library counts.");
+    }
+    let noun = if matching == 1 { "route" } else { "routes" };
+    Ok(format!("{matching} matching {noun} · {selected} selected"))
+}
+
+#[cfg(target_os = "linux")]
+pub fn announce_counts(window: &tauri::Window, matching: u32, selected: u32) -> Result<(), String> {
+    use gtk::prelude::*;
+    let message = count_message(matching, selected)?;
+    let signal = window
+        .try_state::<CountAnnouncement>()
+        .ok_or("Native announcements are unavailable.")?
+        .inner()
+        .0;
+    let main = window.clone();
+    window
+        .run_on_main_thread(move || {
+            if let Ok(native) = main.gtk_window()
+                && native.has_toplevel_focus()
+                && let Some(target) = native.accessible()
+            {
+                target.emit::<()>(signal, &[&message]);
+            }
+        })
+        .map_err(|_| "Unable to announce library counts.".into())
+}
+
+#[test]
+fn library_count_messages_are_limited_to_valid_totals() {
+    assert_eq!(
+        count_message(0, 0).unwrap(),
+        "0 matching routes · 0 selected"
+    );
+    assert_eq!(
+        count_message(1, 0).unwrap(),
+        "1 matching route · 0 selected"
+    );
+    assert_eq!(
+        count_message(9, 1).unwrap(),
+        "9 matching routes · 1 selected"
+    );
+    assert!(count_message(1, 2).is_err());
 }
 
 #[cfg(target_os = "windows")]

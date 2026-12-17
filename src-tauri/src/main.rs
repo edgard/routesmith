@@ -16,6 +16,11 @@ use tauri::{Emitter, State, Window};
 enum Request {
     #[cfg(target_os = "windows")]
     SystemContrastChanged {},
+    #[cfg(target_os = "linux")]
+    AnnounceCounts {
+        matching: u32,
+        selected: u32,
+    },
     Open {},
     Stamp {},
     Progress {},
@@ -130,6 +135,9 @@ enum Reply {
     Open {
         snapshot: Option<Box<Snapshot>>,
         synthetic: bool,
+        #[cfg(target_os = "linux")]
+        #[serde(rename = "nativeCounts")]
+        native_counts: bool,
     },
     Progress(Option<Progress>),
     Preview(Preview),
@@ -154,10 +162,16 @@ async fn request(
         match action {
             #[cfg(target_os = "windows")]
             Request::SystemContrastChanged {} => frame::tint(&window),
+            #[cfg(target_os = "linux")]
+            Request::AnnounceCounts { matching, selected } => {
+                frame::announce_counts(&window, matching, selected)?
+            }
             Request::Open {} => {
                 return Ok(Reply::Open {
                     snapshot: app.snapshot()?.map(Box::new),
                     synthetic: cfg!(feature = "synthetic"),
+                    #[cfg(target_os = "linux")]
+                    native_counts: frame::native_counts(&window),
                 });
             }
             Request::Stamp {} => return Ok(Reply::Message(app.stamp()?)),
@@ -386,6 +400,27 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_linux_accepts_the_numeric_library_announcement() {
+        let request = r#"{"type":"announceCounts","matching":9,"selected":1}"#;
+        assert_eq!(
+            serde_json::from_str::<Request>(request).is_ok(),
+            cfg!(target_os = "linux")
+        );
+        for invalid in [
+            r#"{"type":"announceCounts","matching":9,"selected":1,"text":"custom"}"#,
+            r#"{"type":"announceCounts","matching":"9","selected":1}"#,
+            r#"{"type":"announceCounts","matching":-1,"selected":0}"#,
+            r#"{"type":"announceCounts","matching":4294967296,"selected":1}"#,
+            r#"{"type":"announceCounts","matching":1}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<Request>(invalid).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
     #[test]
     fn rejects_unscoped_or_arbitrary_commands() {
         for value in [

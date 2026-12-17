@@ -239,6 +239,11 @@ export async function start(page: Page, welcome = false, mode = '') {
               }
             }
             if (a.type === 'stamp') return document.body?.dataset.switchAccount || 'local-A'
+            if (a.type === 'announceCounts') {
+              window.testRequests.push(structuredClone(a))
+              if (mode === 'native-counts-failed') throw 'Announcement unavailable'
+              return
+            }
             if (a.type === 'open') {
               if (mode === 'another-window' && document.body?.dataset.switchAccount === 'signed-out')
                 return { snapshot: null, synthetic: false }
@@ -247,7 +252,11 @@ export async function start(page: Page, welcome = false, mode = '') {
               s.pairs = s.pairs.filter(
                 (p) => !assignments[p.keeper]?.archived && !assignments[p.copy]?.archived,
               )
-              return { snapshot: welcome ? null : s, synthetic: s.synthetic }
+              return {
+                snapshot: welcome ? null : s,
+                synthetic: s.synthetic,
+                ...(mode.startsWith('native-counts') && { nativeCounts: true }),
+              }
             }
             if (
               a.type === 'map' ||

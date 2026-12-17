@@ -22,7 +22,8 @@ if speech:
 
     Atspi.set_timeout(15000, 15000)
 desktop = ax.Registry.getDesktop(0)
-controls = (ax.ROLE_PUSH_BUTTON, ax.ROLE_TOGGLE_BUTTON, ax.ROLE_CHECK_BOX, ax.ROLE_SLIDER, ax.ROLE_COMBO_BOX)
+controls = (ax.ROLE_PUSH_BUTTON, ax.ROLE_TOGGLE_BUTTON, ax.ROLE_CHECK_BOX,
+            ax.ROLE_SLIDER, ax.ROLE_COMBO_BOX, ax.ROLE_ENTRY)
 surfaces = (ax.ROLE_DOCUMENT_WEB, ax.ROLE_DIALOG)
 first_route = "View River meadows Road cycling · Tyniec"
 
@@ -202,7 +203,10 @@ def focus(name):
         # Check the name in speech and the resulting state in AT-SPI.
         announcement(name)
     elif control.getRole() == ax.ROLE_CHECK_BOX:
-        announcement(name + " check box checked")
+        state = "checked" if control.getState().contains(ax.STATE_CHECKED) else "not checked"
+        announcement(f"{name} check box {state}")
+    elif control.getRole() == ax.ROLE_ENTRY:
+        announcement(name + " entry")
     elif control.getRole() == ax.ROLE_COMBO_BOX:
         announcement(name)
     else:
@@ -213,6 +217,34 @@ def focus(name):
 def press(name, key_name="Return"):
     focus(name)
     key(key_name)
+
+
+def check_library_counts():
+    # WebKitGTK's Orca script consumes single letters as structural shortcuts.
+    # Toggle only within the disposable reader session on our private display.
+    item = "Select River meadows"
+    search = "Search routes"
+    focus(item)
+    check_window()
+    subprocess.run(["xdotool", "key", "--delay", "250", "Insert+z"], check=True)
+    announcement("Structural navigation keys off")
+    key("space")
+    announcement("9 matching routes · 1 selected")
+    wait(item, focused=True)
+
+    focus(search)
+    check_window()
+    subprocess.run(["xdotool", "type", "--delay", "90", "meadows"], check=True)
+    announcement("2 matching routes · 1 selected")
+    if wait(search, focused=True).queryText().getText(0, -1) != "meadows":
+        raise RuntimeError("Search did not receive the typed filter")
+    key("ctrl+a")
+    key("BackSpace")
+    announcement("9 matching routes · 1 selected")
+    wait(search, focused=True)
+    press(item, "space")
+    announcement("9 matching routes · 0 selected")
+    wait(item, focused=True)
 
 
 def choose_miles():
@@ -273,17 +305,23 @@ wait("List", pressed=True)
 viewport(1440, 940)
 verify_units("km", "m")
 capture_library()
+if speech:
+    check_library_counts()
 press("Grid")
 wait("Grid", pressed=True)
 wait("Select River meadows")
 press("Map")
 wait("Map", pressed=True, focused=True)
+# Map replaces the view switcher. Let Orca finish announcing the new
+# selection before moving focus to the first track in the new panel.
+announcement("Map toggle button pressed")
 press("Show only River meadows")
 wait("Show all tracks")
 press("Show all")
 wait("Show only River meadows")
 press("List")
 wait("List", pressed=True, focused=True)
+announcement("List toggle button pressed")
 
 viewport(1280, 800)
 press("Settings")

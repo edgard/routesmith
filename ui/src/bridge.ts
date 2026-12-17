@@ -34,6 +34,7 @@ type Request =
   | (Scoped & { scope: Scope })
   | { type: 'connect'; previous: Scope | null; email: string; password: string }
   | { type: 'open' | 'progress' | 'stamp' }
+  | { type: 'announceCounts'; matching: number; selected: number }
   | { type: 'revoke'; account: string }
   | { type: 'cancel'; token: string }
   | { type: 'stop'; account: string; job: string }
