@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import path from 'node:path'
 
 // Closing the last window can exit normally even if the driver never ran.
 export function verifyNativeRun(lines, exitCode) {
@@ -23,4 +24,16 @@ export function packagingEnvironment(source) {
       delete env[name]
   }
   return env
+}
+
+// Tauri interprets a Windows drive letter as a URL scheme and skips embedding
+// the UI. Resolve the same directory from Vite and the Tauri manifest.
+export function packagedFrontend(root, stage, paths = path) {
+  const manifest = paths.join(root, 'src-tauri')
+  const dist = paths.join(stage, 'dist')
+  const relative = paths.relative(manifest, dist)
+  // A Cargo target on a different drive needs a local frontend staging area.
+  const frontendDist = paths.isAbsolute(relative) ? '../dist' : relative.split(paths.sep).join('/')
+  assert(!URL.canParse(frontendDist), 'The packaged frontend must be a directory')
+  return { frontendDist, outDir: paths.resolve(manifest, frontendDist) }
 }

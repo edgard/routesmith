@@ -57,32 +57,50 @@ function Invoke-SilentSetup([string]$File) {
     $operation = Start-Process -FilePath $File -ArgumentList '/S' -Wait -PassThru
     if ($operation.ExitCode -ne 0) { throw "Setup exited with code $($operation.ExitCode)." }
 }
-function Assert-VisibleWebView([System.Diagnostics.Process]$Application) {
-    for ($i = 0; $i -lt 120; $i++) {
+function Assert-WelcomeScreen([System.Diagnostics.Process]$Application) {
+    # WebView2 also creates a window and child process for navigation errors.
+    # Wait for the app's own button without invoking it or entering an account.
+    $match = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@(
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Connect Komoot')
+    ))
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
         $Application.Refresh()
-        if ($Application.HasExited) { throw 'The installed app stopped during first launch.' }
-        if ($Application.MainWindowHandle -ne [IntPtr]::Zero -and $Application.MainWindowTitle -eq 'Routesmith') {
-            # Inspect only the WebView2 process associated with this app.
-            $filter = "Name='msedgewebview2.exe' AND ParentProcessId=$($Application.Id)"
-            if (Get-CimInstance Win32_Process -Filter $filter) {
-                Start-Sleep -Seconds 2
-                $Application.Refresh()
-                if (!$Application.HasExited -and $Application.MainWindowHandle -ne [IntPtr]::Zero) { return }
+        if ($Application.HasExited) { throw "The installed app exited during startup with code $($Application.ExitCode)." }
+        $handle = $Application.MainWindowHandle
+        if ($handle -ne [IntPtr]::Zero -and $Application.MainWindowTitle -eq 'Routesmith') {
+            try {
+                $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+                if ($window.Current.ProcessId -ne $Application.Id) { throw 'Unexpected window owner.' }
+                $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
+                if ($button -and $button.Current.IsEnabled -and $button.Current.IsKeyboardFocusable) {
+                    $filter = "Name='msedgewebview2.exe' AND ParentProcessId=$($Application.Id)"
+                    if (Get-CimInstance Win32_Process -Filter $filter) { return }
+                }
+            } catch [System.Windows.Automation.ElementNotAvailableException] {
+                # The document changed while reading the tree.
+            } catch [System.Runtime.InteropServices.COMException] {
+                # The WebView2 accessibility provider may still be attaching.
             }
         }
         Start-Sleep -Milliseconds 250
-    }
-    throw 'The installed desktop window and WebView2 runtime did not appear.'
+    } while ($timer.Elapsed.TotalSeconds -lt 90)
+    throw "The installed WebView2 window did not show an enabled 'Connect Komoot' button within 90 seconds."
 }
 
 Assert-NoDailyRegistration
 Initialize-RoutesmithWebView -InstallOnHostedRunner:(!$DisposableWindows11)
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
 $markers = @(
     (Join-Path $profileRoot 'Data\writer.lock'),
     (Join-Path $profileRoot 'Cache\retained.fixture')
 )
 $hidden = @{}
 $installed = $false
+$app = $null
+$failure = $null
 try {
     # Never leave the caller's environment altered, including on failure.
     foreach ($variable in @(Get-ChildItem Env:)) {
@@ -101,18 +119,17 @@ try {
     foreach ($item in @($desktop, $worker, $uninstaller)) {
         if (!(Test-Path -LiteralPath $item -PathType Leaf)) { throw "Missing $item." }
     }
-    $app = Start-Process -FilePath $desktop -PassThru
-    try {
-        Assert-VisibleWebView $app
-    } finally {
-        if (!$app.HasExited) {
-            $null = $app.CloseMainWindow()
-            if (!$app.WaitForExit(15000)) {
-                $app.Kill()
-                throw 'The clean desktop did not close normally.'
-            }
-        }
-    }
+    $start = [Diagnostics.ProcessStartInfo]::new($desktop)
+    $start.UseShellExecute = $false
+    $start.WorkingDirectory = $installDir
+    # Expose WebView2 controls on headless runners even without a screen reader.
+    $start.EnvironmentVariables['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = '--force-renderer-accessibility'
+    $app = [Diagnostics.Process]::Start($start)
+    Assert-WelcomeScreen $app
+    $app.Refresh()
+    if (!$app.CloseMainWindow()) { throw 'Windows could not send the close request to Routesmith.' }
+    if (!$app.WaitForExit(15000)) { throw 'Routesmith did not close within 15 seconds.' }
+    if ($app.ExitCode -ne 0) { throw "Routesmith exited with code $($app.ExitCode)." }
     Assert-NoDailyRegistration
     if (Test-Path (Join-Path $profileRoot 'Data\device.sqlite')) { throw 'Unexpected account database.' }
     # The worker treats a lone writer.lock as uninitialized. This harmless
@@ -122,13 +139,27 @@ try {
         $null = New-Item -ItemType Directory -Force -Path (Split-Path $marker)
         $null = New-Item -ItemType File -Path $marker -Value 'preserve'
     }
+} catch {
+    $failure = $_
 } finally {
-    try {
-        if ($installed) { Invoke-SilentSetup $uninstaller }
-    } finally {
-        foreach ($name in $hidden.Keys) { Set-Item -LiteralPath ("Env:" + $name) -Value $hidden[$name] }
+    # Attempt every cleanup step without replacing the original test failure.
+    foreach ($cleanup in @(
+        {
+            if ($app -and !$app.HasExited) {
+                $app.Kill()
+                if (!$app.WaitForExit(15000)) { throw 'Unable to stop the failed test process.' }
+            }
+        }
+        { if ($app) { $app.Dispose() } }
+        { if ($installed) { Invoke-SilentSetup $uninstaller } }
+        { foreach ($name in $hidden.Keys) { Set-Item -LiteralPath ("Env:" + $name) -Value $hidden[$name] } }
+    )) {
+        try { & $cleanup } catch {
+            if ($failure) { Write-Warning $_.Exception.Message } else { $failure = $_ }
+        }
     }
 }
+if ($failure) { throw $failure }
 
 foreach ($item in @($desktop, $worker, $uninstaller, $registration)) {
     if (Test-Path -LiteralPath $item) { throw "Uninstall left $item in place." }
@@ -137,4 +168,4 @@ foreach ($marker in $markers) {
     if ((Get-Content -LiteralPath $marker -Raw) -cne 'preserve') { throw 'Uninstall changed retained data.' }
 }
 Assert-NoDailyRegistration
-Write-Output 'Verified per-user setup, visible WebView2 window, uninstall and retained private files.'
+Write-Output 'Verified per-user setup, Connect Komoot welcome screen, normal exit, uninstall and retained private files.'

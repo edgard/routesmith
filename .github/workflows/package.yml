@@ -109,9 +109,9 @@ jobs:
         env:
           ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
         run: bash scripts/ci/install-smoke.sh
-      - name: Verify the current-user NSIS install, WebView2 and uninstaller
+      - name: Verify the current-user NSIS install, welcome screen and uninstaller
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell
         env:
           ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
         run: ./scripts/ci/install-smoke.ps1

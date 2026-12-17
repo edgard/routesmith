@@ -1,11 +1,11 @@
-// Unsigned package verification only. Build outputs live below CARGO_TARGET_DIR
+// Unsigned package verification only. The installer lives below CARGO_TARGET_DIR
 // and the generated config leaves dev, smoke and synthetic builds unchanged.
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
-import { packagingEnvironment } from './acceptance.mjs'
+import { packagedFrontend, packagingEnvironment } from './acceptance.mjs'
 import { desktop } from './version.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -38,8 +38,9 @@ const run = (program, ...args) => execFileSync(program, args, { cwd: root, env, 
 const read = (program, ...args) => execFileSync(program, args, { cwd: root, env, encoding: 'utf8' }).trim()
 const binary = (arch) => sidecar + '-' + arch + exe
 
+const { frontendDist, outDir } = packagedFrontend(root, stage)
 const config = {
-  build: { beforeBuildCommand: null, frontendDist: join(stage, 'dist') },
+  build: { beforeBuildCommand: null, frontendDist },
   bundle: {
     targets: system.bundles,
     publisher: 'Routesmith',
@@ -80,13 +81,8 @@ function packageDesktop() {
   if (system.targets) {
     run('lipo', '-create', ...system.targets.map(binary), '-output', binary(system.target))
   }
-  run(
-    process.execPath,
-    join(root, 'node_modules/vite/bin/vite.js'),
-    'build',
-    '--outDir',
-    config.build.frontendDist,
-  )
+  run(process.execPath, join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', outDir)
+  assert(statSync(join(outDir, 'index.html')).size > 0)
   run(
     process.execPath,
     join(root, 'node_modules/@tauri-apps/cli/tauri.js'),

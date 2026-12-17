@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { packagingEnvironment, verifyNativeRun } from './acceptance.mjs'
+import { posix, win32 } from 'node:path'
+import { packagedFrontend, packagingEnvironment, verifyNativeRun } from './acceptance.mjs'
 
 test('native acceptance requires distinct cases and final workflow confirmation', () => {
   const lines = ['Offline WebView smoke test reached step 9', 'Offline WebView: 12/12 layout cases passed']
@@ -40,4 +41,17 @@ test('packaging strips account, preview and signing variables without mutating t
     WINDOWS_SIGNING_KEY: 'test',
   })
   assert.deepEqual(packagingEnvironment(source), { PATH: '/bin', GITHUB_EVENT_NAME: 'push' })
+})
+
+test('Tauri embeds the directory Vite built even with a Windows drive or separate Cargo target', () => {
+  for (const [paths, root, target, expected] of [
+    [win32, 'D:/a/routesmith/routesmith', 'D:/a/routesmith/routesmith/target', '../target/desktop-packaging/dist'],
+    [win32, 'C:/my project', 'D:/builds', '../dist'],
+    [posix, '/work/app', '/work/shared', '../../shared/desktop-packaging/dist'],
+  ]) {
+    const { frontendDist, outDir } = packagedFrontend(root, paths.join(target, 'desktop-packaging'), paths)
+    assert.equal(frontendDist, expected)
+    assert.equal(URL.canParse(frontendDist), false)
+    assert.equal(paths.resolve(root, 'src-tauri', frontendDist), outDir)
+  }
 })
