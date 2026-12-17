@@ -1,0 +1,132 @@
+name: Verify unsigned packages
+on:
+  push:
+    branches: [codex-desktop-verification]
+  workflow_dispatch:
+    inputs:
+      connected:
+        type: boolean
+        description: Use existing per-platform acceptance records for connected writes
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Branch pushes already start check.yml. Manual builds require its success
+  # on this exact commit before packaging, including for connected builds.
+  verify:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/check.yml
+  package:
+    needs: verify
+    if: >-
+      !cancelled() && (needs.verify.result == 'success' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/codex-desktop-verification' && needs.verify.result == 'skipped'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            installer: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          - os: windows-2025
+            installer: target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          - os: ubuntu-24.04
+            installer: target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Install Linux packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libdbus-1-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev libxdo-dev libssl-dev librsvg2-dev
+      - name: Prepare locked dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+          cargo fetch --locked
+          npm ci --no-audit --no-fund
+      - name: Build and verify the read-only package without signing or publishing
+        if: ${{ !inputs.connected }}
+        run: node scripts/ci/package.mjs
+      # Records are independent of this workflow. CI cannot approve its own
+      # revision, and copying github.sha into these inputs would bypass QA.
+      - name: Build with existing acceptance for this exact revision
+        if: github.event_name == 'workflow_dispatch' && inputs.connected
+        env:
+          ROUTESMITH_MACOS_ACCEPTED_SHA: ${{ vars.ROUTESMITH_MACOS_ACCEPTED_SHA }}
+          ROUTESMITH_WINDOWS_ACCEPTED_SHA: ${{ vars.ROUTESMITH_WINDOWS_ACCEPTED_SHA }}
+          ROUTESMITH_LINUX_ACCEPTED_SHA: ${{ vars.ROUTESMITH_LINUX_ACCEPTED_SHA }}
+        run: node scripts/ci/package.mjs --accepted
+      - name: Pass the unsigned installer to a clean test machine
+        uses: actions/upload-artifact@v7
+        with:
+          name: Routesmith-${{ inputs.connected && 'connected' || 'readonly' }}-unsigned-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ matrix.installer }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'push' && 1 || 7 }}
+
+  installed:
+    needs: package
+    if: "!cancelled() && needs.package.result == 'success'"
+    name: Clean install on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            package: macos-15
+            arch: ARM64
+          - os: macos-15-intel
+            package: macos-15
+            arch: X64
+          - os: windows-2025
+            package: windows-2025
+            arch: X64
+          - os: ubuntu-24.04
+            package: ubuntu-24.04
+            arch: X64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Require a disposable GitHub-hosted runner of the intended architecture
+        if: runner.environment != 'github-hosted' || runner.arch != matrix.arch
+        shell: bash
+        run: exit 1
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Routesmith-${{ inputs.connected && 'connected' || 'readonly' }}-unsigned-${{ matrix.package }}-${{ github.sha }}
+          path: ${{ runner.temp }}/installer
+          digest-mismatch: error
+      - name: Verify the installed desktop and retained local files
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: bash scripts/ci/install-smoke.sh
+      - name: Verify the current-user NSIS install, WebView2 and uninstaller
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: ./scripts/ci/install-smoke.ps1

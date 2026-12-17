@@ -1,0 +1,7 @@
+{
+  "productName": "Routesmith Preview",
+  "identifier": "org.routesmith.desktop.preview",
+  "bundle": {
+    "macOS": { "signingIdentity": "-" }
+  }
+}

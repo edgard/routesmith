@@ -1,0 +1,359 @@
+use super::*;
+use crate::Home;
+fn point(lat: f64) -> Point {
+    Point {
+        lat,
+        lon: -1.012345,
+        ele: Some(625.),
+    }
+}
+fn track() -> Route {
+    Route {
+        id: "1908504".into(),
+        title: "Rider secret".into(),
+        sport: "Road cycling".into(),
+        place: "private label".into(),
+        description: "Existing warning".into(),
+        visibility: "Private".into(),
+        distance: 12.45,
+        ascent: 67.,
+        stops: vec![Stop {
+            name: "home label".into(),
+            lat: 23.,
+            lon: 12.,
+            highlight: None,
+        }],
+        segments: vec![vec![
+            point(-51.012345),
+            point(-51.011111),
+            point(-51.010001),
+            point(-51.012222),
+        ]],
+        ..Default::default()
+    }
+}
+fn home() -> Home {
+    Home {
+        name: "home label".into(),
+        lat: -51.012345,
+        lon: -1.012345,
+        radius: 5,
+    }
+}
+#[test]
+fn reverse_coordinates_are_endpoint_and_consent_specific() {
+    let mut p = Preferences::default();
+    let mut r = track();
+    assert!(geocode_points(&r, &p, true, 1).is_empty());
+    p.geocoder = "https://nominatim.openstreetmap.org./reverse".into();
+    p.private_points = true;
+    assert!(p.validate().is_err());
+    assert!(geocode_points(&r, &p, true, 1).is_empty());
+    p.private_points = false;
+    r.visibility = "Public".into();
+    assert!(geocode_points(&r, &p, false, 1).is_empty());
+    assert!(geocode_points(&r, &p, true, 6).is_empty());
+    assert_eq!(geocode_points(&r, &p, true, 5).len(), 3);
+    r.visibility = "Friends".into();
+    p.geocoder = "https://geocode.example/reverse".into();
+    assert!(geocode_points(&r, &p, true, 2).is_empty());
+    p.private_points = true;
+    p.home = Some(home());
+    let points = geocode_points(&r, &p, false, 15);
+    assert_eq!(points.len(), 2);
+    assert!(points.iter().all(|p| p.lat != home().lat));
+    assert!(p.validate().is_ok());
+}
+#[test]
+fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_every_stage() {
+    let r = track();
+    let names = vec!["Tyniec".to_owned()];
+    let f = facts(&r, &names);
+    let public = json!(f);
+    assert_eq!(
+        public,
+        json!({"sport":"road cycling","places":["Tyniec"],"kilometres":12.5,"ascent_metres":67.})
+    );
+    for bad in 0..=3 {
+        let mut count = 0;
+        let result = titles(&f, |_, payload, analyst| {
+            assert_eq!(analyst, count == 0);
+            let wire = payload.to_string();
+            for secret in [
+                "secret",
+                "private",
+                "warning",
+                "home",
+                "1908504",
+                "-51",
+                "-1.012345",
+            ] {
+                assert!(!wire.contains(secret))
+            }
+            let score = if count == bad { 79 } else { 80 };
+            count += 1;
+            Ok(Answer {
+                score,
+                place: "Tyniec".into(),
+                title: "Tyniec loop".into(),
+                alternate: "Via Atlantis".into(),
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            result,
+            if bad == 3 {
+                Some(("Tyniec loop".to_string(), None))
+            } else {
+                None
+            }
+        );
+        assert_eq!(count, (bad + 1).min(3));
+    }
+    for title in [
+        "Tyniec Atlantis",
+        "Tyniec 42",
+        "<Tyniec>",
+        "Tyniec\nLoop",
+        &("Tyniec ".to_owned() + &"loop ".repeat(10)),
+    ] {
+        assert!(!grounded(title, &names));
+    }
+    assert!(!rated(&Answer {
+        score: 101,
+        place: String::new(),
+        title: String::new(),
+        alternate: String::new()
+    }));
+}
+#[test]
+fn high_quality_verified_highlights_only_and_no_unrelated_place_claims() {
+    let r = track();
+    let h = Highlight {
+        id: "435".into(),
+        label: "Brook".into(),
+        sport: r.sport.clone(),
+        point: point(-51.011111),
+        quality: 80,
+        complete: true,
+        expires: 1001,
+    };
+    let linked = existing_highlight(&r, std::slice::from_ref(&h), 1000).unwrap();
+    assert_eq!(linked.highlight.as_deref(), Some("435"));
+    for other in [
+        Highlight {
+            quality: 79,
+            ..h.clone()
+        },
+        Highlight {
+            expires: 1000,
+            ..h.clone()
+        },
+        Highlight {
+            sport: "Hike".into(),
+            ..h.clone()
+        },
+        Highlight {
+            complete: false,
+            ..h.clone()
+        },
+        Highlight {
+            point: point(-51.015678),
+            ..h.clone()
+        },
+    ] {
+        assert!(existing_highlight(&r, &[other], 1000).is_none());
+    }
+    assert!(existing_highlight(&r, &[h.clone(), h.clone()], 1000).is_none());
+    assert!(existing_highlight(&r, &vec![h; 5], 1000).is_none());
+    let land = json!({"elements":[{"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Brook","wikidata":"Q2"}}]});
+    let nodes = landmarks(&land).unwrap();
+    assert!(
+        verified_names(
+            nodes.clone(),
+            &json!({"entities":{"Q2":{"labels":{"en":{"value":"Other"}}}}})
+        )
+        .is_empty()
+    );
+    let names = verified_names(
+        nodes,
+        &json!({"entities":{"Q2":{"labels":{"en":{"value":"Brook"}}}}}),
+    );
+    assert_eq!(candidate(&r, &names).unwrap().name, "Brook");
+    assert!(landmarks(&json!({"elements":[],"remark":"timeout"})).is_err());
+    assert!(landmarks(&json!({"elements":vec![json!({});65]})).is_err());
+}
+fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote<'_>)) {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("data"), temp.path().join("cache")).unwrap();
+    let writer = store.writer().unwrap();
+    writer.bootstrap("710").unwrap();
+    let mut service = Remote {
+        transport,
+        client: Client::builder()
+            .no_proxy()
+            .user_agent(&p.agent)
+            .build()
+            .unwrap(),
+        prefs: p,
+        writer: &writer,
+        account: "710",
+        pace: BTreeMap::new(),
+        active: 1,
+        ai: Some("private-key".into()),
+        fallback: |_| Ok("https://api.nextgis.com/personal/overpass".into()),
+    };
+    test(&mut service)
+}
+#[test]
+fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
+    for unsafe_url in [
+        "https://nextgis.com.example/path",
+        "http://nextgis.com/p",
+        "https://u@nextgis.com/p",
+        "https://nextgis.com/",
+    ] {
+        assert!(fallback_url(unsafe_url).is_err());
+    }
+    for nextgis in [false, true] {
+        let p = Preferences {
+            nextgis,
+            ..Default::default()
+        };
+        exercise(
+            &p,
+            |req| {
+                let r = req.build().unwrap();
+                let query = std::str::from_utf8(r.body().unwrap().as_bytes().unwrap()).unwrap();
+                assert!(
+                    !query.contains("012345")
+                        && !query.contains("rider")
+                        && !query.contains("1908504")
+                );
+                assert!(query.contains("wikidata"));
+                let body = match r.url().host_str().unwrap() {
+                    "overpass-api.de" => {
+                        return Ok(Reply {
+                            status: 403,
+                            retry: None,
+                            body: vec![],
+                        });
+                    }
+                    "api.nextgis.com" => json!({"elements":[]}),
+                    _ => panic!(),
+                };
+                Ok(Reply {
+                    status: 200,
+                    retry: None,
+                    body: body.to_string().into_bytes(),
+                })
+            },
+            |service| {
+                let result = service.places(&track(), &|| false);
+                assert_eq!(result.is_ok(), nextgis);
+                if let Ok((names, fallback)) = result {
+                    assert!(names.is_empty() && fallback);
+                }
+                assert_eq!(service.pace.contains_key("NextGIS"), nextgis);
+            },
+        )
+    }
+}
+#[test]
+fn request_accounting_separates_model_rates_retry_after_cancellation_and_missing_usage() {
+    let p = Preferences {
+        analyst: "analyst".into(),
+        model: "editor".into(),
+        input_rate: Some(2.),
+        output_rate: Some(4.),
+        analyst_input: Some(1.),
+        analyst_output: Some(1.),
+        ..Default::default()
+    };
+    let mut run = Run {
+        cost: Some(0.),
+        ..Default::default()
+    };
+    exercise(
+        &p,
+        |req| {
+            let wire = req.build().unwrap();
+            let data: Value =
+                serde_json::from_slice(wire.body().unwrap().as_bytes().unwrap()).unwrap();
+            assert_eq!(data["messages"][0]["content"], data["model"]);
+            assert!(!data.to_string().contains("private-key"));
+            let body = json!({"choices":[{"message":{"content":"{\"score\":80}"}}],"usage":{"prompt_tokens":100,"completion_tokens":10}});
+            Ok(Reply {
+                status: 200,
+                retry: None,
+                body: body.to_string().into_bytes(),
+            })
+        },
+        |s| {
+            s.ask("analyst", &json!({}), true, &mut run, &|| false)
+                .unwrap();
+            assert!(
+                s.ask("editor", &json!({}), false, &mut run, &|| true)
+                    .is_err()
+            );
+            assert_eq!(run.requests, 1);
+            assert_eq!(run.cost, Some(0.00011));
+            s.ask("editor", &json!({}), false, &mut run, &|| false)
+                .unwrap();
+            assert_eq!(
+                (run.requests, run.input_tokens, run.output_tokens),
+                (2, 200, 20)
+            );
+            assert!((run.cost.unwrap() - 0.00035).abs() < 1e-10);
+            s.transport = |_| {
+                Ok(Reply {
+                    status: 429,
+                    retry: Some(600),
+                    body: b"private-key".to_vec(),
+                })
+            };
+            assert_eq!(
+                s.request("Overpass", s.client.get("https://example.org"), &|| false)
+                    .unwrap_err(),
+                UNAVAILABLE
+            );
+            assert!(s.pace["Overpass"] > chrono::Utc::now().timestamp_millis() + 550_000);
+            assert_eq!(
+                s.ask("editor", &json!({}), false, &mut run, &|| false)
+                    .err()
+                    .unwrap(),
+                AI_ERROR
+            );
+            assert_eq!((run.requests, run.input_tokens, run.cost), (3, 200, None));
+        },
+    );
+    for (usage, prefs) in [
+        (json!({}), p),
+        (
+            json!({"prompt_tokens":1,"completion_tokens":1}),
+            Preferences::default(),
+        ),
+    ] {
+        let mut run = Run {
+            cost: Some(0.),
+            ..Default::default()
+        };
+        charge(&mut run, &usage, &prefs, false);
+        assert_eq!(run.cost, None)
+    }
+}
+
+#[test]
+fn measured_briefing_never_replaces_rider_text_or_warnings() {
+    let mut r = track();
+    assert_eq!(describe(&r, false), None);
+    assert_eq!(r.description, "Existing warning");
+    r.description.clear();
+    let metric = describe(&r, false).unwrap();
+    let imperial = describe(&r, true).unwrap();
+    assert!(metric.contains("km") && metric.contains("67 m"));
+    assert!(imperial.contains("mi") && imperial.contains("220 ft"));
+    assert!(metric.chars().count() <= 250 && imperial.chars().count() <= 250);
+    r.distance = 0.;
+    assert_eq!(describe(&r, false), None);
+}

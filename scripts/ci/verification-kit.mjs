@@ -1,0 +1,104 @@
+// Assemble only the staged test hosts and installer. Never package a whole
+// build directory, its Cargo cache or a local test profile.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, copyFileSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('../..', import.meta.url))
+const output = join(root, 'target', 'verification')
+const platform = process.argv[2]
+assert(['mac', 'windows'].includes(platform), 'Choose mac or windows')
+const mac = platform === 'mac'
+const name = 'Routesmith-' + (mac ? 'macOS-universal' : 'Windows-11-x64') + '-checks'
+const folder = join(output, name)
+const installer = mac ? 'installer/Routesmith_0.1.0_universal.dmg' : 'Routesmith_0.1.0_x64-setup.exe'
+const app = 'Routesmith Preview.app/Contents/'
+const runner = mac ? 'Verify.command' : 'Verify.ps1'
+const files = [
+  'README.md',
+  installer,
+  runner,
+  ...(mac
+    ? [
+        'scripts/ci/install-smoke.sh',
+        'bin/CheckLayouts',
+        'bin/visible-window',
+        app + '_CodeSignature/CodeResources',
+        app + 'MacOS/routesmith-desktop',
+        app + 'Resources/icon.icns',
+        app + 'Info.plist',
+      ]
+    : [
+        'scripts/ci/windows-webview.ps1',
+        'scripts/ci/windows-accessibility.ps1',
+        'scripts/ci/install-smoke.ps1',
+        'preview/routesmith-desktop.exe',
+        'preview/WebView2Loader.dll',
+        'smoke/routesmith-desktop.exe',
+        'smoke/WebView2Loader.dll',
+      ]),
+].sort()
+const staged = (file) => join(folder, file)
+for (const path of files.filter((path) => path.startsWith('scripts/'))) {
+  copyFileSync(join(root, path), staged(path))
+}
+copyFileSync(
+  join(root, 'scripts/ci', mac ? 'mac-verification.command' : 'windows-verification.ps1'),
+  staged(runner),
+)
+if (mac) {
+  chmodSync(staged(runner), 0o755)
+  for (const bin of ['bin/visible-window', 'bin/CheckLayouts', app + 'MacOS/routesmith-desktop']) {
+    for (const arch of ['arm64', 'x86_64']) execFileSync('lipo', [staged(bin), '-verify_arch', arch])
+    execFileSync('codesign', ['--verify', '--strict', staged(bin)])
+  }
+  execFileSync('codesign', ['--verify', '--deep', '--strict', staged('Routesmith Preview.app')])
+}
+
+const instructions = mac
+  ? `
+Use a fresh signed-in test session on macOS 14 or newer. Compare the ZIP's SHA-256 with the separately provided checksum using shasum -a 256. Extract it locally. Run Verify.command in Terminal. It mounts the DMG read-only, copies the installed app into a temporary profile, observes its window and removes the test copy. It then runs the offline workflow in WebKit. It prints the report location.
+
+After the automated checks, open Routesmith Preview.app and use VoiceOver with the offline library.`
+  : `
+Use a fresh disposable Windows 11 x64 desktop with WebView2 installed. Compare the ZIP's Get-FileHash -Algorithm SHA256 result with the separately provided checksum. Extract it to an empty local folder. Before opening the preview, run this command in an unelevated 64-bit Windows PowerShell from the extracted kit folder.
+
+    .\\Verify.ps1 -DisposableWindows11
+
+This installs and removes Routesmith for that user and leaves test markers in the private data directory. It checks UI Automation in the offline preview and runs the workflow in WebView2. It prints the report location in the temporary directory. Discard the test profile afterward.
+
+After the automated checks, open preview\\routesmith-desktop.exe and use NVDA with the offline library.`
+const walkthrough = readFileSync(join(root, 'docs/verification.md'), 'utf8')
+  .split('\n')
+  .filter((line) => /^[1-3]\. /.test(line))
+  .join('\n')
+writeFileSync(
+  staged('README.md'),
+  `# Routesmith desktop verification
+
+Use a test display with at least 1440 × 940 logical pixels. These builds are unsigned for distribution. If platform protection blocks a binary or script, stop and record the result. Do not disable system protections. None of the checks requires credentials or a daily job. Leave the test windows open until the report confirms completion.
+${instructions}
+
+## Manual screen reader checks
+
+${walkthrough}
+
+Record the system, architecture, scaling, screen reader and its version along with the observed results. Keep the report private. This kit never submits a report or grants connected write access.
+`,
+)
+const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
+const sums = files.map((file) => {
+  const stat = lstatSync(staged(file))
+  assert(stat.isFile() && stat.size > 0)
+  return sha(staged(file)) + '  ' + file
+})
+writeFileSync(staged('SHA256SUMS'), sums.join('\n') + '\n')
+files.push('SHA256SUMS')
+const zip = name + '.zip'
+assert(!readdirSync(output).includes(zip), 'Move the previous ZIP before creating a new one')
+execFileSync('/usr/bin/zip', ['-Xq', zip, ...files.map((file) => name + '/' + file)], { cwd: output })
+execFileSync('/usr/bin/unzip', ['-tq', zip], { cwd: output })
+console.log(sha(join(output, zip)) + '  ' + zip)

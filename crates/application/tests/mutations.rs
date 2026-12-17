@@ -1,0 +1,977 @@
+#![cfg(feature = "synthetic")]
+//! End-to-end journal checks use a disposable provider, SQLite files and the
+//! desktop service. No OS vault, live account, paid request or timer is opened.
+use routesmith_adapters::store::{Record, Store};
+use routesmith_application::{Desktop, Run, Scope, Snapshot, mutations};
+use routesmith_domain::{Route, library::Edit, policy::Ownership};
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+fn state(app: &Desktop) -> Snapshot {
+    app.snapshot().unwrap().unwrap()
+}
+fn scope(s: &Snapshot) -> Scope {
+    Scope {
+        account: s.account.clone(),
+        version: s.version.clone(),
+    }
+}
+fn setup() -> (Desktop, Snapshot) {
+    let app = Desktop::open().unwrap();
+    app.connect(None, String::new(), String::new()).unwrap();
+    app.refresh(&scope(&state(&app)), false, |_| {}).unwrap();
+    let s = state(&app);
+    (app, s)
+}
+fn store(s: &Snapshot) -> Store {
+    Store::at(s.data.clone().into(), s.cache.clone().into()).unwrap()
+}
+fn route<'a>(s: &'a Snapshot, id: &str) -> &'a Route {
+    s.inventory.routes.iter().find(|r| r.id == id).unwrap()
+}
+fn fields(names: &[&str]) -> Vec<String> {
+    names.iter().map(|f| (*f).into()).collect()
+}
+
+#[test]
+fn restart_after_handoff_or_before_checkpoint_reconciles_exactly_once() -> Test {
+    for boundary in ["Removal sent", "Committing checkpoint", "Verification"] {
+        let (app, s) = setup();
+        let store = store(&s);
+        let pair = &s.pairs[0];
+        let (plan, _) = mutations::prepare(&store, &s, "Duplicates", vec![], s.pairs.clone())?;
+        let writer = store.writer()?;
+        let reached = Cell::new(false);
+        let crashed = catch_unwind(AssertUnwindSafe(|| {
+            mutations::execute_with_events(
+                &store,
+                &writer,
+                &s,
+                plan,
+                || false,
+                |phase, _, _| {
+                    if phase == boundary {
+                        let record: serde_json::Value =
+                            store.read(&s.account, Record::Journal).unwrap().unwrap();
+                        let op = record["ops"].as_object().unwrap().values().next().unwrap();
+                        assert_eq!(record["account"], s.account);
+                        assert_eq!(
+                            op["state"],
+                            if boundary == "Verification" {
+                                "Applied"
+                            } else {
+                                "Pending"
+                            }
+                        );
+                        assert_eq!(op["before"]["id"], pair.copy);
+                        assert_eq!(op["intent"]["Remove"]["keeper"]["id"], pair.keeper);
+                        assert!(op["before"]["segments"][0].as_array().unwrap().len() > 1);
+                        assert!(op["losses"]["checkpoints"].is_object());
+                        assert!(op["losses"]["assignment"].is_object());
+                        reached.set(true);
+                        panic!("simulate application exit");
+                    }
+                },
+                &Run::default(),
+            )
+        }));
+        assert!(crashed.is_err() && reached.get());
+        drop(writer);
+        let interrupted = state(&app);
+        let run = interrupted.history[0].id.clone();
+        assert_eq!(interrupted.history[0].status, "unresolved");
+        assert_eq!(interrupted.inventory.routes, s.inventory.routes);
+        assert!(
+            mutations::prepare(&store, &interrupted, "Duplicates", vec![], s.pairs.clone())
+                .is_err()
+        );
+        assert!(
+            routesmith_application::scheduled_auto(
+                &store,
+                &store.writer()?,
+                &s.account,
+                &s.preferences
+            )
+            .is_err()
+        );
+        let daily = state(&app);
+        assert_eq!(daily.history[0].source, "Daily");
+        assert_eq!(daily.history[0].status, "failed");
+        assert_eq!(daily.history[1].id, run);
+        assert_eq!(daily.history[1].status, "unresolved");
+        assert_eq!(daily.inventory.routes, s.inventory.routes);
+        for _ in 0..2 {
+            let result = app.resolve(&scope(&state(&app)), &run, false)?;
+            assert_eq!(result.id, run);
+            assert_eq!(result.deleted, 1);
+            assert_eq!(result.changes.len(), 1);
+            assert_eq!(result.status, "completed");
+        }
+        let verified = state(&app);
+        assert_eq!(verified.history.len(), 2);
+        assert!(verified.pairs.is_empty());
+        assert_eq!(route(&verified, &pair.keeper), route(&s, &pair.keeper));
+    }
+    Ok(())
+}
+
+#[test]
+fn interrupted_restore_reconciles_pending_readback_and_completed_checkpoint() -> Test {
+    for boundary in ["Preflight", "Committing checkpoint", "Verification"] {
+        for count in [1, 2] {
+            let (app, original) = setup();
+            let store = store(&original);
+            let mut edits = original.inventory.routes[..count].to_vec();
+            for r in &mut edits {
+                r.description = format!("New note for {}", r.id);
+            }
+            let (plan, _) = mutations::prepare(&store, &original, "Review", edits, vec![])?;
+            let source = mutations::execute(
+                &store,
+                &store.writer()?,
+                &original,
+                plan,
+                || false,
+                |_, _| {},
+                &Run::default(),
+            )?;
+            let s = state(&app);
+            let (plan, _) = mutations::prepare_restore(
+                &store,
+                &s,
+                &source.id,
+                vec![],
+                fields(&["description"]),
+            )?;
+            let writer = store.writer()?;
+            let original_journal =
+                routesmith_application::maintenance::Journal::load(&store, &s.account)?;
+            let reached = Cell::new(false);
+            let crash = catch_unwind(AssertUnwindSafe(|| {
+                mutations::execute_with_events(
+                    &store,
+                    &writer,
+                    &s,
+                    plan,
+                    || false,
+                    |phase, _, _| {
+                        if phase == boundary {
+                            reached.set(true);
+                            panic!("terminate at {boundary}");
+                        }
+                    },
+                    &Run::default(),
+                )
+            }));
+            assert!(crash.is_err() && reached.get());
+            if boundary == "Preflight" {
+                // Simulate losing the second of the two registration writes.
+                // The recovery action is durable, the private approval is not.
+                original_journal.persist(&writer)?;
+            }
+            let mut summaries: Vec<Run> = store.read(&s.account, Record::Summary)?.unwrap();
+            mutations::retain(&store, &writer, &s.account, &mut summaries, i64::MAX)?;
+            assert_eq!(summaries.len(), 2);
+            drop(writer);
+            let restarted = app.reopen();
+            let interrupted = state(&restarted);
+            let run = &interrupted.history[0];
+            // Only "unresolved" exposes Check status in the History dialog.
+            assert_eq!(run.status, "unresolved");
+            assert_eq!(run.parent.as_deref(), Some(source.id.as_str()));
+            let actual = mutations::fixture(&store, &s.account)?;
+            let verified = restarted.resolve(&scope(&interrupted), &run.id, false)?;
+            assert_eq!(verified.id, run.id);
+            if boundary == "Preflight" {
+                assert_eq!(actual, s.inventory.routes);
+                assert_eq!(verified.updated, 0);
+                assert_eq!(verified.status, "stopped");
+                assert!(verified.message.contains("before dispatch"));
+                assert!(verified.changes.iter().all(|row| row.status == "skipped"));
+                let recovered = state(&restarted);
+                assert!(
+                    recovered.history[1]
+                        .changes
+                        .iter()
+                        .all(|row| row.restorable)
+                );
+                assert_eq!(mutations::fixture(&store, &s.account)?, actual);
+                continue;
+            }
+            assert_ne!(actual, s.inventory.routes);
+            assert_eq!(verified.updated, 1);
+            assert_eq!(
+                verified.status,
+                if count == 1 { "completed" } else { "paused" }
+            );
+            let recovered = state(&restarted);
+            assert_eq!(recovered.inventory.routes, actual);
+            assert_eq!(
+                recovered.history[1]
+                    .changes
+                    .iter()
+                    .filter(|row| row.restorable)
+                    .count(),
+                count - 1
+            );
+            if count == 2 {
+                let pending = verified
+                    .changes
+                    .iter()
+                    .find(|row| row.status == "prepared")
+                    .unwrap();
+                let resume = restarted.prepare_restore(
+                    scope(&recovered),
+                    &run.id,
+                    vec![pending.id.clone()],
+                    fields(&["description"]),
+                    true,
+                )?;
+                restarted.cancel(&resume.token);
+                assert_eq!(
+                    restarted.resolve(&scope(&recovered), &run.id, true)?.status,
+                    "stopped"
+                );
+                // Simulate interruption after the release checkpoint but
+                // before replacing the paused History projection.
+                store
+                    .writer()?
+                    .write(&s.account, Record::Summary, &recovered.history)?;
+                let paused = state(&restarted);
+                assert_eq!(paused.history[0].status, "paused");
+                assert_eq!(
+                    restarted.resolve(&scope(&paused), &run.id, true)?.status,
+                    "stopped"
+                );
+            }
+            assert_eq!(mutations::fixture(&store, &s.account)?, actual);
+            assert_eq!(state(&restarted).history.len(), 2);
+            routesmith_application::maintenance::Journal::load(&store, &s.account)?
+                .ensure_ready(&s.account)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn withdrawal_and_regrant_never_extend_the_current_job_or_retract_a_sent_removal() -> Test {
+    for sent in [false, true] {
+        let (app, s) = setup();
+        let consent = app.prepare_grant(scope(&s))?;
+        app.confirm(&scope(&s), &consent.token, None)?;
+        let s = state(&app);
+        let store = store(&s);
+        let (plan, _) = mutations::prepare(&store, &s, "Full Auto", vec![], s.pairs.clone())?;
+        let writer = store.writer()?;
+        let phase = if sent {
+            "Removal sent"
+        } else {
+            "Checking both tracks"
+        };
+        let called = Cell::new(false);
+        let result = mutations::execute_with_events(
+            &store,
+            &writer,
+            &s,
+            plan,
+            || false,
+            |event, _, _| {
+                if event == phase {
+                    app.revoke(&s.account).unwrap();
+                    if !sent {
+                        let revision = store.policy(&s.account).unwrap().revision;
+                        writer.grant_if_current(&s.account, revision).unwrap();
+                    }
+                    called.set(true);
+                }
+            },
+            &Run::default(),
+        )?;
+        assert!(called.get());
+        assert_eq!(result.deleted, usize::from(sent));
+        assert!(result.message.contains("permission changed"));
+        let final_state = state(&app);
+        assert_eq!(final_state.policy.enabled, !sent);
+        assert_eq!(final_state.pairs.is_empty(), sent);
+    }
+    Ok(())
+}
+
+#[test]
+fn changed_local_losses_through_backup_and_new_undo_records_require_another_preview() -> Test {
+    let (app, s) = setup();
+    let store = store(&s);
+    let pair = &s.pairs[0];
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("backup.json");
+    app.backup(&scope(&s), &path)?;
+    let mut document: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    for (field, new_value) in [
+        ("favorite", serde_json::json!(true)),
+        ("tags", serde_json::json!(["coffee"])),
+        ("folder", serde_json::json!("city")),
+    ] {
+        let s = state(&app);
+        let (plan, _) = mutations::prepare(&store, &s, "Duplicates", vec![], s.pairs.clone())?;
+        let row = document["routes"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|r| r[0] == pair.copy)
+            .unwrap();
+        row[1][field] = new_value;
+        std::fs::write(&path, serde_json::to_vec(&document)?)?;
+        let replace = app.prepare_replace(scope(&s), &path)?;
+        app.confirm(&scope(&s), &replace.token, None)?;
+        let altered = state(&app);
+        assert!(
+            mutations::execute(
+                &store,
+                &store.writer()?,
+                &altered,
+                plan,
+                || false,
+                |_, _| {},
+                &Run::default()
+            )
+            .is_err()
+        );
+        assert_eq!(state(&app).pairs, s.pairs);
+    }
+    let s = state(&app);
+    let mut copy = route(&s, &pair.copy).clone();
+    copy.description = "Unique note".into();
+    let (edit, _) = mutations::prepare(&store, &s, "Review", vec![copy], vec![])?;
+    let source = mutations::execute(
+        &store,
+        &store.writer()?,
+        &s,
+        edit,
+        || false,
+        |_, _| {},
+        &Run::default(),
+    )?;
+    let next = state(&app);
+    let index = mutations::ownership_index(&store, &next.account)?;
+    assert_eq!(
+        index.verified_fields(route(&next, &pair.copy)),
+        (true, false)
+    );
+    let preview = app.prepare_removal(scope(&next), pair.copy.clone(), pair.keeper.clone())?;
+    for loss in [
+        "Favorite",
+        "Café stop",
+        "Kraków",
+        "Unique note",
+        "Undo lost",
+        &source.id,
+    ] {
+        assert!(preview.message.contains(loss));
+    }
+    app.confirm(&scope(&next), &preview.token, None)?;
+    let final_state = state(&app);
+    assert!(!final_state.history[1].changes[0].restorable);
+    assert!(
+        app.prepare_restore(
+            scope(&final_state),
+            &source.id,
+            vec![],
+            fields(&["description"]),
+            false
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn before_dispatch_conflict_has_no_side_effects_and_leaves_prior_cache_available() -> Test {
+    let (app, s) = setup();
+    let consent = app.prepare_grant(scope(&s))?;
+    app.confirm(&scope(&s), &consent.token, None)?;
+    let s = state(&app);
+    let store = store(&s);
+    let mut damaged = s.inventory.routes[1].clone();
+    damaged.stops.push(routesmith_domain::Stop {
+        name: "Missing point".into(),
+        ..Default::default()
+    });
+    let (plan, _) = mutations::prepare(&store, &s, "Full Auto", vec![damaged], s.pairs.clone())?;
+    assert!(
+        mutations::execute(
+            &store,
+            &store.writer()?,
+            &s,
+            plan,
+            || false,
+            |_, _| {},
+            &Run::default()
+        )
+        .is_err()
+    );
+    assert_eq!(state(&app).inventory.routes, s.inventory.routes);
+    assert_eq!(mutations::fixture(&store, &s.account)?, s.inventory.routes);
+    assert!(state(&app).history.is_empty());
+    Ok(())
+}
+
+#[test]
+fn locked_unrelated_tracks_keep_names_reserved_without_blocking_verified_work() -> Test {
+    let (app, s) = setup();
+    let store = store(&s);
+    let mut routes = s.inventory.routes.clone();
+    for r in routes
+        .iter_mut()
+        .filter(|r| matches!(r.id.as_str(), "998" | "991"))
+    {
+        r.segments.clear();
+    }
+    let mut journal = serde_json::to_value(routesmith_application::maintenance::Journal::new(
+        &s.account,
+    ))?;
+    journal["provider"] = serde_json::to_value(&routes)?;
+    store
+        .writer()?
+        .write(&s.account, Record::Journal, &journal)?;
+    app.refresh(&scope(&s), false, |_| {})?;
+    let s = state(&app);
+    assert_eq!(s.inventory.routes, routes);
+    assert!(s.organization.assignments["991"].archived);
+    let edit = |s: &Snapshot, changed: Route| {
+        let (plan, _) = mutations::prepare(&store, s, "Review", vec![changed], vec![])?;
+        mutations::execute(
+            &store,
+            &store.writer()?,
+            s,
+            plan,
+            || false,
+            |_, _| {},
+            &Run::default(),
+        )
+    };
+    let mut unavailable = route(&s, "998").clone();
+    unavailable.description = "Missing evidence".into();
+    assert!(edit(&s, unavailable).is_err());
+    assert_eq!(state(&app).inventory.routes, routes);
+    let mut conflict = route(&s, "999").clone();
+    conflict.title.clone_from(&route(&s, "991").title);
+    let skipped = edit(&s, conflict)?;
+    assert_eq!(skipped.updated, 0);
+    assert_eq!(skipped.changes[0].status, "skipped");
+    let s = state(&app);
+    let mut safe = route(&s, "999").clone();
+    safe.description = "Verified independent edit".into();
+    assert_eq!(edit(&s, safe)?.updated, 1);
+    let verified = state(&app);
+    let pair = &verified.pairs[0];
+    let preview = app.prepare_removal(scope(&verified), pair.copy.clone(), pair.keeper.clone())?;
+    app.confirm(&scope(&verified), &preview.token, None)?;
+    let after = state(&app);
+    assert_eq!(after.history[0].deleted, 1);
+    assert_eq!(route(&after, "998"), route(&s, "998"));
+    assert_eq!(route(&after, "991"), route(&s, "991"));
+    Ok(())
+}
+
+#[test]
+fn foreground_uses_the_shown_pair_and_daily_uses_its_own_fresh_discovery() -> Test {
+    let (app, s) = setup();
+    let prefs = routesmith_application::Preferences {
+        titles: false,
+        descriptions: false,
+        stops: false,
+        ..s.preferences.clone()
+    };
+    app.preferences(&scope(&s), prefs.clone())?;
+    let s = state(&app);
+    let consent = app.prepare_grant(scope(&s))?;
+    app.confirm(&scope(&s), &consent.token, None)?;
+    let s = state(&app);
+    let store = store(&s);
+    let pair = &s.pairs[0];
+    for mode in 0..=5 {
+        let mut displayed = s.inventory.clone();
+        match mode {
+            0 | 5 => displayed.routes.retain(|route| route.id != pair.copy),
+            1 => {
+                displayed
+                    .routes
+                    .iter_mut()
+                    .find(|r| r.id == pair.copy)
+                    .unwrap()
+                    .id = "888".into()
+            }
+            2 | 3 => {
+                let target = if mode == 2 { &pair.keeper } else { &pair.copy };
+                displayed
+                    .routes
+                    .iter_mut()
+                    .find(|r| &r.id == target)
+                    .unwrap()
+                    .revision = "stale".into();
+            }
+            _ => {
+                for r in displayed
+                    .routes
+                    .iter_mut()
+                    .filter(|r| r.id == pair.copy || r.id == pair.keeper)
+                {
+                    r.segments[0][0].lat += 0.0001;
+                }
+            }
+        }
+        store
+            .writer()?
+            .write(&s.account, Record::Downloads, &displayed)?;
+        let launch = state(&app);
+        if mode < 5 {
+            assert_eq!(launch.pairs.len(), usize::from(mode != 0));
+            let result = app.auto(&scope(&launch), |_| {})?;
+            assert_eq!(result.deleted, 0);
+            assert_eq!(state(&app).pairs, s.pairs);
+        } else {
+            assert!(launch.pairs.is_empty());
+            let result = routesmith_application::scheduled_auto(
+                &store,
+                &store.writer()?,
+                &s.account,
+                &prefs,
+            )?;
+            assert_eq!(result.deleted, 1);
+            assert!(state(&app).pairs.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn account_switch_or_category_change_disposes_the_old_pair_token_and_authority() -> Test {
+    let (app, s) = setup();
+    let consent = app.prepare_grant(scope(&s))?;
+    app.confirm(&scope(&s), &consent.token, None)?;
+    let s = state(&app);
+    let pair = &s.pairs[0];
+    let stale = app.prepare_removal(scope(&s), pair.copy.clone(), pair.keeper.clone())?;
+    app.preferences(
+        &scope(&s),
+        routesmith_application::Preferences {
+            titles: false,
+            ..s.preferences.clone()
+        },
+    )?;
+    assert!(app.confirm(&scope(&s), &stale.token, None).is_err());
+    let s = state(&app);
+    let replacement = app.prepare_removal(scope(&s), pair.copy.clone(), pair.keeper.clone())?;
+    app.connect(Some(scope(&s)), "alternate".into(), String::new())?;
+    let other = state(&app);
+    assert_ne!(other.account, s.account);
+    assert!(!other.policy.enabled);
+    assert!(
+        app.confirm(&scope(&other), &replacement.token, None)
+            .is_err()
+    );
+    app.refresh(&scope(&other), false, |_| {})?;
+    let empty = state(&app);
+    assert!(empty.inventory.routes.is_empty() && empty.inventory.refreshed.is_some());
+    app.connect(Some(scope(&empty)), String::new(), String::new())?;
+    let returned = state(&app);
+    assert!(!returned.policy.enabled);
+    assert_eq!(returned.pairs, s.pairs);
+    assert!(
+        app.confirm(&scope(&returned), &replacement.token, None)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn restore_three_titles_from_six_edits_keeps_the_other_fields_until_expiry() -> Test {
+    let (app, s) = setup();
+    let store = store(&s);
+    let mut desired = s.inventory.routes[..4].to_vec();
+    for (index, r) in desired.iter_mut().enumerate() {
+        if index < 3 {
+            r.title = format!("Hill {}", r.id);
+        }
+        if index < 2 {
+            r.description = format!("Note {}", r.id);
+        }
+        if index == 3 {
+            let p = &r.segments[0][45];
+            r.stops.push(routesmith_domain::Stop {
+                name: "Lookout".into(),
+                lat: p.lat,
+                lon: p.lon,
+                highlight: None,
+            });
+        }
+    }
+    let (plan, _) = mutations::prepare(&store, &s, "Review", desired, vec![])?;
+    let source = mutations::execute(
+        &store,
+        &store.writer()?,
+        &s,
+        plan,
+        || false,
+        |_, _| {},
+        &Run::default(),
+    )?;
+    assert_eq!((source.updated, source.changes.len()), (4, 6));
+    let current = state(&app);
+    let ids = current.inventory.routes[..3]
+        .iter()
+        .rev()
+        .map(|r| r.id.clone())
+        .collect();
+    let preview =
+        app.prepare_restore(scope(&current), &source.id, ids, fields(&["title"]), false)?;
+    assert!(
+        preview.message.contains("3 fields on 3 routes")
+            && preview.message.contains("3 unselected")
+    );
+    app.confirm(&scope(&current), &preview.token, None)?;
+    let restored = state(&app);
+    assert_eq!(restored.history[0].updated, 3);
+    let remaining = restored.history[1]
+        .changes
+        .iter()
+        .filter(|change| change.restorable)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        remaining
+            .iter()
+            .filter(|row| row.field == "description")
+            .count(),
+        2
+    );
+    assert_eq!(
+        remaining.iter().filter(|row| row.field == "stops").count(),
+        1
+    );
+    let mut history = restored.history.clone();
+    mutations::retain(
+        &store,
+        &store.writer()?,
+        &s.account,
+        &mut history,
+        source.at + 366 * 86_400_000,
+    )?;
+    assert!(history.is_empty());
+    let verified = route(&restored, &s.inventory.routes[0].id);
+    assert_eq!(
+        mutations::ownership(&store, &s.account, verified)?
+            .0
+            .unwrap()
+            .owner,
+        Ownership::Restored
+    );
+    let journal: serde_json::Value = store.read(&s.account, Record::Journal)?.unwrap();
+    assert!(journal["ops"].as_object().unwrap().is_empty());
+    Ok(())
+}
+
+#[test]
+fn review_only_issues_approved_fields_once_and_restores_them_separately() -> Test {
+    let (app, original) = setup();
+    app.analyze(&scope(&original), |_| {})?;
+    let s = state(&app);
+    let id = s
+        .suggestions
+        .iter()
+        .find(|(_, q)| q.title.is_some() && q.description.is_some() && q.waypoint.is_some())
+        .unwrap()
+        .0;
+    let before = route(&s, id);
+    let review = app.prepare_edit(
+        scope(&s),
+        id,
+        fields(&["title", "description", "stops"]),
+        false,
+    )?;
+    assert_eq!(state(&app).inventory.routes, s.inventory.routes);
+    let run = app.confirm(&scope(&s), &review.token, None)?;
+    let changed = state(&app);
+    assert!(app.confirm(&scope(&changed), &review.token, None).is_err());
+    let saved = route(&changed, id);
+    let index = mutations::ownership_index(&store(&changed), &changed.account)?;
+    assert_eq!(index.verified_fields(saved), (true, true));
+    let mut matched = saved.clone();
+    matched.revision.push('1');
+    assert_eq!(index.verified_fields(&matched), (false, false));
+    matched.revision.clone_from(&saved.revision);
+    matched.stops.pop();
+    assert_eq!(index.verified_fields(&matched), (false, false));
+    assert_ne!(saved.title, before.title);
+    assert_ne!(saved.description, before.description);
+    assert_eq!(saved.stops.len(), before.stops.len() + 1);
+    assert_eq!(saved.segments, before.segments);
+    assert_eq!(changed.history[0].updated, 1);
+    assert_eq!(changed.history[0].changes.len(), 3);
+    assert!(changed.history[0].changes.iter().all(|c| c.restorable));
+    let title = app.prepare_restore(
+        scope(&changed),
+        &run,
+        vec![id.clone()],
+        fields(&["title"]),
+        false,
+    )?;
+    let restore = app.confirm(&scope(&changed), &title.token, None)?;
+    let partial = state(&app);
+    assert_eq!(partial.history[0].id, restore);
+    assert_eq!(partial.history[0].parent.as_ref(), Some(&run));
+    assert_eq!(partial.history[0].requests, 0);
+    assert_eq!(
+        partial.history[1]
+            .changes
+            .iter()
+            .filter(|row| row.restorable)
+            .count(),
+        2
+    );
+    let now = route(&partial, id);
+    assert_eq!(now.title, before.title);
+    assert_eq!(now.description, saved.description);
+    assert_eq!(now.stops, saved.stops);
+    assert_ne!(saved.revision, now.revision);
+    let index = mutations::ownership_index(&store(&partial), &partial.account)?;
+    assert_eq!(index.verified_fields(now), (false, false));
+    assert!(!mutations::ownership(&store(&partial), &partial.account, now)?.1);
+    let rest = app.prepare_restore(
+        scope(&partial),
+        &run,
+        vec![],
+        fields(&["description", "stops"]),
+        false,
+    )?;
+    app.confirm(&scope(&partial), &rest.token, None)?;
+    let final_state = state(&app);
+    let restored = route(&final_state, id);
+    assert_eq!(restored.stops, before.stops);
+    assert_eq!(restored.description, before.description);
+    assert_eq!(restored.segments, before.segments);
+    let index = mutations::ownership_index(&store(&final_state), &final_state.account)?;
+    assert_eq!(index.verified_fields(restored), (true, true));
+    let (title, paused) =
+        mutations::ownership(&store(&final_state), &final_state.account, restored)?;
+    assert_eq!(title.unwrap().owner, Ownership::Restored);
+    assert!(paused);
+    assert!(
+        app.prepare_restore(scope(&final_state), &run, vec![], fields(&["title"]), false)
+            .is_err()
+    );
+    app.clear(&scope(&final_state))?;
+    app.refresh(&scope(&state(&app)), false, |_| {})?;
+    assert_eq!(route(&state(&app), id), restored);
+    Ok(())
+}
+
+#[test]
+fn explicit_pair_approval_binds_losses_and_excludes_deletion_from_undo() -> Test {
+    let (app, s) = setup();
+    let pair = s.pairs[0].clone();
+    let prepare =
+        |s: &Snapshot| app.prepare_removal(scope(s), pair.copy.clone(), pair.keeper.clone());
+    let declined = prepare(&s)?;
+    app.cancel(&declined.token);
+    assert!(app.confirm(&scope(&s), &declined.token, None).is_err());
+    let stale = prepare(&s)?;
+    app.edit(
+        &scope(&s),
+        Edit::Favorite {
+            id: pair.copy.clone(),
+            value: true,
+        },
+    )?;
+    assert!(app.confirm(&scope(&s), &stale.token, None).is_err());
+    let s = state(&app);
+    assert_eq!(s.pairs, std::slice::from_ref(&pair));
+    let permit = app.prepare_grant(scope(&s))?;
+    app.confirm(&scope(&s), &permit.token, None)?;
+    let s = state(&app);
+    let current = prepare(&s)?;
+    for text in [
+        &s.account,
+        &pair.copy,
+        &pair.keeper,
+        &route(&s, &pair.copy).title,
+        &route(&s, &pair.keeper).title,
+    ] {
+        assert!(current.message.contains(text));
+    }
+    assert!(
+        current.message.contains("Favorite")
+            && current.message.contains("daily")
+            && current.message.contains("https://www.komoot.com/tour/")
+    );
+    let run = app.confirm(&scope(&s), &current.token, None)?;
+    let after = state(&app);
+    assert!(after.pairs.is_empty());
+    assert_eq!(after.history[0].deleted, 1);
+    assert_eq!(after.history[0].updated, 0);
+    assert!(!after.history[0].changes[0].restorable);
+    assert!(!after.organization.assignments.contains_key(&pair.copy));
+    assert_eq!(route(&after, &pair.keeper), route(&s, &pair.keeper));
+    assert_eq!(
+        after.organization.assignments[&pair.keeper],
+        s.organization.assignments[&pair.keeper]
+    );
+    assert!(
+        app.prepare_restore(scope(&after), &run, vec![], fields(&["title"]), false)
+            .is_err()
+    );
+    app.refresh(&scope(&after), false, |_| {})?;
+    assert!(state(&app).pairs.is_empty());
+    Ok(())
+}
+
+#[test]
+fn four_route_history_can_stop_resume_narrowly_and_end_without_replay() -> Test {
+    let (app, s) = setup();
+    let store = store(&s);
+    let mut edits = s.inventory.routes[..4].to_vec();
+    for r in &mut edits {
+        r.title = format!("Test {}", r.id);
+        r.description = format!("Notes for {}", r.id);
+    }
+    let (plan, _) = mutations::prepare(&store, &s, "Review", edits.clone(), vec![])?;
+    let source = mutations::execute(
+        &store,
+        &store.writer()?,
+        &s,
+        plan,
+        || false,
+        |_, _| {},
+        &Run::default(),
+    )?;
+    assert_eq!(source.updated, 4);
+    assert_eq!(source.changes.len(), 8);
+    let s = state(&app);
+    let plan = app.prepare_restore(
+        scope(&s),
+        &source.id,
+        vec![],
+        fields(&["title", "description"]),
+        false,
+    )?;
+    let stopped = app.confirm_with_progress(&scope(&s), &plan.token, None, |p| {
+        if p.verified == 1 && !p.finished {
+            app.stop(&p.account, &p.job).unwrap();
+        }
+    })?;
+    let paused = state(&app);
+    assert_eq!(paused.history[0].status, "paused");
+    assert_eq!(paused.history[0].updated, 1);
+    assert!(mutations::prepare(&store, &paused, "Full Auto", vec![], vec![]).is_err());
+    let remaining = paused.history[0]
+        .changes
+        .iter()
+        .find(|row| row.status == "prepared")
+        .unwrap()
+        .id
+        .clone();
+    let resume = app.prepare_restore(
+        scope(&paused),
+        &stopped,
+        vec![remaining.clone()],
+        fields(&["title"]),
+        true,
+    )?;
+    assert_eq!(app.confirm(&scope(&paused), &resume.token, None)?, stopped);
+    let resumed = state(&app);
+    assert_eq!(resumed.history[0].updated, 2);
+    assert_eq!(
+        resumed.history[0]
+            .changes
+            .iter()
+            .filter(|c| c.status == "applied")
+            .count(),
+        3
+    );
+    let left = resumed.history[1]
+        .changes
+        .iter()
+        .filter(|c| c.restorable)
+        .count();
+    assert_eq!(left, 5);
+    assert_eq!(
+        route(&resumed, &remaining).description,
+        route(&s, &remaining).description
+    );
+    let end = app.prepare_restore(
+        scope(&resumed),
+        &source.id,
+        vec![],
+        fields(&["description"]),
+        false,
+    )?;
+    let run = app.confirm_with_progress(&scope(&resumed), &end.token, None, |p| {
+        if !p.finished {
+            app.stop(&p.account, &p.job).unwrap();
+        }
+    })?;
+    let paused = state(&app);
+    assert_eq!(paused.history[0].status, "paused");
+    assert_eq!(app.resolve(&scope(&paused), &run, true)?.status, "stopped");
+    let ended = state(&app);
+    assert_eq!(ended.inventory.routes, resumed.inventory.routes);
+    assert!(
+        app.prepare_restore(scope(&ended), &run, vec![], vec![], true)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn revocation_in_preflight_blocks_only_unsent_deletions_and_never_grants_new_ones() -> Test {
+    let (app, s) = setup();
+    let permit = app.prepare_grant(scope(&s))?;
+    app.confirm(&scope(&s), &permit.token, None)?;
+    let s = state(&app);
+    let store = store(&s);
+    let mut changed = s.inventory.routes[1].clone();
+    changed.description = "Verified independent edit".into();
+    let (plan, _) = mutations::prepare(&store, &s, "Full Auto", vec![changed], s.pairs.clone())?;
+    let revoked = Cell::new(false);
+    let usage = Run {
+        checked: 9,
+        requests: 4,
+        cost: Some(0.01),
+        gaps: std::collections::BTreeMap::from([("999".into(), vec!["stops".into()])]),
+        ..Default::default()
+    };
+    let outcome = mutations::execute(
+        &store,
+        &store.writer()?,
+        &s,
+        plan,
+        || false,
+        |done, _| {
+            if done == 0 {
+                app.revoke(&s.account).unwrap();
+                revoked.set(true);
+            }
+        },
+        &usage,
+    )?;
+    assert!(revoked.get());
+    assert_eq!(
+        (outcome.deleted, outcome.updated, outcome.checked),
+        (0, 1, 9)
+    );
+    assert_eq!(outcome.cost, usage.cost);
+    assert_eq!(outcome.requests, usage.requests);
+    assert_eq!(outcome.gaps, usage.gaps);
+    assert_eq!(state(&app).pairs, s.pairs);
+    let saved: Vec<Run> = store.read(&s.account, Record::Summary)?.unwrap();
+    assert_eq!(saved[0].id, outcome.id);
+    assert_eq!(
+        saved[0]
+            .changes
+            .iter()
+            .filter(|c| c.status == "skipped")
+            .count(),
+        1
+    );
+    Ok(())
+}

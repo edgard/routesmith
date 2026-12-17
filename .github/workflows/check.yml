@@ -1,21 +1,125 @@
 name: Check
-on: [push, pull_request]
+on: [push, pull_request, workflow_call]
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  desktop:
+    name: Desktop on ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python: ["3.11", "3.14"]
+        os: [macos-15, macos-15-intel, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      TZ: UTC
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python }}
-      - run: make dev
-      - run: make check
-      - run: .venv/bin/routesmith --help
-      - run: make benchmark
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Install Linux webview and Secret Service dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libdbus-1-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev libxdo-dev libssl-dev librsvg2-dev xvfb xauth \
+            dbus-x11 orca python3-pyatspi xdotool speech-dispatcher \
+            speech-dispatcher-espeak-ng pulseaudio pulseaudio-utils
+      - name: Prepare locked dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          cargo fetch --locked
+          npm ci --no-audit --no-fund
+      - name: Check Windows scripts without registering the task
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          foreach ($script in @('crates/application/src/schedule/native/task.ps1', 'scripts/ci/windows-webview.ps1',
+              'scripts/ci/install-smoke.ps1', 'scripts/ci/windows-accessibility.ps1',
+              'scripts/ci/windows-verification.ps1')) {
+            $tokens = $null
+            $issues = $null
+            $scriptPath = Resolve-Path $script
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath.Path, [ref]$tokens, [ref]$issues)
+            if ($issues.Count) { throw ($issues -join [Environment]::NewLine) }
+          }
+          .\crates\application\src\schedule\native\task.tests.ps1
+      - name: Check WebView2 and verify the Microsoft bootstrapper if needed
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: |
+          . ./scripts/ci/windows-webview.ps1
+          Initialize-RoutesmithWebView -InstallOnHostedRunner
+
+      # Only run the synthetic account and fixture transports. The Chrome
+      # tests intercept all requests and serve the bundled assets from disk.
+      - name: Test desktop and library offline
+        env:
+          npm_config_offline: "true"
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          NO_PROXY: localhost,127.0.0.1,::1
+        run: |
+          npm run check
+          node --test scripts/ci/acceptance.test.mjs
+          npm test
+          npm run build
+          npm run test:ui
+          cargo test --frozen --workspace --features synthetic
+          cargo test --frozen --workspace
+      # Exercise the enabled transport solely against injected fixtures. No
+      # production entry point is ever launched with acceptance variables.
+      - name: Verify the enabled transport and edit lifecycle with test doubles
+        env:
+          ROUTESMITH_BUILD_SHA: ${{ github.sha }}
+          ROUTESMITH_MACOS_ACCEPTED_SHA: ${{ github.sha }}
+          ROUTESMITH_WINDOWS_ACCEPTED_SHA: ${{ github.sha }}
+          ROUTESMITH_LINUX_ACCEPTED_SHA: ${{ github.sha }}
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+        run: |
+          cargo test --frozen -p routesmith-adapters --lib komoot::transport::tests::enabled_acceptance_requires_connected_transport -- --ignored --exact
+          cargo test --frozen -p routesmith-adapters --lib komoot::transport::tests
+          cargo test --frozen -p routesmith-application --features synthetic --test mutations
+          cargo test --frozen -p routesmith-application --features synthetic --lib schedule::tests
+      - name: Smoke test bundled frontend in the native WebView
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 1600x1080x24' node scripts/ci/native-webview.mjs
+          else
+            node scripts/ci/native-webview.mjs
+          fi
+      - name: Verify offline WebKit controls through AT-SPI with Orca
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: |
+          cargo build --frozen -p routesmith-desktop --features synthetic,custom-protocol
+          bash scripts/ci/linux-accessibility.sh target/debug/routesmith-desktop
+      - name: Confirm screen reader announcements and focus return in a private audio session
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: bash scripts/ci/linux-speech.sh target/debug/routesmith-desktop
+      - name: Verify offline WebView2 controls through Windows UI Automation
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 8
+        env:
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          NO_PROXY: localhost,127.0.0.1,::1
+        run: ./scripts/ci/windows-accessibility.ps1
+      - name: Compile desktop with bundled UI and private worker
+        run: cargo build --frozen --workspace --features routesmith-desktop/custom-protocol

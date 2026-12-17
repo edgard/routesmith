@@ -1,0 +1,330 @@
+#![cfg_attr(
+    all(not(debug_assertions), not(feature = "smoke")),
+    windows_subsystem = "windows"
+)]
+
+use routesmith_application::{Desktop, Preferences, Preview, Progress, Scope, Snapshot};
+use routesmith_domain::library::Edit;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::{Emitter, State, Window};
+
+/// The only accepted input is a typed intention. Neither paths nor provider
+/// request bodies cross the command boundary.
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+enum Request {
+    Open {},
+    Stamp {},
+    Progress {},
+    Cancel {
+        token: String,
+    },
+    Connect {
+        previous: Option<Scope>,
+        email: String,
+        password: String,
+    },
+    Disconnect {
+        scope: Scope,
+    },
+    Refresh {
+        scope: Scope,
+        checks: bool,
+        nonce: u32,
+    },
+    Analyze {
+        scope: Scope,
+        nonce: u32,
+    },
+    Auto {
+        scope: Scope,
+        nonce: u32,
+    },
+    Schedule {
+        scope: Scope,
+        enabled: bool,
+    },
+    Apply {
+        scope: Scope,
+        id: String,
+        fields: Vec<String>,
+        alternate: bool,
+    },
+    Remove {
+        scope: Scope,
+        copy: String,
+        keeper: String,
+    },
+    Restore {
+        scope: Scope,
+        run: String,
+        ids: Vec<String>,
+        fields: Vec<String>,
+        resume: bool,
+    },
+    Resolve {
+        scope: Scope,
+        run: String,
+        end: bool,
+    },
+    Map {
+        scope: Scope,
+    },
+    Tiles {
+        scope: Scope,
+        keys: Vec<[u32; 3]>,
+    },
+    Stop {
+        account: String,
+        job: String,
+    },
+    Edit {
+        scope: Scope,
+        edit: Edit,
+    },
+    Preferences {
+        scope: Scope,
+        prefs: Preferences,
+    },
+    Clear {
+        scope: Scope,
+    },
+    Revoke {
+        account: String,
+    },
+    Provider {
+        scope: Scope,
+        provider: String,
+        change: bool,
+        key: Option<String>,
+    },
+    Grant {
+        scope: Scope,
+    },
+    Export {
+        scope: Scope,
+        ids: Vec<String>,
+    },
+    Backup {
+        scope: Scope,
+    },
+    Replace {
+        scope: Scope,
+    },
+    Confirm {
+        scope: Scope,
+        token: String,
+        export: bool,
+        nonce: Option<u32>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Reply {
+    Run(Box<routesmith_application::Run>),
+    Tiles(routesmith_application::maps::Background),
+    Open {
+        snapshot: Option<Box<Snapshot>>,
+        synthetic: bool,
+    },
+    Progress(Option<Progress>),
+    Preview(Preview),
+    Status(bool),
+    Message(String),
+    Done,
+}
+
+type Backend = Result<Arc<Desktop>, String>;
+
+#[tauri::command]
+async fn request(
+    window: Window,
+    state: State<'_, Backend>,
+    action: Request,
+) -> Result<Reply, String> {
+    if window.label() != "main" {
+        return Err("Unknown desktop window.".into());
+    }
+    let app = state.inner().clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        match action {
+            Request::Open {} => {
+                return Ok(Reply::Open {
+                    snapshot: app.snapshot()?.map(Box::new),
+                    synthetic: cfg!(feature = "synthetic"),
+                });
+            }
+            Request::Stamp {} => return Ok(Reply::Message(app.stamp()?)),
+            Request::Progress {} => return Ok(Reply::Progress(app.progress()?)),
+            Request::Cancel { token } => app.cancel(&token),
+            Request::Connect {
+                previous,
+                email,
+                password,
+            } => app.connect(previous, email, password)?,
+            Request::Disconnect { scope } => app.disconnect(&scope)?,
+            Request::Refresh {
+                scope,
+                checks,
+                nonce,
+            } => app.refresh(&scope, checks, |p| {
+                let _ = window.emit("library-progress", (nonce, p));
+            })?,
+            Request::Analyze { scope, nonce } => {
+                return app
+                    .analyze(&scope, |p| {
+                        let _ = window.emit("library-progress", (nonce, p));
+                    })
+                    .map(Box::new)
+                    .map(Reply::Run);
+            }
+            Request::Auto { scope, nonce } => {
+                return app
+                    .auto(&scope, |p| {
+                        let _ = window.emit("library-progress", (nonce, p));
+                    })
+                    .map(Box::new)
+                    .map(Reply::Run);
+            }
+            Request::Schedule { scope, enabled } => app.schedule(&scope, enabled)?,
+            Request::Stop { account, job } => app.stop(&account, &job)?,
+            Request::Apply {
+                scope,
+                id,
+                fields,
+                alternate,
+            } => {
+                return app
+                    .prepare_edit(scope, &id, fields, alternate)
+                    .map(Reply::Preview);
+            }
+            Request::Remove {
+                scope,
+                copy,
+                keeper,
+            } => return app.prepare_removal(scope, copy, keeper).map(Reply::Preview),
+            Request::Restore {
+                scope,
+                run,
+                ids,
+                fields,
+                resume,
+            } => {
+                return app
+                    .prepare_restore(scope, &run, ids, fields, resume)
+                    .map(Reply::Preview);
+            }
+            Request::Resolve { scope, run, end } => {
+                return app.resolve(&scope, &run, end).map(Box::new).map(Reply::Run);
+            }
+            Request::Tiles { scope, keys } => return app.tiles(&scope, &keys).map(Reply::Tiles),
+            Request::Map { scope } => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Select offline raster map")
+                    .add_filter("MBTiles", &["mbtiles"])
+                    .pick_file()
+                {
+                    return app.select_map(&scope, &path).map(Reply::Message);
+                }
+            }
+            Request::Edit { scope, edit } => app.edit(&scope, edit)?,
+            Request::Preferences { scope, prefs } => app.preferences(&scope, prefs)?,
+            Request::Clear { scope } => app.clear(&scope)?,
+            Request::Revoke { account } => app.revoke(&account)?,
+            Request::Provider {
+                scope,
+                provider,
+                change,
+                key,
+            } => {
+                return app
+                    .provider(&scope, &provider, change, key)
+                    .map(Reply::Status);
+            }
+            Request::Grant { scope } => return app.prepare_grant(scope).map(Reply::Preview),
+            Request::Export { scope, ids } => {
+                return app.prepare_export(scope, ids).map(Reply::Preview);
+            }
+            Request::Backup { scope } => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Back up organization")
+                    .set_file_name("Routesmith organization.json")
+                    .save_file()
+                {
+                    app.backup(&scope, &path)?;
+                    return Ok(Reply::Message("Organization backed up.".into()));
+                }
+            }
+            Request::Replace { scope } => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Open organization backup")
+                    .add_filter("Routesmith organization", &["json"])
+                    .pick_file()
+                {
+                    return app.prepare_replace(scope, &path).map(Reply::Preview);
+                }
+            }
+            Request::Confirm {
+                scope,
+                token,
+                export,
+                nonce,
+            } => {
+                let path = if export {
+                    let Some(dir) = rfd::FileDialog::new()
+                        .set_title("Export selected GPX files")
+                        .pick_folder()
+                    else {
+                        app.cancel(&token);
+                        return Ok(Reply::Done);
+                    };
+                    Some(dir)
+                } else {
+                    None
+                };
+                return app
+                    .confirm_with_progress(&scope, &token, path.as_deref(), |p| {
+                        let _ = window.emit("library-progress", (nonce.unwrap_or(0), p));
+                    })
+                    .map(Reply::Message);
+            }
+        }
+        Ok(Reply::Done)
+    })
+    .await
+    .map_err(|_| "Desktop operation interrupted. Reopen the library.".to_string())?
+}
+
+#[cfg(feature = "smoke")]
+mod smoke;
+
+fn main() {
+    let builder = tauri::Builder::default().manage(Desktop::open().map(Arc::new));
+    #[cfg(not(feature = "smoke"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![request]);
+    let context = tauri::generate_context!();
+    #[cfg(feature = "smoke")]
+    let (builder, context) = smoke::attach(builder, context);
+    builder.run(context).expect("Desktop startup failed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_unscoped_or_arbitrary_commands() {
+        for value in [
+            r#"{"type":"sql","statement":"select 1"}"#,
+            r#"{"type":"save","payload":{}}"#,
+            r#"{"type":"delete","id":"7"}"#,
+            r#"{"type":"open","path":"/tmp"}"#,
+            r#"{"type":"refresh","checks":true}"#,
+            r#"{"type":"shell"}"#,
+            r#"{"type":"fetch","url":"https://example.org"}"#,
+        ] {
+            assert!(serde_json::from_str::<Request>(value).is_err(), "{value}");
+        }
+    }
+}

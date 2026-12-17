@@ -1,0 +1,522 @@
+use super::*;
+use serde_json::json;
+use std::{cell::RefCell, collections::VecDeque};
+
+const EMAIL: &str = "rider+test@example.invalid";
+const INPUT: &str = "synthetic input";
+const ACCOUNT: &str = "42";
+const ISSUED: &str = "synthetic issued session";
+const GPX: &str = r#"<?xml version="1.0"?>
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Orchard</name>
+    <trkseg>
+      <trkpt lat="-15.5" lon="-78.4"><ele>342</ele></trkpt>
+      <trkpt lat="-15.4" lon="-78.3"/>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="-15.2" lon="-78.1"><ele>144</ele></trkpt>
+      <trkpt lat="-15.4" lon="-78.4"></trkpt>
+    </trkseg>
+  </trk>
+</gpx>"#;
+
+fn session() -> Session {
+    Session::from_token(ACCOUNT, ISSUED.into()).unwrap()
+}
+
+fn tour(id: u64) -> Value {
+    json!({
+        "id": id, "type": "tour_planned", "name": "Orchard",
+        "sport": "gravel_cycling", "status": "private",
+        "changed_at": "2026-03-04T15:00:29Z",
+        "distance": 9850, "elevation_up": 456.7,
+        "_embedded": { "creator": { "username": 42 } },
+        "start_point": { "name": "South valley" }
+    })
+}
+
+fn detail(id: u64) -> Value {
+    let mut tour = tour(id);
+    tour["_embedded"]["coordinates"] = json!({"items":[
+        {"lat":-15.5,"lng":-78.4,"alt":342},
+        {"lat":-15.4,"lng":-78.3,"alt":null},
+        {"lat":-15.2,"lng":-78.1},
+        {"lat":-15.4,"lng":-78.4,"alt":144.5}
+    ]});
+    tour["path"] = json!([
+        {"index":0,"location":{"lat":-15.5,"lng":-78.4}},
+        {"index":2,"name":"View","location":{"lat":-15.2,"lng":-78.1}},
+        {"index":3,"location":{"lat":-15.4,"lng":-78.4}}
+    ]);
+    tour
+}
+
+fn page(number: usize, total: usize, tours: &[Value]) -> Value {
+    json!({
+        "_links": {"self": {"href": "/v007/users/42/tours/"}},
+        "_embedded": {"tours": tours},
+        "page": {"number": number, "size":2, "totalElements":total, "totalPages":total.div_ceil(2)}
+    })
+}
+
+fn response(body: Value) -> Option<Vec<u8>> {
+    Some(serde_json::to_vec(&body).unwrap())
+}
+
+struct Fake {
+    responses: RefCell<VecDeque<Option<Vec<u8>>>>,
+    calls: RefCell<Vec<Url>>,
+}
+
+impl Fake {
+    fn new(responses: impl IntoIterator<Item = Option<Vec<u8>>>) -> Self {
+        Self {
+            responses: RefCell::new(responses.into_iter().collect()),
+            calls: RefCell::default(),
+        }
+    }
+
+    fn inventory(pages: impl IntoIterator<Item = Value>) -> Self {
+        Self::new(pages.into_iter().map(response))
+    }
+}
+
+impl Reader for Fake {
+    fn get(
+        &self,
+        resource: Resource,
+        url: Url,
+        user: &str,
+        secret: &str,
+    ) -> Result<Option<Vec<u8>>, String> {
+        assert_eq!(url.origin().ascii_serialization(), API);
+        assert!(!url.as_str().contains(secret));
+        if resource == Resource::Login {
+            assert_eq!(user, EMAIL);
+            assert_eq!(secret, INPUT);
+            assert_eq!(
+                url.path(),
+                "/v006/account/email/rider+test@example.invalid/"
+            );
+        } else {
+            assert_eq!(user, ACCOUNT);
+            assert_eq!(secret, ISSUED);
+            if resource == Resource::Inventory {
+                assert_eq!(url.path(), "/v007/users/42/tours/");
+                assert!(
+                    url.query_pairs()
+                        .any(|(k, v)| k == "type" && v == "tour_planned")
+                );
+                assert!(!url.query_pairs().any(|(k, _)| k == "status"));
+            }
+        }
+        self.calls.borrow_mut().push(url);
+        self.responses
+            .borrow_mut()
+            .pop_front()
+            .ok_or_else(|| OFFLINE.into())
+    }
+}
+
+#[test]
+fn fresh_login_retains_only_the_issued_session() {
+    let reply = json!({"username":ACCOUNT, "password":ISSUED, "email":EMAIL});
+    let pending = Fake::inventory([reply.clone(), page(0, 0, &[])]);
+    let account = authenticate(&pending, EMAIL, INPUT).unwrap();
+    assert_eq!(account.account, ACCOUNT);
+    assert_eq!(pending.calls.borrow().len(), 1);
+    list(&pending, &account).unwrap();
+    for (field, invalid) in [
+        ("email", "other@example.invalid"),
+        ("password", INPUT),
+        ("password", " synthetic input "),
+        ("username", ".."),
+        ("password", ""),
+    ] {
+        let mut bad = reply.clone();
+        bad[field] = json!(invalid);
+        let error = authenticate(&Fake::inventory([bad]), EMAIL, INPUT)
+            .err()
+            .unwrap();
+        assert_eq!(error, SIGN_IN);
+        assert!(!error.contains(EMAIL) && !error.contains(ISSUED) && !error.contains(INPUT));
+    }
+    let fake = Fake::new([]);
+    assert!(authenticate(&fake, "other/@domain.test", INPUT).is_err());
+    assert!(fake.calls.borrow().is_empty());
+}
+
+#[test]
+fn transport_rejects_redirects_diagnostics_and_oversized_login_bodies() {
+    let diagnostics = format!("{EMAIL} {INPUT} {ISSUED}");
+    for (resource, status, expected) in [
+        (Resource::Login, StatusCode::NOT_FOUND, SIGN_IN),
+        (Resource::Inventory, StatusCode::NOT_FOUND, CHANGED),
+        (Resource::Inventory, StatusCode::FORBIDDEN, SIGN_IN),
+        (Resource::Gpx, StatusCode::UNAUTHORIZED, SIGN_IN),
+        (Resource::Detail, StatusCode::TEMPORARY_REDIRECT, OFFLINE),
+        (Resource::Login, StatusCode::BAD_GATEWAY, OFFLINE),
+    ] {
+        assert_eq!(
+            response_body(resource, status, diagnostics.as_bytes()).unwrap_err(),
+            expected
+        );
+    }
+    for resource in [Resource::Detail, Resource::Gpx] {
+        assert!(
+            response_body(resource, StatusCode::FORBIDDEN, diagnostics.as_bytes())
+                .unwrap()
+                .is_none()
+        );
+    }
+    let too_large = std::io::repeat(0);
+    assert_eq!(
+        response_body(Resource::Login, StatusCode::OK, too_large).unwrap_err(),
+        INCOMPLETE
+    );
+}
+
+#[test]
+fn an_empty_hal_collection_needs_coherent_account_scope_and_two_successful_reads() {
+    let mut empty = page(0, 0, &[]);
+    empty.as_object_mut().unwrap().remove("_embedded");
+    let verified = Fake::inventory([empty.clone(), empty.clone()]);
+    assert!(
+        discover(&verified, &session(), |_, _| {})
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(verified.calls.borrow().len(), 2);
+    let interrupted = Fake::inventory([empty.clone()]);
+    assert_eq!(
+        discover(&interrupted, &session(), |_, _| {}).unwrap_err(),
+        OFFLINE
+    );
+    for href in ["?page=2", "?status=public", "?type=tour_recorded", ""] {
+        let mut filtered = empty.clone();
+        filtered["_links"]["self"]["href"] = json!(href);
+        assert!(list(&Fake::inventory([filtered]), &session()).is_err());
+    }
+    empty.as_object_mut().unwrap().remove("_links");
+    assert!(list(&Fake::inventory([empty]), &session()).is_err());
+}
+
+#[test]
+fn locked_track_keeps_known_itinerary_without_authorizing_an_export() {
+    let listing = page(0, 1, &[tour(7)]);
+    let mut route = detail(7);
+    route["description"] = json!("Rider description");
+    for locked in [true, false] {
+        let mut fixtures = vec![response(listing.clone())];
+        if locked {
+            fixtures.extend([response(route.clone()), None]);
+        } else {
+            route["_embedded"]
+                .as_object_mut()
+                .unwrap()
+                .remove("coordinates");
+            fixtures.push(response(route.clone()));
+        }
+        fixtures.push(response(listing.clone()));
+        let fake = Fake::new(fixtures);
+        let loaded = discover(&fake, &session(), |_, _| {}).unwrap();
+        assert_eq!(loaded[0].description, "Rider description");
+        assert_eq!(loaded[0].stops[0].name, "View");
+        assert!(loaded[0].segments.is_empty());
+        assert_eq!(
+            track::verify(&fake, &session(), &loaded[0]).unwrap_err(),
+            UNVERIFIED
+        );
+        assert_eq!(fake.calls.borrow().len(), if locked { 4 } else { 3 });
+    }
+}
+
+#[test]
+fn every_page_counts_but_only_owned_plans_reach_the_library() {
+    let mut friends = tour(8);
+    friends["status"] = json!("friends");
+    let mut different = tour(9);
+    different["_embedded"]["creator"]["username"] = json!("1234");
+    let mut recorded = tour(10);
+    recorded["type"] = json!("tour_recorded");
+    let mut public = tour(11);
+    public["status"] = json!("public");
+    public["sport"] = json!("unexpected_value");
+    let mut first = page(0, 5, &[tour(7), friends]);
+    first["_links"]["next"] = json!({"href":"https://external.invalid/tours/"});
+    let fake = Fake::inventory([
+        first,
+        page(1, 5, &[different, recorded]),
+        page(2, 5, &[public]),
+    ]);
+    let routes = list(&fake, &session()).unwrap();
+    assert_eq!(routes.len(), 3);
+    assert_eq!(
+        routes.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["7", "8", "11"]
+    );
+    assert_eq!(routes[0].visibility, "Private");
+    assert_eq!(routes[0].distance, 9.85);
+    assert_eq!(routes[0].ascent, 456.7);
+    assert_eq!(routes[0].sport, "Gravel");
+    assert_eq!(routes[1].visibility, "Friends only");
+    assert_eq!(routes[2].visibility, "Public");
+    assert_eq!(routes[2].sport, "Unknown");
+    assert_eq!(fake.calls.borrow().len(), 3);
+    for (i, u) in fake.calls.borrow().iter().enumerate() {
+        assert!(
+            u.query_pairs()
+                .any(|(k, v)| k == "page" && v == i.to_string())
+        );
+    }
+}
+
+#[test]
+fn page_errors_never_return_partial_or_empty_success() {
+    let first = page(0, 3, &[tour(7), tour(8)]);
+    for replies in [
+        vec![first.clone()], // Missing final page.
+        vec![first.clone(), page(2, 3, &[tour(9)])],
+        vec![first.clone(), page(1, 3, &[tour(8)])],
+        vec![first, page(1, 4, &[tour(9), tour(10)])],
+        vec![page(0, 2, &[tour(7)])],
+        vec![page(0, 1, &[])],
+        vec![json!({"page":{"number":0,"totalElements":0}})],
+    ] {
+        assert!(list(&Fake::inventory(replies), &session()).is_err());
+    }
+}
+
+#[test]
+fn ownership_and_account_drift_and_missing_metrics_are_not_absence() {
+    for key in [
+        "id",
+        "type",
+        "changed_at",
+        "distance",
+        "elevation_up",
+        "_embedded",
+    ] {
+        let mut row = tour(7);
+        row.as_object_mut().unwrap().remove(key);
+        assert!(list(&Fake::inventory([page(0, 1, &[row])]), &session()).is_err());
+    }
+    let mut row = tour(7);
+    row["_links"] =
+        json!({"creator":{"href":"https://api.komoot.de/v007/users/43/profile_embedded"}});
+    assert!(list(&Fake::inventory([page(0, 1, &[row])]), &session()).is_err());
+    let mut wrong_account = page(0, 0, &[]);
+    wrong_account["_links"]["self"]["href"] = json!("/v007/users/43/tours/");
+    assert_eq!(
+        list(&Fake::inventory([wrong_account]), &session()).unwrap_err(),
+        CHANGED
+    );
+}
+
+#[test]
+fn refresh_preserves_signed_points_exact_segments_and_missing_elevation() {
+    let start = page(0, 1, &[tour(7)]);
+    let fake = Fake::new([
+        response(start.clone()),
+        response(detail(7)),
+        Some(GPX.into()),
+        response(start),
+    ]);
+    let mut progress = Vec::new();
+    let results = discover(&fake, &session(), |n, total| progress.push((n, total))).unwrap();
+    assert_eq!(progress, [(0, 1), (1, 1)]);
+    let route = &results[0];
+    assert_eq!(route.segments.len(), 2);
+    assert_eq!(
+        route.segments[0][0],
+        Point {
+            lat: -15.5,
+            lon: -78.4,
+            ele: Some(342.0)
+        }
+    );
+    assert_eq!(route.segments[0][1].ele, None);
+    assert_eq!(route.segments[1][0].ele, Some(144.0));
+    assert_eq!(route.segments[1][1].ele, Some(144.5));
+    assert_eq!(route.stops[0].name, "View");
+    let fresh = Fake::new([
+        response(detail(7)),
+        Some(format!("{GPX}\r\n").into_bytes()),
+        response(detail(7)),
+    ]);
+    assert_eq!(
+        track::verify(&fresh, &session(), route).unwrap(),
+        route.segments
+    );
+    let mut stale = detail(7);
+    stale["changed_at"] = json!("later");
+    let stale = Fake::new([response(detail(7)), Some(GPX.into()), response(stale)]);
+    assert_eq!(
+        track::verify(&stale, &session(), route).unwrap_err(),
+        CHANGED
+    );
+    let mut inconsistent = detail(7);
+    inconsistent["_embedded"]["coordinates"]["items"][0]["lat"] = json!(-15.50001);
+    let changed = Fake::new([
+        response(detail(7)),
+        Some(GPX.into()),
+        response(inconsistent),
+    ]);
+    assert_eq!(
+        track::verify(&changed, &session(), route).unwrap_err(),
+        CHANGED
+    );
+}
+
+#[test]
+fn refresh_rechecks_membership_after_retrieving_evidence() {
+    let initial = page(0, 1, &[tour(7)]);
+    let mut changed = tour(7);
+    changed["changed_at"] = json!("later");
+    for final_page in [
+        page(0, 0, &[]),
+        page(0, 1, &[tour(8)]),
+        page(0, 1, &[changed]),
+    ] {
+        let fake = Fake::new([response(initial.clone()), None, response(final_page)]);
+        assert_eq!(discover(&fake, &session(), |_, _| {}).unwrap_err(), CHANGED);
+    }
+    let fake = Fake::new([response(initial.clone()), None, response(initial)]);
+    let visible = discover(&fake, &session(), |_, _| {}).unwrap();
+    assert!(visible[0].segments.is_empty());
+    assert_eq!(visible[0].distance, 9.85);
+    let none = Fake::inventory([page(0, 0, &[]), page(0, 0, &[])]);
+    assert!(discover(&none, &session(), |_, _| {}).unwrap().is_empty());
+}
+
+#[test]
+fn warm_reads_recheck_ownership_and_membership_without_touching_unchanged_tours() {
+    let listing = page(0, 1, &[tour(7)]);
+    let cold = Fake::new([
+        response(listing.clone()),
+        response(detail(7)),
+        Some(GPX.into()),
+        response(listing.clone()),
+    ]);
+    let existing = discover(&cold, &session(), |_, _| {}).unwrap();
+    let warm = Fake::inventory([listing.clone(), listing.clone()]);
+    assert_eq!(
+        discover_cached(&warm, &session(), &existing, |_, _| {}).unwrap(),
+        existing
+    );
+    assert_eq!(warm.calls.borrow().len(), 2);
+    for mode in 0..4 {
+        let mut stale = existing.clone();
+        match mode {
+            0 => stale[0].revision = "older".into(),
+            1 => stale[0].segments.clear(),
+            2 => stale[0].title = "Renamed".into(),
+            _ => stale[0].sport = "Hiking".into(),
+        }
+        let changed = Fake::new([
+            response(listing.clone()),
+            response(detail(7)),
+            Some(GPX.into()),
+            response(listing.clone()),
+        ]);
+        assert_eq!(
+            discover_cached(&changed, &session(), &stale, |_, _| {}).unwrap(),
+            existing
+        );
+        assert_eq!(changed.calls.borrow().len(), 4);
+    }
+    let drift = Fake::inventory([listing, page(0, 0, &[])]);
+    assert_eq!(
+        discover_cached(&drift, &session(), &existing, |_, _| {}).unwrap_err(),
+        CHANGED
+    );
+}
+
+#[test]
+fn mutation_inventory_keeps_locked_names_and_refetches_the_target_and_keeper() {
+    let first = page(0, 3, &[tour(7), tour(8)]);
+    let second = page(1, 3, &[tour(9)]);
+    let cold = Fake::new([
+        response(first.clone()),
+        response(second.clone()),
+        response(detail(7)),
+        Some(GPX.into()),
+        None, // A visible, locked, unrelated tour.
+        response(detail(9)),
+        Some(GPX.into()),
+        response(first.clone()),
+        response(second.clone()),
+    ]);
+    let existing = discover(&cold, &session(), |_, _| {}).unwrap();
+    assert!(existing[1].segments.is_empty());
+    let warm = Fake::inventory([first.clone(), second.clone(), first.clone(), second.clone()]);
+    assert_eq!(
+        discover_with(&warm, &session(), &existing, Some(&[]), |_, _| {}).unwrap(),
+        existing
+    );
+    assert_eq!(warm.calls.borrow().len(), 4);
+    let mut renamed = detail(7);
+    renamed["description"] = json!("Edited elsewhere");
+    let readback = Fake::new([
+        response(first.clone()),
+        response(second.clone()),
+        response(renamed),
+        Some(GPX.into()),
+        response(detail(9)),
+        Some(GPX.into()),
+        response(first.clone()),
+        response(second.clone()),
+    ]);
+    let observed = discover_with(
+        &readback,
+        &session(),
+        &existing,
+        Some(&["7", "9"]),
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(observed[0].description, "Edited elsewhere");
+    assert_eq!(observed[1..], existing[1..]);
+    let calls = readback.calls.borrow();
+    assert_eq!(calls.len(), 8);
+    assert_eq!(calls[2].path(), "/v007/tours/7");
+    assert_eq!(calls[3].path(), "/v007/tours/7.gpx");
+    assert_eq!(calls[4].path(), "/v007/tours/9");
+    assert_eq!(calls[5].path(), "/v007/tours/9.gpx");
+    let drift = Fake::inventory([first.clone(), second, first, page(1, 3, &[tour(10)])]);
+    assert_eq!(
+        discover_with(&drift, &session(), &existing, Some(&[]), |_, _| {}).unwrap_err(),
+        CHANGED
+    );
+}
+
+#[test]
+fn wrong_owner_wrong_revision_or_mismatched_download_invalidates_refresh() {
+    for path in ["/_embedded/creator/username", "/changed_at", "/id"] {
+        let mut stale = detail(7);
+        *stale.pointer_mut(path).unwrap() = json!("888");
+        let fake = Fake::inventory([page(0, 1, &[tour(7)]), stale]);
+        assert_eq!(discover(&fake, &session(), |_, _| {}).unwrap_err(), CHANGED);
+    }
+    for bad in [
+        GPX.replace("-15.2", "-15.200001"),
+        GPX.replace("342", "343"),
+        GPX.replace("342", "NaN"),
+        GPX.replace("trkseg", "route"),
+        GPX.replace("gpx", "unknown"),
+        format!("{GPX}<gpx/>"),
+        GPX.replace("<trkpt lat=\"-15.4\" lon=\"-78.3\"/>", ""),
+        "".to_owned(),
+    ] {
+        let fake = Fake::new([
+            response(page(0, 1, &[tour(7)])),
+            response(detail(7)),
+            Some(bad.into_bytes()),
+        ]);
+        assert_eq!(
+            discover(&fake, &session(), |_, _| {}).unwrap_err(),
+            UNVERIFIED
+        );
+    }
+}

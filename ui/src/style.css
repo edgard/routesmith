@@ -1,0 +1,246 @@
+:root {
+  font-family: 'DM Sans Variable', sans-serif;
+  --pine: #04352e;
+  --paper: #fcfcf7;
+  --ink: #102d27;
+  --accent: #ffd234;
+  --river: #95cebe;
+  --slate: #526963;
+  --rule: #d8e2d9;
+  --moss: #0c5145;
+  --mist: #c4dcd4;
+  --tint: #eff3ea;
+  --pad: 40px;
+  --map-height: 412px;
+  --mono: 'IBM Plex Mono', monospace;
+  --rail: 320px;
+  --cover: 168px;
+  --foot: 84px;
+  --tools: 80px;
+  --row: 64px;
+  --card: 236px;
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+body {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+button:not(:disabled):hover {
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+}
+button svg,
+svg.lucide {
+  flex-shrink: 0;
+}
+input:not([type='checkbox'], [type='radio']),
+select,
+textarea {
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  padding: 8px 12px;
+  min-height: 40px;
+  background: white;
+  min-width: 0;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--pine);
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  flex: none;
+}
+:focus-visible {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+}
+h1,
+h2,
+h3,
+p {
+  overflow-wrap: anywhere;
+}
+h1 {
+  font-size: 2.375rem;
+  font-weight: 820;
+  letter-spacing: -0.043em;
+  line-height: 1.1;
+}
+h2 {
+  font-size: 1.1875rem;
+  font-weight: 740;
+  letter-spacing: -0.03em;
+}
+h3 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+p {
+  color: var(--slate);
+  line-height: 1.55;
+}
+.primary,
+.secondary,
+.link,
+.danger,
+.command {
+  border-radius: 12px;
+  min-height: 48px;
+  padding: 8px 22px;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.primary,
+.danger {
+  background: var(--pine);
+  color: white;
+  min-width: 112px;
+}
+button.primary:not(:disabled):hover {
+  background: #11564b;
+}
+.danger {
+  background: #b12c3a;
+  color: white;
+}
+button.danger:not(:disabled):hover {
+  background: #992431;
+}
+.primary:disabled,
+.danger:disabled {
+  color: var(--slate);
+  background: var(--tint);
+  opacity: 1;
+}
+.command,
+.secondary {
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  border-radius: 10px;
+}
+.command {
+  min-height: 40px;
+  padding: 6px 15px;
+  font-size: 0.875rem;
+}
+button.command:not(:disabled):hover,
+button.secondary:not(:disabled):hover {
+  background: var(--tint);
+}
+.link {
+  color: var(--moss);
+  min-height: 40px;
+  padding: 6px 12px;
+}
+.kicker {
+  font: 500 0.75rem/1.35 var(--mono);
+  letter-spacing: 0.085em;
+  text-transform: uppercase;
+}
+.footer {
+  min-height: var(--foot);
+  margin: 0 var(--pad);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid var(--rule);
+  flex-shrink: 0;
+}
+.footer .note {
+  flex: 1;
+  color: var(--slate);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 500;
+  min-width: 0;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.muted {
+  color: var(--slate);
+}
+.scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0 var(--pad);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.center {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+@media (max-width: 1439px), (max-height: 850px) {
+  :root {
+    --rail: 264px;
+    --pad: 24px;
+    --map-height: clamp(280px, 41vh, 412px);
+    --cover: 144px;
+    --foot: 72px;
+    --tools: 72px;
+    --row: 60px;
+    --card: 205px;
+  }
+}
+@media (max-width: 1199px) {
+  :root {
+    --rail: 0px;
+  }
+}
+@media (max-width: 900px) {
+  .footer {
+    flex-wrap: wrap;
+    padding: 6px 0;
+    gap: 8px;
+  }
+  .footer .note {
+    flex-basis: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

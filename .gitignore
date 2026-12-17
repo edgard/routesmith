@@ -1,7 +1,8 @@
 # Local configuration
 .envrc
+/openspec/changes/*/doop.local.md
 
-# Python
+# Local environments
 __pycache__/
 *.py[cod]
 *$py.class
@@ -26,3 +27,11 @@ build/
 dist/
 .pytest_cache/
 .mypy_cache/
+
+# Desktop builds
+/target/
+/node_modules/
+/ui/node_modules/
+/src-tauri/gen/
+/test-results/
+/playwright-report/

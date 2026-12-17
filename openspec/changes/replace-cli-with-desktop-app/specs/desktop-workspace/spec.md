@@ -1,0 +1,196 @@
+# Spec Delta
+
+## Purpose
+
+Give riders a consistent library-first desktop workspace with independent service setup, preferences and clear control over maintenance.
+
+## ADDED Requirements
+
+### Requirement: Standalone installation
+Routesmith SHALL install and launch as a desktop app on macOS, Windows and Linux without a checkout, terminal setup or separately installed development tools. The app SHALL be a new standalone product with its own local storage, credential namespace, worker and releases. It MUST NOT discover or reuse data, credentials, schedules or grants from any earlier product.
+
+#### Scenario: New installation
+- **WHEN** a rider opens the installed app on a clean supported system without Python, Node.js or Rust
+- **THEN** it opens setup without starting sync, scheduling work, contacting paid services or applying changes
+
+#### Scenario: Connect for the first time
+- **WHEN** a rider opens the app on a machine with other tools or older Routesmith files and jobs
+- **THEN** setup starts with an empty desktop profile, offers fresh Komoot sign-in, explains that other tools can independently change Komoot and never scans, imports, disables or alters their files or jobs
+- **AND** successful first sign-in loads the account's owned planned routes through a read-only refresh and offers optional separate provider setup, with no paid requests or enabled automation
+
+#### Scenario: Returning rider
+- **WHEN** a connected rider reopens the app
+- **THEN** the app opens that account's All routes in the saved view, defaulting to List, without starting maintenance
+
+### Requirement: Library-first navigation
+The desktop SHALL keep Library and Full Auto as distinct destinations. Its sidebar SHALL provide All routes, Favorites, Archive, smart folders, folders, tags, Duplicates with the pending pair count, History and Settings. Review SHALL be contextual to the library. Navigation alone MUST NOT initiate paid analysis, remote changes or permission changes.
+
+#### Scenario: Jump from another section
+- **WHEN** a rider chooses a collection from Full Auto, History or Settings
+- **THEN** the app opens that collection with its correct active indicator, matching membership and available actions
+- **AND** returning from route details, comparison or Review restores the prior library view, query, order, scroll and remaining valid selection
+
+#### Scenario: Navigate a review queue
+- **WHEN** the queue picker replaces collection navigation during Review
+- **THEN** the rider can identify the current route, jump within the queue and return to the library without applying a suggestion
+
+### Requirement: Consistent desktop presentation
+All screens SHALL use the Routesmith cycling identity, recognizable hairpin mark, common typography, colors, focus indicators, spacing and action hierarchy. Equivalent headers, map panels, footers, dialogs and controls SHALL retain the same alignment, size and behavior at the same window and text scale.
+
+#### Scenario: Compare section covers
+- **WHEN** the rider switches between Library List or Grid, Full Auto, History and Settings at 1440 × 940 and default text size
+- **THEN** the sidebar is 320 px wide, covers are 168 px high, section headings share the same 44 px type and origin at (360, 60), and action bars use the same bottom 84 px
+- **AND** changing schedule, permission or run state keeps the Full Auto header aligned
+
+#### Scenario: Long names and selected states
+- **WHEN** the current collection has a long name or the rider selects a row or card
+- **THEN** the header retains its 44 px type at the reference size, truncates only on overflow and exposes the full accessible name
+- **AND** a checked box and yellow trace on pine identify selected routes in List and Grid independently of favorite or map visibility
+
+#### Scenario: Compare route maps
+- **WHEN** the rider moves between Library Map, Review and Duplicates at the reference size
+- **THEN** each map occupies the same 1120 × 412 px viewport with controls inset 24 px and Review's 94 px profile outside the map
+- **AND** expansion, resizing and closing preserve proportions, alignment of route and terrain, context and accessible controls
+
+#### Scenario: Act in a dialog
+- **WHEN** a confirmation, choice or result dialog is shown
+- **THEN** secondary actions are on the left, the primary action is on the right, arrows indicate navigation only and unavailable actions cannot execute
+- **AND** dismissal never authorizes a change and focus returns to the invoker or its logical successor
+
+### Requirement: Library and data settings
+Settings SHALL include Library & data, Automation and Connections. Library & data SHALL offer List, Grid or Map at launch, kilometers and meters or miles and feet, a local home area and radius, downloaded data size, and links to Library and History. Save changes SHALL persist valid preferences and Revert SHALL discard uncommitted changes.
+
+#### Scenario: Save display and location preferences
+- **WHEN** the rider saves Grid, miles and feet and a valid home area and radius, then reopens Routesmith
+- **THEN** Grid opens, Near home uses the saved area locally and displays use the chosen units for filters, radii, totals, details, comparisons, map labels, profiles, Review and export previews
+- **AND** the app does not send the saved home location to a maintenance provider or change Komoot data
+
+#### Scenario: Preview before saving
+- **WHEN** the rider changes units, view or radius in Library & data
+- **THEN** sample route metrics, opening view description and 5, 10, 20, 30 and 50 km radius choices preview the changes with equivalent local units
+- **AND** committed values remain effective elsewhere until saved, Revert restores all samples and unrelated preferences can be saved with no home set
+
+#### Scenario: Set a home area
+- **WHEN** the rider searches the local place index for a home area
+- **THEN** ambiguous matches require a choice showing region, an unknown name cannot silently resolve, and clearing the optional home leaves Near home ready for setup
+- **AND** the app can set and use a home center without a network request
+
+#### Scenario: Clear downloads
+- **WHEN** the rider requests clearing downloads
+- **THEN** the app shows the size, all-account scope, discarded data, what stays and that data will download again when needed
+- **AND** cancellation changes nothing and successful clearing shows zero downloaded data with repeat clearing disabled until new downloads exist
+
+### Requirement: Automation settings
+Automation SHALL offer independent automatic title, description and stop controls, daily sync, run notifications, an explanation of how they work and a separate automatic deletion permission. The three reversible categories SHALL start enabled. Saving ordinary preferences MUST NOT start a run or grant deletion permission. Settings and Full Auto SHALL show the same effective policy and link to each other.
+
+#### Scenario: Edit ordinary preferences
+- **WHEN** the rider changes a category, notification preference or schedule
+- **THEN** pending edits are distinguishable from saved values, Save and Revert reflect outstanding changes and leaving with pending edits does not silently commit them
+- **AND** Revert restores effective values without changing current deletion permission
+
+#### Scenario: View the effective schedule
+- **WHEN** a rider edits or inspects daily sync
+- **THEN** Automation supports editing the local time and shows actual registration status, account, latest outcome, next date and time or reason for inactivity and any required rebinding
+- **AND** Full Auto reflects the same saved status and edit categories without applying an unsaved draft
+
+#### Scenario: No automatic categories selected
+- **WHEN** the rider turns off titles, descriptions and stops
+- **THEN** Automation and Full Auto explain that checks still run with no automatic edits, and only separately approved exact deletions can still write, including scheduled runs
+
+#### Scenario: Inspect permission
+- **WHEN** the rider opens Review permission from Settings or Full Auto
+- **THEN** a dedicated decision identifies the account, current scheduling effect, exact-match rule, keeper and permanent loss
+- **AND** dismissal keeps the previous permission and Turn off deletion remains accessible even with unsaved drafts or an active run, preserves pending edits and cannot be undone by Revert or Save changes
+
+### Requirement: Independent service setup
+The app SHALL let riders connect Komoot, configure an OpenAI-compatible provider and optionally configure NextGIS independently. It MUST explain data sharing and possible charges before first use. It SHALL store secrets in the OS vault, scope AI keys to the configured endpoint and never display stored secret values.
+
+#### Scenario: Change one provider
+- **WHEN** the rider edits the AI model, changes its endpoint or leaves a key blank
+- **THEN** the other services remain untouched, a blank key preserves the existing entry and a new endpoint receives no previous endpoint's key
+
+#### Scenario: Credentials unavailable
+- **WHEN** secure storage is unavailable or a required credential fails verification
+- **THEN** the app identifies the affected service, offers reconnection, disables dependent actions and never falls back to plaintext storage
+
+#### Scenario: Review connections
+- **WHEN** the rider opens Connections
+- **THEN** each service shows its status and independent controls, Komoot identifies the account and ownership scope, AI shows the endpoint, model, key status, exposure of place names and possible charges, and a link opens request history
+- **AND** NextGIS remains optional and disabled until the rider accepts that approximate areas including private routes may be shared on primary map failure
+
+### Requirement: Advanced connections
+Connections SHALL provide advanced controls for AI model and analyst override, estimated pricing, map background, map evidence and Wikidata endpoints, reverse geocoding and user agent. It SHALL show read-only data and cache locations. Provider settings MUST validate before activation. Changing an endpoint MUST NOT forward its predecessor's key or location permissions.
+
+#### Scenario: Review charges and destinations
+- **WHEN** the rider changes the model, analyst override, custom rates, user agent or endpoints
+- **THEN** invalid addresses and invalid rates cannot be saved, optional overrides can be cleared, and a valid destination change requires its own authorization
+- **AND** missing pricing or usage displays unavailable, while a changed scheduled destination requires explicit rebinding
+
+#### Scenario: Authorize location sharing
+- **WHEN** a rider enables reverse geocoding
+- **THEN** the app identifies the endpoint and explains which precise points it receives, blocks non-public points to public Nominatim and requires a separate explicit opt-in for private points to a custom endpoint
+- **AND** disabling the service or changing the destination cancels this grant without affecting unrelated connections
+
+### Requirement: Switch account safely
+The app SHALL verify a new Komoot connection before committing an account switch, require the current account to be idle and suspend its schedule with verified OS status. A successful switch SHALL revoke prior automatic deletion consent. Neither schedule nor grant SHALL reactivate on a later return. Library records, history and ordinary preferences SHALL remain isolated.
+
+#### Scenario: Switch Komoot account
+- **WHEN** the rider confirms switching and the new account is verified
+- **THEN** the old account's selections, previews and history disappear from view, local records stay separate and a new account starts with daily sync and automatic deletion off
+- **AND** no prior schedule or permission can act for the new account
+
+#### Scenario: Busy, canceled or failed switch
+- **WHEN** a job is active, sign-in fails, the rider cancels or the old schedule cannot be safely suspended
+- **THEN** the original account remains selected with its library intact, a busy or failed step is explained and actual registration and permission status are shown
+- **AND** the app never presents one account's progress, decisions or confirmations to another account
+
+#### Scenario: Switch back to a known account
+- **WHEN** the rider returns to an account that previously had daily runs and automatic deletion
+- **THEN** its library and ordinary preferences return while both opt-ins stay off and must be enabled separately
+
+### Requirement: Independent disconnection
+Connections SHALL let a rider sign out of Komoot without switching to another account, or independently remove a provider key. The app MUST explain the affected account, credential, service, jobs, retained local records and remote effects before confirmation. It MUST NOT erase remote tours or claim success until local cleanup is verified.
+
+#### Scenario: Disconnect Komoot
+- **WHEN** the current account is idle and the rider confirms sign-out
+- **THEN** the app invalidates the worker binding and deletion grant, verifies suspension of the owned schedule, removes only that account's Komoot session from the vault and clears active views, drafts and previews
+- **AND** the app returns to sign-in without revealing the prior library through Back, retains local organization, history, protections and unresolved evidence privately and requires fresh authentication to reopen them with both opt-ins off
+
+#### Scenario: Cancel or fail disconnection
+- **WHEN** the rider cancels, work is active or suspension or credential removal cannot be verified
+- **THEN** cancellation or a busy refusal changes nothing, a partial failure identifies the incomplete step and offers retry, and invalidated grants and schedules stay inactive
+- **AND** the app prevents access through a partially disconnected session until cleanup or successful reauthentication, without losing pending recovery evidence
+
+#### Scenario: Remove one provider credential
+- **WHEN** the rider explicitly removes the key for an AI endpoint or NextGIS
+- **THEN** the app verifies removal of only that vault entry, clears dependent authorization and stale plans, suspends affected scheduled profiles and shows setup for dependent actions
+- **AND** unrelated connections, Komoot browsing, existing local organization and history remain available and a blank key field alone never removes a credential
+
+### Requirement: Accessible operation and results
+The app SHALL support keyboard navigation, visible focus, accessible names and status announcements, and readable layouts at enlarged text and reduced window sizes. It SHALL show the active mode, progress, safe stop control, verified outcomes, skipped, pending and failed work, and AI usage with an estimated cost or an explicit unavailable estimate.
+
+#### Scenario: Follow a run
+- **WHEN** a foreground or scheduled job is in progress
+- **THEN** the rider sees its account, phase, progress against the known total and last confirmed outcome, including verification in progress
+- **AND** completed results appear only after verification, distinguish stopped and unresolved work, and offer the corresponding run in History
+
+#### Scenario: Stop during a save
+- **WHEN** a rider requests cancellation or closes the window during an active foreground save
+- **THEN** the app offers a safe stop, starts no further writes after cancellation and completes verification or records an unresolved action before reporting the result
+
+#### Scenario: Limited coverage
+- **WHEN** a tour lacks map evidence for both naming and stops
+- **THEN** the results count it once among affected tours, identify both deferred items and provide a next action without claiming a complete update
+
+#### Scenario: Keyboard-only operation
+- **WHEN** the rider browses, compares edits, dismisses a dialog and opens history using only the keyboard
+- **THEN** focus remains visible, returns to the invoking control on dismissal and exposes action names, selected states and results to assistive technology
+
+#### Scenario: Keep decisions reachable at small sizes
+- **WHEN** a rider opens Review, History, Full Auto, Settings, map services or a destructive confirmation at 1024 × 720 or 150% text
+- **THEN** the account, decision and primary and secondary actions remain accessible, a long dialog scrolls within the available viewport and the focused field stays visible above its action bar
+- **AND** opening and dismissing navigation or an overlay restores focus and does not change approvals
+
+#### Scenario: Resize or reduce motion
+- **WHEN** the rider resizes the window to 1280 × 800 or 1024 × 720, enlarges text to 150% or requests reduced motion
+- **THEN** controls and content reflow without losing actions, obscuring labels or distorting traces, and navigation and status are understandable without animation
