@@ -175,6 +175,17 @@ def viewport(width, height):
                 break
         else:
             raise RuntimeError(f"Expected {width} x {height} content, got {actual}")
+    if speech:
+        # WebKit reports the new size before Orca has processed the page
+        # change. Moving focus immediately can merge the first control's
+        # name with its row or lose the event entirely. Allow a quiet
+        # interval, then still require the exact completed announcement.
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            size = speech.stat().st_size
+            time.sleep(0.75)
+            if speech.stat().st_size == size:
+                break
     check_window()
     print(f"Verified WebKit viewport {width} x {height}", flush=True)
 
