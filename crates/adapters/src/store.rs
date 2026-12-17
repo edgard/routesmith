@@ -8,7 +8,7 @@ mod schedule;
 #[cfg(test)]
 mod tests;
 
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -110,7 +110,7 @@ pub struct Store {
 /// Thus long network operations never prevent withdrawal of a deletion grant.
 pub struct Writer<'a> {
     store: &'a Store,
-    _lock: File,
+    _lock: private::WriterLock,
 }
 
 impl Store {

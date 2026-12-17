@@ -212,6 +212,22 @@ fn disposable_cache_can_be_lost_damaged_rebuilt_and_cleared_across_accounts() {
     assert!(store.download_bytes().unwrap() > 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_duplicate_descriptor_cannot_extend_a_writer_lease() {
+    let (_dir, store) = setup();
+    let writer = store.writer().unwrap();
+    // Model a descriptor inherited between fork and exec by a concurrent spawn.
+    let inherited = writer._lock.0.try_clone().unwrap();
+    assert_eq!(store.writer().err().as_deref(), Some(private::BUSY));
+    drop(writer);
+    let next = store.writer().unwrap();
+    drop(inherited);
+    assert_eq!(store.writer().err().as_deref(), Some(private::BUSY));
+    drop(next);
+    assert!(store.writer().is_ok());
+}
+
 #[test]
 fn withdrawal_during_an_active_job_never_authorizes_a_second_removal() {
     let (_dir, store) = setup();

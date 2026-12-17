@@ -70,7 +70,10 @@ impl Store {
         }
         let lock = File::open(path).map_err(|_| STALE)?;
         match fs2::FileExt::try_lock_shared(&lock) {
-            Ok(()) => Ok(false),
+            Ok(()) => {
+                fs2::FileExt::unlock(&lock).map_err(|_| STALE)?;
+                Ok(false)
+            }
             Err(error) if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {
                 Ok(true)
             }

@@ -131,7 +131,18 @@ fn file(path: &Path, new: bool) -> Result<File> {
         .map_err(|_| PRIVATE.into())
 }
 
-pub(super) fn lock(path: &Path) -> Result<File> {
+pub(super) struct WriterLock(pub(super) File);
+
+impl Drop for WriterLock {
+    fn drop(&mut self) {
+        // A concurrent spawn can briefly inherit a duplicate descriptor.
+        // Release the lock after Writer's progress cleanup, even if another
+        // descriptor remains open. This also covers errors during startup.
+        let _ = fs2::FileExt::unlock(&self.0);
+    }
+}
+
+pub(super) fn lock(path: &Path) -> Result<WriterLock> {
     // A competing creator can win the race to create the permanent lock file.
     let f = match size(path)? {
         Some(_) => file(path, false)?,
@@ -140,8 +151,16 @@ pub(super) fn lock(path: &Path) -> Result<File> {
             None => Err(e),
         })?,
     };
-    fs2::FileExt::try_lock_exclusive(&f).map_err(|_| BUSY)?;
-    Ok(f)
+    loop {
+        match fs2::FileExt::try_lock_exclusive(&f) {
+            Ok(()) => return Ok(WriterLock(f)),
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {
+                return Err(BUSY.into());
+            }
+            Err(_) => return Err(PRIVATE.into()),
+        }
+    }
 }
 
 pub(super) fn parts(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
