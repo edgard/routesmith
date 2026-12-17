@@ -29,6 +29,22 @@
   let body: HTMLElement
   let content: HTMLElement
   let scrollable = $state(false)
+  function scrollDetails(event: KeyboardEvent) {
+    // Some WebViews scroll the document instead of the newly focused region.
+    // Preserve native shortcuts and the behavior of controls inside the body.
+    if (
+      event.target !== body ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      (event.key !== 'Home' && event.key !== 'End')
+    )
+      return
+    event.preventDefault()
+    body.scrollTop = event.key === 'Home' ? 0 : body.scrollHeight
+  }
   onMount(() => {
     const origin = document.activeElement
     dialog.showModal()
@@ -52,6 +68,7 @@
 
 <dialog
   bind:this={dialog}
+  onkeydown={scrollDetails}
   class:wide
   class:compact
   aria-label={title}

@@ -255,12 +255,23 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
     const details = dialog.querySelector('section')
     const description = document.getElementById(dialog.getAttribute('aria-describedby'))
     check(description?.textContent.includes('Both tracks'), 'Missing deletion context')
+    // The sample's short warning can fit even at 150% in some fonts. After
+    // checking the real layout, also exercise a constrained scroll region.
+    if (width === 1024 && large && details.scrollHeight <= details.clientHeight) {
+      details.style.maxHeight = '180px'
+      check(details.scrollHeight > details.clientHeight, 'Expected a scrollable deletion warning')
+    }
     if (details.scrollHeight > details.clientHeight) {
       await waitFor(() => details.tabIndex === 0, 'Keyboard access to long deletion warning')
       focus(details, 'Deletion warning')
-      details.scrollTop = details.scrollHeight
-      check(details.scrollTop > 0, 'Cannot reach the last deletion warning')
+      key('End')
+      check(
+        details.scrollTop > 0 && details.scrollHeight - details.clientHeight - details.scrollTop < 1,
+        'Cannot reach the last deletion warning',
+      )
       visible(modal('Cancel'), 'Cancel after scrolling')
+      key('Home')
+      check(details.scrollTop === 0, 'Cannot return to the start of the deletion warning')
     }
     await dismiss(remove)
     await activate('Back')
