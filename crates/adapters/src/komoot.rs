@@ -15,6 +15,7 @@ use url::Url;
 
 #[cfg(test)]
 mod controlled;
+mod fingerprint;
 mod highlights;
 pub mod planner;
 pub use highlights::{Highlight, fetch_highlights};

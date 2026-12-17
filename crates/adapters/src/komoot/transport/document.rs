@@ -2,7 +2,6 @@
 //! previously observed HAL shape. Unknown fields might be client-owned.
 use super::{Evidence, Planner, Result, Route, Stop, UNVERIFIED, Value, json, planner};
 use crate::komoot::{self, track};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 const SECTIONS: [&str; 4] = ["coordinates", "way_types", "surfaces", "directions"];
@@ -45,6 +44,40 @@ const INCOMPLETE: &str =
     "The complete planner and timeline could not be verified. No stop change can be sent.";
 const UNSUPPORTED: &str = "This waypoint or Highlight cannot be preserved. Leave stops unchecked.";
 
+// Surface and way-type intervals refer to adjacent stretches of the source
+// track. Gaps and empty resources are valid. Instructions can share a sample.
+fn validate_annotations(name: &str, items: &[Value], samples: usize) -> Result<()> {
+    let index = |v: &Value| {
+        v.as_u64()
+            .and_then(|i| usize::try_from(i).ok())
+            .filter(|&i| i < samples)
+            .ok_or(INCOMPLETE)
+    };
+    let mut last = 0;
+    for row in items {
+        let label = match name {
+            "surfaces" | "way_types" => {
+                let from = index(&row["from"])?;
+                let to = index(&row["to"])?;
+                if from < last || from >= to {
+                    return Err(INCOMPLETE.into());
+                }
+                last = to;
+                &row["element"]
+            }
+            "directions" => {
+                index(&row["index"])?;
+                &row["type"]
+            }
+            _ => return Err(INCOMPLETE.into()),
+        };
+        if label.as_str().is_none_or(|s| s.trim().is_empty()) {
+            return Err(INCOMPLETE.into());
+        }
+    }
+    Ok(())
+}
+
 fn project(doc: &Value, route: &Route, account: &str) -> Result<Value> {
     let source = doc.as_object().ok_or(INCOMPLETE)?;
     let embedded = doc["_embedded"].as_object().ok_or(INCOMPLETE)?;
@@ -80,15 +113,17 @@ fn project(doc: &Value, route: &Route, account: &str) -> Result<Value> {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
     );
+    let samples = doc["_embedded"]["coordinates"]["items"]
+        .as_array()
+        .ok_or(INCOMPLETE)?
+        .len();
     for name in SECTIONS {
         let section = embedded.get(name).ok_or(INCOMPLETE)?;
         let items = section["items"].as_array().ok_or(INCOMPLETE)?;
         track::complete_page(section, items)?;
-        if items
-            .iter()
-            .any(|row| row.as_object().is_none_or(|o| o.is_empty()))
-        {
-            return Err(INCOMPLETE.into());
+        // Planner::from_document checks each coordinate against the route.
+        if name != "coordinates" {
+            validate_annotations(name, items, samples)?;
         }
         // A navigation link is not part of this replacement.
         if section.as_object().is_none_or(|o| {
@@ -192,16 +227,10 @@ fn verify_timeline(doc: &Value) -> Result<()> {
 // includes both endpoints, linked references, the coordinate times and all
 // directions and surface intervals. Do not retain creator/profile documents.
 fn bind(mut planner: Planner, body: &Value) -> Result<Planner> {
-    let mut digest = Sha256::new();
-    for (key, value) in body.as_object().ok_or(INCOMPLETE)? {
-        if key != "name" && key != "description" {
-            serde_json::to_writer(&mut digest, &(key, value)).map_err(|_| INCOMPLETE)?;
-        }
-    }
     planner.attributes.clear();
     planner.attributes.insert(
         "editable_sha256".into(),
-        json!(format!("{:x}", digest.finalize())),
+        json!(komoot::fingerprint::editable(body)?),
     );
     Ok(planner)
 }
@@ -269,6 +298,17 @@ pub(super) fn replacement(
     let points = body["_embedded"]["coordinates"]["items"]
         .as_array()
         .ok_or(INCOMPLETE)?;
+    // A planner PUT can round integer milliseconds down through floating
+    // point seconds. Keep the original timestamps intact or decline the PUT.
+    // A text-only PATCH never serializes the track.
+    for point in points {
+        let ms = point["t"].as_u64().ok_or(INCOMPLETE)?;
+        if ms >= 1 << 53 || (ms as f64 / 1000.0 * 1000.0) as u64 != ms {
+            return Err(
+                "Saving stops could change the route timing. Leave stops unchecked.".into(),
+            );
+        }
+    }
     let changed = before
         .route
         .stops

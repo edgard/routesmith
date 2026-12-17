@@ -66,6 +66,15 @@ The system MUST record each mutation durably before sending it, link actual veri
 - **THEN** the app keeps the operation unresolved, records the observation and offers another read-only status check without replaying it or releasing dependent work
 - **AND** only proof that dispatch never happened or a definitive rejection plus unchanged readback establishes non-application, while a later verified commit is credited exactly once to its original run
 
+#### Scenario: Another editor makes the same change after a rejection
+- **WHEN** Komoot rejects a request and the first independent read fails or the app closes before verification
+- **THEN** the app retains the rejection across restart. A later matching title, restore or disappearance cannot count as this run's success or advance field ownership or undo.
+- **AND** the request remains unresolved until the original state is independently confirmed. Checking status cannot replay the request.
+
+#### Scenario: A route changes outside the fields shown in History
+- **WHEN** a partial restore has succeeded and another editor changes route metadata without changing the displayed revision or geometry
+- **THEN** the next inverse must compare the latest verified route and its metadata checkpoint before sending. A mismatch prevents dispatch and preserves the remaining restore choices.
+
 #### Scenario: Interrupted restore discovered by Full Auto
 - **WHEN** a foreground or scheduled run finds an intentionally stopped or interrupted restore
 - **THEN** it may check already-sent requests by readback, distinguishes stopped from interrupted work and ends without issuing any new mutation

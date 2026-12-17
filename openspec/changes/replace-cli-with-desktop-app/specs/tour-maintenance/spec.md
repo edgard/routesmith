@@ -214,6 +214,15 @@ The system SHALL preserve each retained tour's identity, track, elevation, direc
 - **THEN** the app MUST refuse a planner replacement and never attempt a replan
 - **AND** a separately approved text-only request must send only selected text fields, on the same ID, with fresh route checks and independent readback
 
+#### Scenario: Metadata changes during track verification
+- **WHEN** the planner or an annotation changes while the independent GPX is being downloaded, even under the same revision
+- **THEN** the app MUST compare complete tour details before and after the GPX download and block the save on disagreement
+- **AND** a text-only edit must still verify unselected route metadata, even if the planner cannot be decoded. A refreshed navigation URL alone does not establish a route change.
+
+#### Scenario: A planner save would lose timing or route annotations
+- **WHEN** a time cannot survive the provider's millisecond conversion exactly, or a surface, way type or direction refers to an invalid sample
+- **THEN** the app must refuse the planner replacement before dispatch. A separately selected text edit remains subject to its own checks.
+
 #### Scenario: Unexpected route change
 - **WHEN** a planner save returns altered geometry or its result cannot be established
 - **THEN** the app records an unresolved action, stops further writes and reports the affected tour without an automatic retry

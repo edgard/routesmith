@@ -381,9 +381,20 @@ pub(super) fn verify_with_document(
     if checked.segments.is_empty() {
         return Err(UNVERIFIED.into());
     }
-    // Recheck the detail track as well as the revision after retrieving GPX.
-    // Contradictory samples under a reused revision cannot establish a match.
-    let after = detail(reader, session, expected)?.ok_or(CHANGED)?;
+    // A coordinate-only reread could miss a concurrent surface, path or
+    // instruction edit under a reused revision. Bracket GPX with the same
+    // full detail request for mutations. Keep export-only reads lightweight.
+    let after = if let Some(original) = document {
+        let current = mutation_detail(reader, session, expected)?.ok_or(CHANGED)?;
+        if original.get("description") != current.get("description")
+            || super::fingerprint::metadata(original)? != super::fingerprint::metadata(&current)?
+        {
+            return Err(CHANGED.into());
+        }
+        current
+    } else {
+        detail(reader, session, expected)?.ok_or(CHANGED)?
+    };
     if checked.segments != expected.segments
         || checked.elevation_fingerprint != expected.elevation_fingerprint
         || before.pointer("/_embedded/coordinates/items")

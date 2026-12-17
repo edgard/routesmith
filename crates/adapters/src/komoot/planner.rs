@@ -152,12 +152,9 @@ impl Planner {
             }
             // Text-only readback needs to detect changes, but a journal must
             // not retain embedded profiles, media or provider links.
-            use sha2::{Digest, Sha256};
-            let mut digest = Sha256::new();
-            serde_json::to_writer(&mut digest, timeline).map_err(|_| UNSAFE)?;
             attributes.insert(
                 "timeline_sha256".into(),
-                format!("{:x}", digest.finalize()).into(),
+                super::fingerprint::timeline(timeline)?.into(),
             );
         }
         let result = Self {

@@ -33,7 +33,7 @@ fn sample(proof: &Evidence) -> Trial {
         original: proof.route.clone(),
         planner: proof.planner.clone(),
         inventory: [0; 32],
-        metadata: metadata(&proof.document).unwrap(),
+        metadata: proof.metadata().unwrap(),
         phase: Phase::Pinned,
         renamed_at: None,
         restored_at: None,

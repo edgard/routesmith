@@ -161,6 +161,8 @@ pub(super) struct Sandbox {
     exports: BTreeMap<String, Vec<Vec<Point>>>,
     #[cfg(test)]
     pub(super) planner_overrides: BTreeMap<String, Option<planner::Planner>>,
+    #[cfg(test)]
+    pub(super) changed_duration: Option<String>,
 }
 
 #[cfg(feature = "synthetic")]
@@ -175,6 +177,8 @@ impl Sandbox {
             exports,
             #[cfg(test)]
             planner_overrides: BTreeMap::new(),
+            #[cfg(test)]
+            changed_duration: None,
         }
     }
 
@@ -209,6 +213,14 @@ impl Sandbox {
         let document = json!({"id":route.id,"type":"tour_planned","name":route.title,"description":route.description,
             "changed_at":route.revision,"status":route.visibility,"sport":route.sport,
             "path":path,"segments":planner.segments(),"_embedded":{"coordinates":{"items":points}}});
+        #[cfg(test)]
+        let document = {
+            let mut document = document;
+            if self.changed_duration.as_ref() == Some(&route.id) {
+                document["duration"] = json!(3600);
+            }
+            document
+        };
         let planner = Some(planner);
         #[cfg(test)]
         let planner = self

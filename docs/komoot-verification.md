@@ -36,7 +36,7 @@ The [CLI at 95652c6](https://github.com/edgard/routesmith/blob/95652c6/routesmit
 
 | Change | CLI behavior | Desktop evidence still needed |
 | --- | --- | --- |
-| Name | One PATCH with `name` | New revision on the same ID, exact text and unchanged independent GPX, then the same checks after restoration |
+| Name | One PATCH with `name` | New revision on the same ID, exact text, unchanged route metadata and matching independent GPX, then the same checks after restoration |
 | Description | Separate PATCH with `description` | Verify standalone and combined text updates separately. A combined PATCH was not the CLI rename path. |
 | Waypoint | Full planner PUT | The [CLI](https://github.com/edgard/routesmith/blob/95652c6/routesmith/edits.py) anticipated a millisecond conversion on save. It also matched timeline events by coordinate index. The desktop requires exact timing and a verified event for every path row. Investigate differences on disposable fixtures before any planner change. |
 | Duplicate | DELETE on the older ID | Prove absence and preservation of the newer route independently. A rename trial grants no deletion authority. |
@@ -54,7 +54,9 @@ ROUTESMITH_QA_TITLE=once ROUTESMITH_QA_ROUTE="$APPROVED_PRIVATE_TOUR_ID" \
   cargo test --frozen -p routesmith-adapters --lib komoot::transport::trial::private_title -- --ignored --exact --nocapture
 ```
 
-The first invocation can select, pin and verify the route, then append ` (QA)` and restore the original title using one session lookup. Each request can contain only `name`. Before either send the test reloads the exact target and verifies its account, revision, visibility, planner, metadata, GPX and name reservations. It saves pending intent before dispatch. Look for both **Renamed** and **Restored** with verified readbacks. Komoot may retain a later modification timestamp. A second `once` invocation cannot start another trial after a pin exists.
+The first invocation can select, pin and verify the route, then append ` (QA)` and restore the original title using one session lookup. Each PATCH can contain only `name`. Before either send the test reloads the exact target and verifies its account, revision, visibility, planner, metadata, GPX and name reservations. It saves pending intent before dispatch. Look for both **Renamed** and **Restored** with verified readbacks. Komoot may retain a later modification timestamp. A second `once` invocation cannot start another trial after a pin exists.
+
+Each inspection compares full tour details before and after the independent GPX download. A change to instructions, surfaces or timing blocks the next request even if the revision and map look identical. The comparison ignores regenerated previews, creator profile details and temporary navigation URLs. Ownership is checked separately.
 
 Use the same test name with the following operations for staged execution or recovery. Remove the route selector for all operations except `pin` and `once`.
 
@@ -77,6 +79,8 @@ If interrupted or uncertain, use **check** first. Never repeat a pending PATCH, 
 | Foreground and scheduled Full Auto | In isolation verify that deletion is off by default, withdrawal stops unsent removals, stale jobs cannot run and History distinguishes verified, rejected and unresolved operations. Exercise timeouts, delayed commits and crashes with controlled responses. |
 
 The current planner supports a single continuous track, one reversible split, ordinary points, custom Info markers and matched point Highlights. Segment Highlights, other linked places, multi-segment tracks, incomplete timelines, ambiguous visits, unrecognized document fields and missing resources block a planner save. An unavailable or low-quality Highlight cannot be silently replaced with a custom point.
+
+Leave stops unchecked if saving would lose even one millisecond or if route annotations refer to invalid samples. Text changes can still be checked separately. For a text-only save, verify all unedited route data even when the planner cannot be decoded.
 
 Do not approve changed metadata or rerouting. For ordinary desktop operations, stop editing and use **History → Check status** after any uncertain result. An unchanged early read cannot exclude a late commit. See [recovery](recovery.md).
 

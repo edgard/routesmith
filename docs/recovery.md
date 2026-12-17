@@ -7,7 +7,9 @@
 3. Use **Resume** only for the remaining approved restore operations you still want. Check any archived rides named in the preview. **End remaining work** releases unissued work after outstanding requests are accounted for. It leaves verified changes in place. Run details retain the reasons for any fields skipped at preview, even after a restart. A skipped field needs a new review before another restore.
 4. To undo another field, open the original run and approve that field separately. Recoverable edits require a matching current state. Permanent deletions cannot be undone. Resolved records and deletion checkpoints expire after 365 days. Unresolved evidence and active protections survive retention.
 
-For a duplicate removal, Routesmith verifies the surviving route against the evidence it saved before sending the request. If the route's planner data changed or the checkpoint is missing, the result stays unresolved even when the older copy is gone. Preserve the journal and avoid repeating the deletion.
+If Komoot explicitly rejects a request, Routesmith records the rejection before checking the route. An independent read must confirm the original state. A matching edit by another client cannot turn a rejection into a success. After a partial restore, further changes to route details can block the next step even when the map and title look unchanged.
+
+For a duplicate removal, Routesmith verifies the surviving route against the evidence it saved before sending the request. If the route's metadata changed or the checkpoint is missing, the result stays unresolved even when the older copy is gone. Preserve the journal and avoid repeating the deletion.
 
 ## Keep the recovery records
 

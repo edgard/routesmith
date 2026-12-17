@@ -43,32 +43,6 @@ struct Trial {
     restored_at: Option<String>,
 }
 
-// Exclude expiring links, creator profiles and generated map previews. Bind
-// unedited path metadata even when the planner cannot safely split a leg.
-fn metadata(doc: &Value) -> Result<[u8; 32]> {
-    let mut digest = Sha256::new();
-    for key in [
-        "path",
-        "segments",
-        "sport",
-        "status",
-        "type",
-        "distance",
-        "duration",
-        "elevation_up",
-        "elevation_down",
-        "description",
-        "routing_version",
-        "source",
-    ] {
-        serde_json::to_writer(&mut digest, &doc.get(key)).map_err(|_| STOP)?;
-    }
-    for key in ["coordinates", "way_types", "surfaces", "directions"] {
-        serde_json::to_writer(&mut digest, &doc["_embedded"][key]["items"]).map_err(|_| STOP)?;
-    }
-    Ok(digest.finalize().into())
-}
-
 fn inventory(routes: &[Route], original: &Route) -> Result<[u8; 32]> {
     let mut other: Vec<_> = routes.iter().filter(|r| r.id != original.id).collect();
     other.sort_by_key(|r| &r.id);
@@ -164,9 +138,9 @@ impl Trial {
         );
         Ok(Self {
             account: session.account.clone(),
+            metadata: proof.metadata()?,
             original: proof.route,
             planner: proof.planner,
-            metadata: metadata(&proof.document)?,
             inventory: digest,
             phase: Phase::Pinned,
             renamed_at: None,
@@ -193,7 +167,7 @@ impl Trial {
             .find(|r| r.id == self.original.id && r.visibility == "Private")
             .ok_or(STOP)?;
         let proof = read(session, summary)?;
-        if self.metadata != metadata(&proof.document)? {
+        if self.metadata != proof.metadata()? {
             return Err("The provider returned different unselected metadata.".into());
         }
         if self.planner != proof.planner {
@@ -234,7 +208,7 @@ impl Trial {
             || proof.document["changed_at"] != before.revision
             || self.planner.is_none()
             || proof.planner != self.planner
-            || self.metadata != metadata(&proof.document)?
+            || self.metadata != proof.metadata()?
         {
             return Err(STOP.into());
         }
@@ -273,6 +247,7 @@ impl Trial {
             id: self.original.id.clone(),
             expected: self.planner.clone(),
             deletion: false,
+            unchanged_metadata: Some(self.metadata),
         }
         .verify(evidence, &desired)
         .map_err(|_| PENDING)?;

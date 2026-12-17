@@ -1,5 +1,5 @@
 use super::*;
-use crate::maintenance::{KeeperEvidence, Observation};
+use crate::maintenance::{Checkpoint, Observation};
 use provider::{Dispatcher, Readback};
 use routesmith_adapters::komoot::transport::{Receipt, Request};
 
@@ -7,6 +7,32 @@ use routesmith_adapters::komoot::transport::{Receipt, Request};
 enum Check {
     Preflight,
     Dispatch,
+}
+
+fn checkpoint(evidence: &Option<Checkpoint>) -> Result<&Checkpoint> {
+    evidence
+        .as_ref()
+        .filter(|e| e.metadata.is_some())
+        .ok_or_else(|| STALE.into())
+}
+
+// An inverse refers to the source operation's latest verified cursor, not
+// necessarily its first successful save. Recheck the link after a crash too.
+fn inverse_source<'a>(
+    j: &'a Journal,
+    source: &str,
+    before: &Route,
+    metadata: Option<[u8; 32]>,
+) -> Result<&'a Checkpoint> {
+    let source = j.ops.get(source).ok_or(STALE)?;
+    if source.verified_metadata.is_none()
+        || source.cursor.as_ref() != Some(before)
+        || metadata.is_none()
+        || source.cursor_metadata != metadata
+    {
+        return Err(STALE.into());
+    }
+    checkpoint(&source.before_evidence)
 }
 
 fn request(
@@ -18,12 +44,15 @@ fn request(
 ) -> Result<Request> {
     let op = j.ops.get(id).ok_or(STALE)?;
     let before = provider.inspect(&op.before)?;
-    // Group preflight can see more planner metadata than the inventory.
-    // Never replace that evidence on a reused provider revision.
-    if (check == Check::Dispatch || op.planner_before.is_some())
-        && op.planner_before != before.planner
-    {
-        return Err(STALE.into());
+    let metadata = before.metadata()?;
+    // Bind dispatch and any resumed preflight to the full inspection, even
+    // when the planner was unavailable and the provider reuses a revision.
+    let recheck = check == Check::Dispatch || op.before_evidence.is_some();
+    if recheck {
+        let evidence = checkpoint(&op.before_evidence)?;
+        if evidence.metadata != Some(metadata) || evidence.planner != before.planner {
+            return Err(STALE.into());
+        }
     }
     let mut keeper_evidence = None;
     let request = match &op.intent {
@@ -31,13 +60,14 @@ fn request(
             desired,
             inverse_of,
         } => {
-            if inverse_of.is_none() {
+            let original = if let Some(source) = inverse_of {
+                inverse_source(j, source, &op.before, Some(metadata))?
+                    .planner
+                    .as_ref()
+            } else {
                 provider.recheck_highlights(&op.before, desired)?;
-            }
-            let original = inverse_of
-                .as_ref()
-                .and_then(|source| j.ops.get(source))
-                .and_then(|op| op.planner_before.as_ref());
+                None
+            };
             match provider {
                 #[cfg(feature = "synthetic")]
                 Readback::Offline(_) => Request::fixture_edit(account, &before, desired, original)?,
@@ -47,10 +77,11 @@ fn request(
         Intent::Remove { keeper } => {
             let retained = provider.inspect(keeper)?;
             let request = Request::remove(account, &before, &retained)?;
-            keeper_evidence = Some(KeeperEvidence {
+            keeper_evidence = Some(Checkpoint {
+                metadata: Some(retained.metadata()?),
                 planner: retained.planner,
             });
-            if check == Check::Dispatch && op.keeper_evidence != keeper_evidence {
+            if recheck && op.keeper_evidence != keeper_evidence {
                 return Err(STALE.into());
             }
             request
@@ -58,7 +89,10 @@ fn request(
     };
     if check == Check::Preflight {
         let op = j.ops.get_mut(id).ok_or(STALE)?;
-        op.planner_before = before.planner;
+        op.before_evidence = Some(Checkpoint {
+            metadata: Some(metadata),
+            planner: before.planner,
+        });
         op.planner_after = request.expected_planner().cloned();
         op.keeper_evidence = keeper_evidence;
     }
@@ -69,61 +103,87 @@ fn request(
 // separately authorized edit of that keeper. Require a single starting state
 // for it across the whole group before the first irreversible request.
 fn check_group(j: &Journal, ids: &[String]) -> Result<()> {
-    let mut planners = BTreeMap::new();
+    let mut checkpoints = BTreeMap::new();
     for id in ids {
         let op = j.ops.get(id).ok_or(STALE)?;
-        let mut check = |route, planner| {
-            if planners
-                .insert(route, planner)
-                .is_some_and(|prior| prior != planner)
+        let mut check = |route, evidence| {
+            if checkpoints
+                .insert(route, evidence)
+                .is_some_and(|prior| prior != evidence)
             {
                 return Err(STALE.to_owned());
             }
             Ok(())
         };
-        check(&op.before.id, &op.planner_before)?;
+        check(&op.before.id, checkpoint(&op.before_evidence)?)?;
         if let Intent::Remove { keeper } = &op.intent {
-            check(
-                &keeper.id,
-                &op.keeper_evidence.as_ref().ok_or(STALE)?.planner,
-            )?;
+            check(&keeper.id, checkpoint(&op.keeper_evidence)?)?;
         }
     }
     Ok(())
 }
 
-fn verify(provider: &Readback, op: &Operation, observed: &[Route]) -> Result<()> {
+fn verify(
+    provider: &Readback,
+    j: &Journal,
+    id: &str,
+    observed: &[Route],
+) -> Result<Option<[u8; 32]>> {
+    let op = j.ops.get(id).ok_or(STALE)?;
+    let before = checkpoint(&op.before_evidence)?;
     match &op.intent {
-        Intent::Edit { .. } => {
+        Intent::Edit {
+            desired,
+            inverse_of,
+        } => {
+            if let Some(source) = inverse_of {
+                inverse_source(j, source, &op.before, before.metadata)?;
+            }
             let actual = current(observed, &op.before.id).ok_or(STALE)?;
             let checked = provider.inspect(actual)?;
-            if let Some(expected) = if actual == &op.before {
-                &op.planner_before
-            } else {
+            let digest = checked.metadata()?;
+            // Only a verified stop replacement may change the document.
+            // Persist its actual readback as the next restore baseline.
+            let replacing = actual != &op.before && desired.stops != op.before.stops;
+            if !replacing && Some(digest) != before.metadata {
+                return Err(STALE.into());
+            }
+            if let Some(expected) = if replacing {
                 &op.planner_after
+            } else {
+                &before.planner
             } {
                 expected.verify(
                     checked.planner.as_ref().ok_or(STALE)?,
                     actual,
                     &checked.export,
                 )?;
+            } else if replacing || checked.planner.is_some() {
+                return Err(STALE.into());
             }
+            Ok(Some(digest))
         }
         Intent::Remove { keeper } => {
-            let evidence = op.keeper_evidence.as_ref().ok_or(STALE)?;
+            let evidence = checkpoint(&op.keeper_evidence)?;
+            let retained = provider.inspect(keeper)?;
             if current(observed, &keeper.id) != Some(keeper)
-                || provider.inspect(keeper)?.planner != evidence.planner
+                || retained.planner != evidence.planner
+                || Some(retained.metadata()?) != evidence.metadata
             {
                 return Err(STALE.into());
             }
-            if let Some(copy) = current(observed, &op.before.id)
-                && (copy != &op.before || provider.inspect(copy)?.planner != op.planner_before)
-            {
-                return Err(STALE.into());
+            if let Some(copy) = current(observed, &op.before.id) {
+                let inspected = provider.inspect(copy)?;
+                if copy != &op.before
+                    || inspected.planner != before.planner
+                    || Some(inspected.metadata()?) != before.metadata
+                {
+                    return Err(STALE.into());
+                }
             }
+            Ok(None)
         }
     }
-    Ok(())
 }
 
 fn affected(op: &Operation) -> impl Iterator<Item = &str> {
@@ -300,8 +360,13 @@ pub fn execute_with_events(
             match writer.with_permission(&s.account, plan.revision, issue) {
                 Ok(ticket) => ticket,
                 Err(reason) => {
-                    plan.journal
-                        .observe(&s.account, &id, Observation::NeverSent, &[])?;
+                    plan.journal.observe_with_metadata(
+                        &s.account,
+                        &id,
+                        Observation::NeverSent,
+                        &[],
+                        None,
+                    )?;
                     if store.policy(&s.account)? == s.policy {
                         // A storage failure is not equivalent to withdrawal.
                         // Withhold all other dispatch until evidence is safe.
@@ -322,8 +387,13 @@ pub fn execute_with_events(
             Err(reason) => {
                 // Construction failed or the worker rejected handoff before
                 // it accepted the request. Later failures use readback.
-                plan.journal
-                    .observe(&s.account, &id, Observation::NeverSent, &[])?;
+                plan.journal.observe_with_metadata(
+                    &s.account,
+                    &id,
+                    Observation::NeverSent,
+                    &[],
+                    None,
+                )?;
                 plan.journal.persist(writer)?;
                 reasons.push(reason);
                 continue;
@@ -334,6 +404,18 @@ pub fn execute_with_events(
             progress("Removal sent", confirmed, total);
         }
         let receipt = ticket.wait();
+        if receipt == Receipt::Rejected {
+            // Readback can fail or be interrupted. Remember the rejection
+            // first so later external edits cannot be credited to this run.
+            plan.journal.observe_with_metadata(
+                &s.account,
+                &id,
+                Observation::Rejected,
+                &[],
+                None,
+            )?;
+            plan.journal.persist(writer)?;
+        }
         // Cancellation after handoff never skips verification. A failed
         // readback leaves the actual result unknown and the old cache intact.
         let op = &plan.journal.ops[&id];
@@ -342,17 +424,20 @@ pub fn execute_with_events(
             .reader()
             .routes(&verified, &readback)
             .and_then(|rows| {
-                verify(dispatcher.reader(), op, &rows)?;
-                Ok(rows)
+                verify(dispatcher.reader(), &plan.journal, &id, &rows).map(|digest| (rows, digest))
             });
         let event = match (&observed, receipt) {
             (_, Receipt::Rejected) => Observation::Rejected,
             (Err(_), _) | (_, Receipt::Uncertain) => Observation::TimedOut,
             _ => Observation::Readback,
         };
-        let status =
-            plan.journal
-                .observe(&s.account, &id, event, observed.as_deref().unwrap_or(&[]))?;
+        let (rows, digest) = observed
+            .as_ref()
+            .map(|(rows, digest)| (rows.as_slice(), *digest))
+            .unwrap_or_default();
+        let status = plan
+            .journal
+            .observe_with_metadata(&s.account, &id, event, rows, digest)?;
         if status == State::Applied {
             progress("Committing checkpoint", confirmed, total);
         }
@@ -364,7 +449,7 @@ pub fn execute_with_events(
             reasons.push("Check status in History before making further changes.".into());
             break;
         }
-        let observed = observed?;
+        let (observed, _) = observed?;
         if status == State::Unapplied {
             reasons.push("Komoot rejected a change. Independent readback verified that the original route was kept.".into());
         }
@@ -485,8 +570,8 @@ pub fn resolve(
             .map(|(id, _)| id.clone())
             .collect();
         for id in pending {
-            if verify(&provider, &j.ops[&id], &observed).is_ok() {
-                j.observe(&s.account, &id, Observation::Readback, &observed)?;
+            if let Ok(digest) = verify(&provider, &j, &id, &observed) {
+                j.observe_with_metadata(&s.account, &id, Observation::Readback, &observed, digest)?;
             }
         }
         // A crash after the private checkpoint and before the summary/cache
@@ -531,6 +616,7 @@ mod tests {
     use crate::synthetic::{ID, inventory};
     use provider::Sandbox;
     use routesmith_adapters::komoot::planner::{Moment, Planner};
+    use std::slice::from_ref;
 
     fn pair() -> [Route; 2] {
         let routes = inventory();
@@ -546,6 +632,154 @@ mod tests {
                 .insert((*id).into(), planner.clone());
         }
         Readback::Offline(provider)
+    }
+
+    fn drift(mut reader: Readback, route: &Route) -> Readback {
+        let Readback::Offline(sandbox) = &mut reader else {
+            unreachable!()
+        };
+        sandbox.changed_duration = Some(route.id.clone());
+        reader
+    }
+
+    fn store() -> Result<(tempfile::TempDir, Store)> {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("data"), dir.path().join("cache"))?;
+        let writer = store.writer()?;
+        writer.bootstrap(ID)?;
+        writer.set_account(Some(ID))?;
+        drop(writer);
+        Ok((dir, store))
+    }
+
+    #[test]
+    fn text_recovery_requires_complete_metadata_even_without_a_planner() -> Result<()> {
+        let (_dir, store) = store()?;
+        let writer = store.writer()?;
+        let mut j = Journal::new(ID);
+        let [before, _] = pair();
+        let mut after = before.clone();
+        after.title.push('!');
+        let id = j.prepare_edit(ID, "batch", &before, &after)?;
+        let no_plan = |route: &Route| reader(from_ref(route), &[(&route.id, None)]);
+        let original = no_plan(&before);
+        request(&original, &mut j, ID, &id, Check::Preflight)?;
+        let changed = drift(no_plan(&before), &before);
+        for check in [Check::Preflight, Check::Dispatch] {
+            assert!(request(&changed, &mut j, ID, &id, check).is_err());
+        }
+        request(&original, &mut j, ID, &id, Check::Dispatch)?;
+        j.dispatch(
+            &writer,
+            ID,
+            &id,
+            from_ref(&before),
+            &Organization::default(),
+        )?;
+        after.revision = "2".into();
+
+        let mut j = Journal::load(&store, ID)?;
+        let saved = no_plan(&after);
+        for route in [&before, &after] {
+            let changed = drift(no_plan(route), route);
+            assert!(verify(&changed, &j, &id, from_ref(route)).is_err());
+        }
+        assert_eq!(j.state(&id), Some(State::Pending));
+        assert_eq!(j.ops[&id].cursor_metadata, None);
+        let mut incomplete = serde_json::to_value(&j).unwrap();
+        incomplete["ops"][&id]["before_evidence"]
+            .as_object_mut()
+            .unwrap()
+            .remove("metadata");
+        let incomplete: Journal = serde_json::from_value(incomplete).unwrap();
+        assert!(verify(&saved, &incomplete, &id, from_ref(&after)).is_err());
+
+        let digest = verify(&saved, &j, &id, from_ref(&after))?;
+        let state =
+            j.observe_with_metadata(ID, &id, Observation::Readback, from_ref(&after), digest)?;
+        assert_eq!(state, State::Applied);
+        assert_eq!(
+            j.ops[&id].cursor_metadata,
+            Some(original.inspect(&before)?.metadata()?)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn partial_restores_follow_only_the_latest_verified_metadata_across_restart() -> Result<()> {
+        let (_dir, store) = store()?;
+        let writer = store.writer()?;
+        let mut j = Journal::new(ID);
+        let [mut route, _] = pair();
+        let mut desired = route.clone();
+        route.stops.clear();
+        desired.title.push('!');
+        desired.description = "Riverside loop".into();
+        let source = j.prepare_edit(ID, "batch", &route, &desired)?;
+        let mut saved = None;
+        for (index, field) in [
+            None,
+            Some(Field::Stops),
+            Some(Field::Title),
+            Some(Field::Description),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let rows = from_ref(&route);
+            let original = reader(rows, &[]);
+            let id = if let Some(field) = field {
+                let id = j
+                    .begin_restore(
+                        ID,
+                        "batch",
+                        &format!("undo-{index}"),
+                        &BTreeMap::from([(source.clone(), BTreeSet::from([field]))]),
+                        BTreeSet::new(),
+                        rows,
+                    )?
+                    .remove(0);
+                let changed = drift(reader(rows, &[]), &route);
+                assert!(request(&changed, &mut j, ID, &id, Check::Preflight).is_err());
+                id
+            } else {
+                source.clone()
+            };
+            request(&original, &mut j, ID, &id, Check::Preflight)?;
+            request(&original, &mut j, ID, &id, Check::Dispatch)?;
+            j.dispatch(&writer, ID, &id, rows, &Organization::default())?;
+            // Even stop requests must preserve metadata on a rejected save.
+            assert!(verify(&drift(reader(rows, &[]), &route), &j, &id, rows).is_err());
+            let Intent::Edit { desired, .. } = &j.ops[&id].intent else {
+                unreachable!()
+            };
+            route = desired.clone();
+            route.revision = (index + 2).to_string();
+            let rows = from_ref(&route);
+            let digest = verify(&reader(rows, &[]), &j, &id, rows)?;
+            if index == 0 {
+                saved = digest;
+            } else {
+                assert_ne!(saved, digest);
+                assert_eq!(
+                    j.ops[&source].cursor_metadata,
+                    checkpoint(&j.ops[&id].before_evidence)?.metadata
+                );
+                let mut interrupted = Journal::load(&store, ID)?;
+                interrupted.ops.get_mut(&source).unwrap().cursor_metadata = None;
+                assert!(verify(&reader(rows, &[]), &interrupted, &id, rows).is_err());
+            }
+            assert_eq!(
+                j.observe_with_metadata(ID, &id, Observation::Readback, rows, digest)?,
+                State::Applied
+            );
+            j.persist(&writer)?;
+            j = Journal::load(&store, ID)?;
+            assert_eq!(j.ops[&source].verified_metadata, saved);
+            assert_eq!(j.ops[&source].cursor_metadata, digest);
+        }
+        assert!(j.remaining("batch").is_empty());
+        Ok(())
     }
 
     #[test]
@@ -564,15 +798,15 @@ mod tests {
                 assert!(request(&drift, &mut j, ID, &id, Check::Dispatch).is_err());
                 // A rejection cannot be classified as unchanged if either
                 // surviving planner differs from the original checkpoint.
-                assert!(verify(&drift, &j.ops[&id], &routes).is_err());
+                assert!(verify(&drift, &j, &id, &routes).is_err());
                 if route == keeper {
-                    assert!(verify(&drift, &j.ops[&id], &routes[1..]).is_err());
+                    assert!(verify(&drift, &j, &id, &routes[1..]).is_err());
                 }
             }
         }
         request(&original, &mut j, ID, &id, Check::Dispatch)?;
-        verify(&original, &j.ops[&id], &routes)?;
-        verify(&reader(&routes[1..], &[]), &j.ops[&id], &routes[1..])?;
+        verify(&original, &j, &id, &routes)?;
+        verify(&reader(&routes[1..], &[]), &j, &id, &routes[1..])?;
         Ok(())
     }
 
@@ -580,22 +814,41 @@ mod tests {
     fn removal_distinguishes_unavailable_planners_from_missing_checkpoints() -> Result<()> {
         let routes = pair();
         let [copy, keeper] = &routes;
-        let missing = reader(&routes, &[(&copy.id, None), (&keeper.id, None)]);
+        let no_plan = || reader(&routes, &[(&copy.id, None), (&keeper.id, None)]);
+        let missing = no_plan();
         let mut j = Journal::new(ID);
         let id = j.prepare_removal(ID, "batch", copy, keeper)?;
         assert!(request(&missing, &mut j, ID, &id, Check::Dispatch).is_err());
-        assert!(verify(&missing, &j.ops[&id], &routes[1..]).is_err());
+        assert!(verify(&missing, &j, &id, &routes[1..]).is_err());
         request(&missing, &mut j, ID, &id, Check::Preflight)?;
+        for route in &routes {
+            let changed = drift(no_plan(), route);
+            assert!(request(&changed, &mut j, ID, &id, Check::Dispatch).is_err());
+            assert!(verify(&changed, &j, &id, &routes).is_err());
+            if route == keeper {
+                assert!(verify(&changed, &j, &id, &routes[1..]).is_err());
+            }
+        }
         request(&missing, &mut j, ID, &id, Check::Dispatch)?;
         let j: Journal = serde_json::from_slice(&serde_json::to_vec(&j).unwrap()).unwrap();
-        verify(&missing, &j.ops[&id], &routes)?;
-        verify(&missing, &j.ops[&id], &routes[1..])?;
-        assert!(verify(&reader(&routes, &[]), &j.ops[&id], &routes[1..]).is_err());
+        verify(&missing, &j, &id, &routes)?;
+        verify(&missing, &j, &id, &routes[1..])?;
+        assert!(verify(&reader(&routes, &[]), &j, &id, &routes[1..]).is_err());
+        for key in ["before_evidence", "keeper_evidence"] {
+            let mut record = serde_json::to_value(&j).unwrap();
+            record["ops"][&id][key]
+                .as_object_mut()
+                .unwrap()
+                .remove("metadata");
+            let incomplete: Journal = serde_json::from_value(record).unwrap();
+            assert!(check_group(&incomplete, from_ref(&id)).is_err());
+            assert!(verify(&missing, &incomplete, &id, &routes[1..]).is_err());
+        }
         Ok(())
     }
 
     #[test]
-    fn shared_keeper_requires_one_planner_across_all_removals_and_edits() -> Result<()> {
+    fn shared_keeper_requires_one_checkpoint_across_all_removals_and_edits() -> Result<()> {
         let [copy, keeper] = pair();
         let mut extra = copy.clone();
         extra.id = "10".into();
@@ -606,23 +859,26 @@ mod tests {
         let [copy, extra, keeper] = &routes;
         let mut changed = original.inspect(keeper)?.planner.unwrap();
         changed.timeline[0][1] = Moment::Seconds(1);
-        let drift = reader(&routes, &[(&keeper.id, Some(changed))]);
+        let planner = reader(&routes, &[(&keeper.id, Some(changed))]);
+        let metadata = drift(reader(&routes, &[]), keeper);
         for conflict in [None, Some(0), Some(1), Some(2)] {
-            let mut j = Journal::new(ID);
-            let ids = [
-                j.prepare_removal(ID, "batch", copy, keeper)?,
-                j.prepare_removal(ID, "batch", extra, keeper)?,
-                j.prepare_edit(ID, "batch", keeper, &edited)?,
-            ];
-            for (i, id) in ids.iter().enumerate() {
-                let provider = if conflict == Some(i) {
-                    &drift
-                } else {
-                    &original
-                };
-                request(provider, &mut j, ID, id, Check::Preflight)?;
+            for drift in [&planner, &metadata] {
+                let mut j = Journal::new(ID);
+                let ids = [
+                    j.prepare_removal(ID, "batch", copy, keeper)?,
+                    j.prepare_removal(ID, "batch", extra, keeper)?,
+                    j.prepare_edit(ID, "batch", keeper, &edited)?,
+                ];
+                for (i, id) in ids.iter().enumerate() {
+                    let provider = if conflict == Some(i) {
+                        drift
+                    } else {
+                        &original
+                    };
+                    request(provider, &mut j, ID, id, Check::Preflight)?;
+                }
+                assert_eq!(check_group(&j, &ids).is_ok(), conflict.is_none());
             }
-            assert_eq!(check_group(&j, &ids).is_ok(), conflict.is_none());
         }
         Ok(())
     }

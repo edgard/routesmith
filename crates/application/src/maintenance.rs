@@ -83,7 +83,8 @@ pub(crate) enum Intent {
 // Record a completed inspection even when no planner could be decoded.
 // A missing checkpoint must never count as two matching unavailable plans.
 #[derive(Serialize, Deserialize, PartialEq)]
-pub(crate) struct KeeperEvidence {
+pub(crate) struct Checkpoint {
+    pub(crate) metadata: Option<[u8; 32]>,
     pub(crate) planner: Option<Planner>,
 }
 
@@ -97,13 +98,15 @@ pub(crate) struct Operation {
     last_observation: Option<Observation>,
     rejection_confirmed: bool,
     pub(crate) verified: Option<Route>,
-    pub(crate) planner_before: Option<Planner>,
+    pub(crate) before_evidence: Option<Checkpoint>,
     pub(crate) planner_after: Option<Planner>,
-    pub(crate) keeper_evidence: Option<KeeperEvidence>,
+    pub(crate) keeper_evidence: Option<Checkpoint>,
+    pub(crate) verified_metadata: Option<[u8; 32]>,
     losses: Option<Losses>,
     // The original before/after checkpoints never change. The cursor moves
     // separately after each confirmed selective inverse.
     pub(crate) cursor: Option<Route>,
+    pub(crate) cursor_metadata: Option<[u8; 32]>,
     pub(crate) remaining: BTreeSet<Field>,
     #[serde(skip)]
     approved: bool,
@@ -184,11 +187,13 @@ impl Operation {
             last_observation: None,
             rejection_confirmed: false,
             verified: None,
-            planner_before: None,
+            before_evidence: None,
             planner_after: None,
             keeper_evidence: None,
+            verified_metadata: None,
             losses: None,
             cursor: None,
+            cursor_metadata: None,
             remaining: BTreeSet::new(),
             approved: true,
         }
@@ -196,7 +201,12 @@ impl Operation {
 
     fn restore_target(&self, fields: &BTreeSet<Field>, fresh: &[Route]) -> Result<Route> {
         let latest = self.cursor.as_ref().ok_or(STALE)?;
-        if self.state != State::Applied || fields.is_empty() || !fields.is_subset(&self.remaining) {
+        if self.state != State::Applied
+            || self.verified_metadata.is_none()
+            || self.cursor_metadata.is_none()
+            || fields.is_empty()
+            || !fields.is_subset(&self.remaining)
+        {
             return Err(STALE.into());
         }
         let actual = current(fresh, &latest.id).ok_or(STALE)?;
@@ -668,12 +678,13 @@ impl Journal {
 
     /// Observe never resubmits a request. Persist the returned state before
     /// releasing the writer or allowing dependent work.
-    pub fn observe(
+    pub(crate) fn observe_with_metadata(
         &mut self,
         account: &str,
         id: &str,
         observation: Observation,
         fresh: &[Route],
+        metadata: Option<[u8; 32]>,
     ) -> Result<State> {
         self.check_account(account)?;
         let op = self.ops.get_mut(id).ok_or(STALE)?;
@@ -688,7 +699,10 @@ impl Journal {
         }
         op.last_observation = Some(observation);
         op.rejection_confirmed |= observation == Observation::Rejected;
-        if observation != Observation::NeverSent && !unambiguous(fresh) {
+        if observation != Observation::NeverSent
+            && (!unambiguous(fresh)
+                || (matches!(op.intent, Intent::Edit { .. }) && metadata.is_none()))
+        {
             return Ok(State::Pending);
         }
         if observation == Observation::NeverSent
@@ -697,7 +711,10 @@ impl Journal {
                 && op.unchanged(fresh))
         {
             op.state = State::Unapplied;
-        } else if observation == Observation::Readback && op.applied(fresh) {
+        } else if !op.rejection_confirmed
+            && observation == Observation::Readback
+            && op.applied(fresh)
+        {
             op.state = State::Applied;
             if let Intent::Edit {
                 desired,
@@ -706,6 +723,7 @@ impl Journal {
             {
                 let actual = current(fresh, &op.before.id).ok_or(STALE)?.clone();
                 op.verified = Some(actual.clone());
+                op.verified_metadata = metadata;
                 let fields = changes(&op.before, desired);
                 let track = crate::mutations::track_id(&actual);
                 if fields.contains(&Field::Title) {
@@ -732,8 +750,10 @@ impl Journal {
                     let original = self.ops.get_mut(&source).ok_or(STALE)?;
                     original.remaining.retain(|f| !fields.contains(f));
                     original.cursor = Some(actual);
+                    original.cursor_metadata = metadata;
                 } else {
                     op.cursor = Some(actual);
+                    op.cursor_metadata = metadata;
                     op.remaining = fields;
                 }
             } else {
@@ -741,6 +761,7 @@ impl Journal {
                 for old in self.ops.values_mut().filter(|old| old.before.id == removed) {
                     old.remaining.clear();
                     old.cursor = None;
+                    old.cursor_metadata = None;
                 }
                 self.titles.remove(&removed);
                 self.paused_fields.remove(&removed);
@@ -763,6 +784,20 @@ mod tests {
     use super::*;
     use routesmith_domain::{Point, Stop};
     use std::slice::from_ref;
+
+    impl Journal {
+        // These state-machine tests supply a fixed, already verified digest.
+        // Provider evidence checks live in the execution tests.
+        fn observe(
+            &mut self,
+            account: &str,
+            id: &str,
+            observation: Observation,
+            fresh: &[Route],
+        ) -> Result<State> {
+            self.observe_with_metadata(account, id, observation, fresh, Some([0; 32]))
+        }
+    }
 
     const ID: &str = "42";
     fn setup() -> (tempfile::TempDir, Store, Journal) {
@@ -1016,6 +1051,24 @@ mod tests {
                     );
                     j.persist(&writer).unwrap();
                     j = Journal::load(&store, ID).unwrap();
+                    // A different client may make exactly the rejected change.
+                    // Even across restarts it cannot grant us credit or undo.
+                    let titles = j.titles.clone();
+                    let remaining = j.remaining("batch");
+                    for _ in 0..2 {
+                        assert_eq!(
+                            j.observe(ID, &id, Observation::Readback, &applied).unwrap(),
+                            State::Pending,
+                            "rejected {kind}"
+                        );
+                        j.persist(&writer).unwrap();
+                        j = Journal::load(&store, ID).unwrap();
+                        assert_eq!(j.titles, titles);
+                        assert_eq!(j.remaining("batch"), remaining);
+                        assert!(j.ops[&id].verified.is_none());
+                        assert!(j.remaining(kind).is_empty());
+                        assert_eq!(j.ensure_ready(ID).unwrap_err(), PENDING);
+                    }
                     (State::Unapplied, unchanged.as_slice())
                 };
                 for _ in 0..2 {
@@ -1209,7 +1262,9 @@ mod tests {
             );
             op.state = State::Applied;
             op.verified = Some(actual.clone());
+            op.verified_metadata = Some([0; 32]);
             op.cursor = Some(actual.clone());
+            op.cursor_metadata = Some([0; 32]);
             op.remaining.insert(Field::Title);
             j.add(op);
         }

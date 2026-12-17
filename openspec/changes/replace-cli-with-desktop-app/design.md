@@ -225,6 +225,8 @@ An ignored local adapter test can verify a temporary title and its inverse under
 
 Compare every coordinate and segment in order and fingerprint the planner and GPX height series independently, including missing values. Use planner elevations with GPX fallback. Block any drift on subsequent verification. A planner save also requires complete sections, matching timeline visits and no pending route update. A missing list entry after deletion requires direct confirmation for the same ID and verification of the keeper.
 
+Read full tour details on both sides of the independent GPX request. Bind the path, samples, instructions, intervals and visit data even when only a text edit is possible. Store a digest in the private journal, excluding regenerated map previews, creator profile data and transient navigation URLs. Check the owner, revision and selected text separately. Keep the original checkpoint immutable as partial restores advance the latest verified evidence. Persist a known rejection before another read so a crash cannot turn someone else's change into an apparent success.
+
 ## Risks / Trade-offs
 
 - [Loss of local organization] → Keep account-scoped collections and archive flags outside the cache. Explain that clearing downloads is safe and another device cannot recover this organization from Komoot.

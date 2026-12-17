@@ -71,6 +71,11 @@ pub struct Evidence {
 }
 
 impl Evidence {
+    /// Also available when incomplete planner data permits only a text edit.
+    pub fn metadata(&self) -> Result<[u8; 32]> {
+        super::fingerprint::metadata(&self.document)
+    }
+
     /// Indicates a complete verified source shape only. An actual insertion
     /// must still pass the unique sample, leg and fresh reference checks.
     pub fn has_complete_planner(&self) -> bool {
@@ -234,11 +239,13 @@ pub struct Request {
     method: Method,
     body: Option<Value>,
     expected: Option<Planner>,
+    unchanged_metadata: Option<[u8; 32]>,
     fixture: bool,
 }
 pub struct Readback {
     id: String,
     expected: Option<Planner>,
+    unchanged_metadata: Option<[u8; 32]>,
     deletion: bool,
 }
 
@@ -311,6 +318,7 @@ impl Request {
                 method: Method::PUT,
                 body: Some(body),
                 expected: Some(expected),
+                unchanged_metadata: None,
                 fixture: false,
             });
         }
@@ -360,6 +368,9 @@ impl Request {
         Ok(Self {
             account: account.into(),
             id: desired.id.clone(),
+            unchanged_metadata: (method == Method::PATCH)
+                .then(|| before.metadata())
+                .transpose()?,
             method,
             body: Some(body),
             expected,
@@ -386,6 +397,7 @@ impl Request {
             method: Method::DELETE,
             body: None,
             expected: None,
+            unchanged_metadata: None,
             fixture: false,
         })
     }
@@ -394,6 +406,7 @@ impl Request {
         Readback {
             id: self.id.clone(),
             expected: self.expected.clone(),
+            unchanged_metadata: self.unchanged_metadata,
             deletion: self.method == Method::DELETE,
         }
     }
@@ -458,6 +471,11 @@ impl Readback {
         }
         expected.revision.clone_from(&evidence.route.revision);
         evidence.check(&expected)?;
+        if let Some(metadata) = self.unchanged_metadata
+            && metadata != evidence.metadata()?
+        {
+            return Err(CHANGED.into());
+        }
         if let Some(plan) = &self.expected {
             plan.verify(
                 evidence.planner.as_ref().ok_or(UNVERIFIED)?,

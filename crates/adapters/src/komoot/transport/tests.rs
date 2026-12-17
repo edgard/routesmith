@@ -395,6 +395,108 @@ fn planner_body_retains_link_metadata_and_checks_exact_independent_readback() {
     assert!(Request::edit("42", &original, &desired, None).is_err());
 }
 
+fn with_lookout(source: &Route) -> Route {
+    let mut desired = source.clone();
+    desired.stops.push(Stop {
+        name: "Lookout".into(),
+        lat: -12.,
+        lon: -4.,
+        highlight: None,
+    });
+    desired
+}
+
+#[test]
+fn connected_replacement_rejects_malformed_annotations_before_put() {
+    for (section, rows) in [
+        ("surfaces", json!([{"element":"sb#gravel"}])),
+        ("surfaces", json!([{"from":0,"to":5,"element":"trail"}])),
+        ("surfaces", json!([{"from":2,"to":2,"element":"trail"}])),
+        (
+            "surfaces",
+            json!([{"from":1,"to":3,"element":"trail"},{"from":2,"to":4,"element":"path"}]),
+        ),
+        ("way_types", json!([{"from":0,"to":3}])),
+        ("way_types", json!([{"from":0,"to":3,"element":" "}])),
+        (
+            "way_types",
+            json!([{"from":3,"to":1,"element":"wt#cycleway"}]),
+        ),
+        ("way_types", json!([{"from":0.5,"to":2,"element":"wt#way"}])),
+        ("directions", json!([{"type":"straight"}])),
+        ("directions", json!([{"index":1,"type":null}])),
+        ("directions", json!([{"index":-1,"type":"turn"}])),
+        ("directions", json!([{"index":5,"type":"follow"}])),
+    ] {
+        let mut source = evidence("7");
+        source.document["_embedded"][section]["items"] = rows;
+        // Simulate a fresh read by computing the evidence from the modified document.
+        let captured = document::capture(&source.document, &source.route, "42");
+        assert!(captured.is_err(), "{section}");
+        source.planner = Planner::from_document(&source.document, &source.route).ok();
+        let desired = with_lookout(&source.route);
+        assert!(Request::edit("42", &source, &desired, None).is_err());
+        let mut text = source.route.clone();
+        text.description = "Check map".into();
+        let patch = Request::edit("42", &source, &text, None).unwrap();
+        assert_eq!(
+            wire(&patch, Method::PATCH),
+            Some(json!({"description":"Check map"}))
+        );
+    }
+}
+
+#[test]
+fn connected_replacement_preserves_valid_annotation_variants() {
+    let mut source = evidence("7");
+    let embedded = &mut source.document["_embedded"];
+    embedded["surfaces"]["items"] = json!([]);
+    embedded["way_types"]["items"] = json!([
+        {"from":0,"to":2,"element":"wt#cycleway"},
+        {"from":2,"to":4,"element":"unfamiliar","opaque":{"speed":10}}
+    ]);
+    embedded["directions"]["items"] = json!([
+        {"index":0,"type":"start"},
+        {"index":2,"type":"turn","extra":"preserve"},
+        {"index":2,"type":"unfamiliar"},
+        {"index":4,"type":"finish"}
+    ]);
+    source.planner = Some(document::capture(&source.document, &source.route, "42").unwrap());
+    let desired = with_lookout(&source.route);
+    let body = wire(
+        &Request::edit("42", &source, &desired, None).unwrap(),
+        Method::PUT,
+    )
+    .unwrap();
+    for key in ["surfaces", "way_types", "directions"] {
+        assert_eq!(body["_embedded"][key], source.document["_embedded"][key]);
+    }
+}
+
+#[test]
+fn connected_replacement_avoids_lossy_millisecond_round_trips_without_blocking_text() {
+    for (index, ms, allowed) in [
+        (1, 1_001_u64, false),
+        (4, 4_001, true),
+        (4, 1_035_570, false),
+        (4, 8_286_309, false),
+        (4, 1 << 53, false),
+        (4, u64::MAX, false),
+    ] {
+        let mut source = evidence("7");
+        source.document["_embedded"]["coordinates"]["items"][index]["t"] = json!(ms);
+        source.planner = Some(document::capture(&source.document, &source.route, "42").unwrap());
+        let desired = with_lookout(&source.route);
+        let put = Request::edit("42", &source, &desired, None);
+        assert_eq!(put.is_ok(), allowed, "{ms}");
+        let mut text = source.route.clone();
+        text.title = "Trail".into();
+        let patch = Request::edit("42", &source, &text, None).unwrap();
+        assert_eq!(wire(&patch, Method::PATCH), Some(json!({"name":"Trail"})));
+        assert_eq!(patch.expected_planner(), source.planner.as_ref());
+    }
+}
+
 #[test]
 fn connected_replacement_refuses_incomplete_unknown_or_conflicting_fields() {
     let source = evidence("7");
@@ -403,13 +505,7 @@ fn connected_replacement_refuses_incomplete_unknown_or_conflicting_fields() {
     partial.planner = Planner::from_document(&partial.document, &partial.route).ok();
     assert!(partial.planner.is_some());
     assert!(!partial.has_complete_planner());
-    let mut desired = source.route.clone();
-    desired.stops.push(Stop {
-        name: "Lookout".into(),
-        lat: -12.,
-        lon: -4.,
-        highlight: None,
-    });
+    let desired = with_lookout(&source.route);
     let edit = Request::edit("42", &source, &desired, None).unwrap();
     let body = wire(&edit, Method::PUT).unwrap();
     assert_eq!(
@@ -477,4 +573,59 @@ fn connected_replacement_refuses_incomplete_unknown_or_conflicting_fields() {
     let local = Request::fixture_edit("42", &source, &text, None).unwrap();
     let account = Session::from_token("42", "fixture".into()).unwrap();
     assert!(local.build(&write_client().unwrap(), &account).is_err());
+}
+
+#[test]
+fn narrow_readback_checks_all_unedited_metadata_without_requiring_a_complete_planner() {
+    for partial in [true, false] {
+        let mut source = evidence("7");
+        source.document["potential_route_update"] = json!(true);
+        source.planner =
+            partial.then(|| Planner::from_document(&source.document, &source.route).unwrap());
+        assert!(!source.has_complete_planner());
+        let mut desired = source.route.clone();
+        desired.title = "Hilltop".into();
+        desired.description = "Check map".into();
+        let patch = Request::edit("42", &source, &desired, None).unwrap();
+        assert_eq!(
+            wire(&patch, Method::PATCH),
+            Some(json!({"name":"Hilltop","description":"Check map"}))
+        );
+        let check = patch.readback();
+        source.route = desired.clone();
+        source.route.revision = "two".into();
+        source.document["changed_at"] = json!("two");
+        source.document["name"] = json!("Hilltop");
+        source.document["description"] = json!("Check map");
+        source.document["map_image_preview"] = json!({"src":"new generated URL"});
+        source.document["_embedded"]["creator"]["display_name"] = json!("Updated profile");
+        source.document["_embedded"]["timeline"]["_links"] = json!({"self":{"href":"/rotated"}});
+        source.document["_embedded"]["timeline"]["_embedded"]["items"][1]["_links"] =
+            json!({"self":{"href":"/different"}});
+        if partial {
+            source.planner = Some(Planner::from_document(&source.document, &source.route).unwrap());
+        }
+        check.verify(&source, &desired).unwrap();
+        for (field, change) in [
+            ("/path/1/metadata/provider", json!("different")),
+            ("/path/1/name", json!("renamed")),
+            ("/_embedded/coordinates/items/1/t", json!(1001)),
+            ("/_embedded/timeline/_embedded/items/1/index", json!(2)),
+            (
+                "/_embedded/way_types/items",
+                json!([{"from":0,"to":4,"element":"road"}]),
+            ),
+            ("/_embedded/directions/items/0/type", json!("turn")),
+            ("/_embedded/surfaces/items/0/element", json!("sand")),
+            ("/summary/count", json!(7)),
+            ("/potential_route_update", json!(false)),
+        ] {
+            let item = source.document.pointer_mut(field).unwrap();
+            let previous = std::mem::replace(item, change);
+            assert!(check.verify(&source, &desired).is_err(), "{field}");
+            *source.document.pointer_mut(field).unwrap() = previous;
+        }
+        source.document["_embedded"]["timeline"]["_links"]["next"] = json!({"href":"/more"});
+        assert!(check.verify(&source, &desired).is_err());
+    }
 }

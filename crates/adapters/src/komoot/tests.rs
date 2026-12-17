@@ -679,3 +679,47 @@ fn mutation_detail_requests_all_sections_and_rejects_reused_revision_geometry_dr
     changed["_embedded"]["coordinates"]["items"][3]["lat"] = json!(0);
     assert!(track::mutation_detail(&Fake::inventory([changed]), &session(), &current[0]).is_err());
 }
+
+#[test]
+fn full_detail_must_survive_the_gpx_read_even_on_a_reused_revision() {
+    let source = Fake::new([
+        response(page(0, 1, &[tour(7)])),
+        response(detail(7)),
+        Some(GPX.into()),
+        response(page(0, 1, &[tour(7)])),
+    ]);
+    let route = discover(&source, &session(), |_, _| {}).unwrap().remove(0);
+    let mut doc = detail(7);
+    doc["_embedded"]["surfaces"] = json!({"items":[{"element":"sb#gravel","from":0,"to":2}]});
+    doc["_embedded"]["directions"] = json!({"items":[{"type":"straight","index":1}]});
+    doc["_embedded"]["timeline"] = json!({"_embedded":{"items":[{"index":2}]}});
+    let check = |last: Value| {
+        let reader = Fake::new([
+            response(doc.clone()),
+            response(detail(7)),
+            Some(GPX.into()),
+            response(last),
+        ]);
+        let proof = transport::Evidence::read_with(&reader, &session(), &route);
+        let calls = reader.calls.borrow();
+        assert_eq!(calls.len(), 4);
+        (proof, calls[0] == calls[3])
+    };
+    for (field, changed) in [
+        ("/_embedded/surfaces/items/0/element", json!("sb#paved")),
+        ("/_embedded/directions/items/0/index", json!(2)),
+        ("/_embedded/timeline/_embedded/items/0/index", json!(1)),
+        ("/path/1/name", json!("Other")),
+    ] {
+        let mut stale = doc.clone();
+        *stale.pointer_mut(field).unwrap() = changed;
+        assert!(check(stale).0.is_err(), "{field}");
+    }
+    let mut changed = doc.clone();
+    changed["description"] = json!("Another editor");
+    assert!(check(changed).0.is_err());
+    let mut same = doc.clone();
+    same["_embedded"]["timeline"]["_links"] = json!({"self":{"href":"/new-url"}});
+    let (observed, repeated_full_request) = check(same);
+    assert!(observed.is_ok() && repeated_full_request);
+}
