@@ -121,9 +121,53 @@ func startReader() throws {
     print("VoiceOver active. Requiring spoken labels in the preview.")
 }
 
-// Keep Apple events out of the focused preview. An Automation prompt can
-// otherwise steal focus between reading the AX control and asking VoiceOver.
+// Prefer the system's Copy Last Phrase command. Some hosted images
+// expose the VoiceOver commander but have no working clipboard shortcut.
 let vo: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
+enum ReaderOutput { case clipboard, commander }
+
+// Use only existing scripting permissions on the hosted image. Ask the
+// system script runner to compare the label in place, without sending
+// speech text to stdout or inserting a label into the script source.
+func commander(_ app: NSRunningApplication, expected: String? = nil) -> Bool {
+    guard hosted, app.isActive, voiceOver() else { return false }
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+    task.arguments = ["-e", """
+        on run argv
+            set wanted to item 1 of argv
+            with timeout of 4 seconds
+                tell application "VoiceOver"
+                    with transaction
+                        if wanted is "" then
+                            tell commander to perform command "describe window"
+                        else
+                            tell commander to perform command "describe item with keyboard focus"
+                        end if
+                    end transaction
+                    repeat 10 times
+                        delay 0.2
+                        with transaction
+                            set spoken to content of last phrase
+                        end transaction
+                        if spoken is not missing value and spoken is not "" then
+                            if wanted is "" or spoken contains wanted then return true
+                        end if
+                    end repeat
+                end tell
+            end timeout
+            error "No matching announcement"
+        end run
+        """, expected ?? ""]
+    task.standardOutput = FileHandle.nullDevice
+    task.standardError = FileHandle.nullDevice
+    do { try task.run() } catch { return false }
+    guard poll(8, { !task.isRunning }) else {
+        task.terminate()
+        return false
+    }
+    return task.terminationStatus == 0 && app.isActive && voiceOver()
+}
 
 func copiedPhrase(_ app: NSRunningApplication, matches expected: String? = nil) throws -> Bool? {
     guard hosted, app.isActive, voiceOver() else { return nil }
@@ -136,23 +180,27 @@ func copiedPhrase(_ app: NSRunningApplication, matches expected: String? = nil) 
     return expected.map { value.localizedCaseInsensitiveContains($0) } ?? true
 }
 
-func checkReaderOutput(_ app: NSRunningApplication) throws {
+func checkReaderOutput(_ app: NSRunningApplication) throws -> ReaderOutput {
     // Check the channel with a window summary before any control tests.
     // Never log its contents, or count this as an app announcement.
-    for _ in 0..<3 {
+    for _ in 0..<2 {
         guard hosted, voiceOver(), app.isActive else { break }
         try shortcut(120, vo) // VO-F2.
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         if try copiedPhrase(app) == true {
             print("Confirmed VoiceOver can report the hosted window.")
-            return
+            return .clipboard
         }
+    }
+    if commander(app) {
+        print("Confirmed VoiceOver commander can report the hosted window.")
+        return .commander
     }
     print("VoiceOver window summary unavailable. Reader active:", voiceOver(), "preview active:", app.isActive)
     throw ReaderUnavailable()
 }
 
-func confirmPhrase(_ app: NSRunningApplication, _ expected: String) throws {
+func confirmPhrase(_ app: NSRunningApplication, _ expected: String, via output: ReaderOutput) throws {
     // Report keyboard focus. If a freshly loaded document is still being
     // announced, move the VoiceOver cursor to that focus and ask again.
     for attempt in 0...1 {
@@ -161,9 +209,16 @@ func confirmPhrase(_ app: NSRunningApplication, _ expected: String) throws {
             try shortcut(118, vo.union(.maskShift)) // VO-Shift-F4.
             RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         }
-        try shortcut(118, vo) // VO-F4.
-        RunLoop.current.run(until: Date().addingTimeInterval(1.2))
-        if try copiedPhrase(app, matches: expected) == true {
+        let matched: Bool
+        switch output {
+        case .commander:
+            matched = commander(app, expected: expected)
+        case .clipboard:
+            try shortcut(118, vo) // VO-F4.
+            RunLoop.current.run(until: Date().addingTimeInterval(1.2))
+            matched = try copiedPhrase(app, matches: expected) == true
+        }
+        if matched {
             print("VoiceOver confirmed " + expected)
             return
         }
@@ -225,7 +280,7 @@ func exercise(_ executable: URL, speech: Bool) throws {
         AXUIElementSetAttributeValue(root, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         guard poll(6, { app.isActive }) else { throw Failure("Offline app not active") }
     }
-    if speech { try checkReaderOutput(app) }
+    let output = speech ? try checkReaderOutput(app) : nil
     func control(_ name: String) throws -> AXUIElement {
         var match: AXUIElement?
         guard poll(10, {
@@ -241,7 +296,7 @@ func exercise(_ executable: URL, speech: Bool) throws {
                   poll(5, { read(button, "AXFocused") as? Bool == true }) else {
                 throw Failure("Could not focus " + name)
             }
-            if speech { try confirmPhrase(app, expected) }
+            if let output { try confirmPhrase(app, expected, via: output) }
         }
         guard AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
         else { throw Failure("Failed to activate " + name) }
