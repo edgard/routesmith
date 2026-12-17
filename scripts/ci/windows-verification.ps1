@@ -9,6 +9,11 @@ Set-StrictMode -Version Latest
 if (!$DisposableWindows11 -or $env:OS -ne 'Windows_NT') {
     throw 'Check the ZIP hash per README.md. Only run with -DisposableWindows11 in a fresh Windows 11 test profile.'
 }
+# Reject an incompatible shell before installing anything in the fresh profile.
+# The scheduler check uses Windows PowerShell's Task Scheduler COM support.
+if ($PSVersionTable.PSEdition -ne 'Desktop' -or ![Environment]::Is64BitProcess) {
+    throw 'Run Verify.ps1 in unelevated 64-bit Windows PowerShell (powershell.exe).'
+}
 $root = $PSScriptRoot
 $entryScript = $PSCommandPath
 $installer = 'Routesmith_0.1.0_x64-setup.exe'

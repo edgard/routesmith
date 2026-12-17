@@ -4,7 +4,7 @@
 
 The desktop tests use generated tracks, disposable storage and controlled responses. First-launch checks use empty profiles. A separate [local, read-only Komoot preflight](komoot-verification.md) confirmed ownership, itinerary, track, a title-only request built in memory and unchanged inventory and tour details after a second read. No live edit, deletion or paid request was sent. The tested route had a pending update and its timeline could not be matched one-to-one with the planner path. Stop saves correctly remained unavailable.
 
-The GPX export and planner returned the same coordinates in the same order with different height profiles. The adapter now binds both profiles, including missing values, to the verified route. It preserves planner elevations when available, fills absent values only from GPX and checks both independent series on reread. No coordinate or elevation tolerance is applied.
+The GPX export and planner returned the same coordinates in the same order with different height profiles. The adapter binds both profiles, including missing values, to the verified route. It preserves planner elevations when available, fills absent values only from GPX and checks both independent series on reread. The full edit document must also agree with the separate track response on each planner height, including whether the field is null or absent. No coordinate or elevation tolerance is applied.
 
 | Target | Checked locally | Still to check |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ The GPX export and planner returned the same coordinates in the same order with 
 | Ubuntu 24.04 x86-64 | Ran the AMD64 binaries under emulation with WebKitGTK, Xvfb and a private session bus. Installed the Debian package with apt, observed the new user’s window, ran worker cleanup and removed the package. User files survived. The native WebView passed all 12 layouts and the nine-step workflow. Verified a real timer, locked-vault failure and selected Orca announcements in separate isolated sessions. | Full screen reader walkthrough on the remaining screens and a normal signed-in desktop session. |
 | Windows 11 x64 | Cross-compiled the desktop, worker and test executables using the GNU target. Extracted the current-user NSIS installer. Checked its x64 WebView2 loader and worker byte for byte and verified the desktop executable differs only in the three-byte NSIS marker. PowerShell on macOS passed 35 mock task definitions. | Native installation, WebView2, Task Scheduler, accessibility and removal. The hosted Windows Server runner also needs a Windows 11 client check before release. |
 
-These installers are unsigned test builds with connected writes disabled. The local Preview app uses an ad hoc Mac signature and a disposable provider. There is no signing identity, notarization or published release here.
+These installers are unsigned test builds with connected writes disabled. The local Preview uses a disposable provider. The unsigned Mac kit uses a preview built with `--no-sign`. There is no distribution signing identity, notarization or published release here.
 
 The Mac worker confirmed that the empty profile had no registered daily job. The installed Linux worker correctly returned a failure when the user session bus was absent. The identical packaged worker confirmed the absence of both service and timer on a private systemd user session. These checks created neither a schedule nor a profile.
 
@@ -31,7 +31,7 @@ This is an opt-in integration test. Use only a disposable Linux VM with a fresh 
 
 ### Ubuntu spoken feedback
 
-The [speech check](../scripts/ci/linux-speech.sh) used Orca, Speech Dispatcher and eSpeak NG with a private PulseAudio null sink. It checked the completion of individual announcements in order, including Full Auto, Library, analysis, the selected and cleared Title checkbox, Apply 2 edits, Cancel and the return to Apply 2 edits after Escape. The recording contained non-silent audio. The assertions cover spoken text and focus order on this path. They do not measure intelligibility or fully exercise the application with a screen reader.
+The [speech check](../scripts/ci/linux-speech.sh) used Orca, Speech Dispatcher and eSpeak NG with a private PulseAudio null sink. The [hosted Ubuntu run](https://github.com/edgard/routesmith/actions/runs/49986708786/job/154080392035) confirmed 34 ordered announcements. These included switching between Grid, Map and List, changing map visibility, navigating Settings and Full Auto, clearing the Title checkbox in Review, cancelling an edit and a deletion, and returning focus from History details. The recording contained non-silent audio. The assertions cover spoken text and focus order on this path. A listener still needs to check intelligibility and the rest of the workflow.
 
 Run `bash scripts/ci/linux-speech.sh target/debug/routesmith-desktop` on a disposable Ubuntu user after installing the [workflow dependencies](../.github/workflows/check.yml) and building with `cargo build --frozen -p routesmith-desktop --features synthetic,custom-protocol`. Only use the offline executable. The script prints the location of its private logs and audio. No microphone or speakers are loaded.
 
@@ -52,7 +52,7 @@ The local `target/verification` folder contains the test ZIPs, rendered layouts 
 
 Use an interactive display that can show 1440 × 940 logical pixels. Run the Windows checks before opening the preview. The installer check refuses an existing profile and leaves test files to verify retention. Both runners print a report location and require explicit confirmation of nine workflow steps and 12 completed layouts. Keep these reports private. Follow the enclosed screen reader walkthrough separately. An automated pass does not certify screen reader output, live service behavior or a connected build.
 
-For maintainers, [the kit assembler](../scripts/ci/verification-kit.mjs) takes prebuilt binaries staged under `target/verification/Routesmith-macOS-universal-checks` or `target/verification/Routesmith-Windows-11-x64-checks`. Stage the installer and independent release builds of the offline preview (`synthetic,custom-protocol`) and layout driver (`smoke`) at the paths listed in the script. Mac helpers must include both architectures. Windows GNU executables each need their x64 WebView2 loader. Run `node scripts/ci/verification-kit.mjs mac` or `node scripts/ci/verification-kit.mjs windows` on the Mac build host. The script adds the launchers, instructions and hashes, then archives only the listed files.
+For maintainers, [the kit assembler](../scripts/ci/verification-kit.mjs) takes prebuilt binaries staged under `target/verification/Routesmith-macOS-universal-checks` or `target/verification/Routesmith-Windows-11-x64-checks`. Stage the installer and independent release builds of the offline preview (`synthetic,custom-protocol`) and layout driver (`smoke`) at the paths listed in the script. Mac helpers must include both architectures. Windows GNU executables each need their x64 WebView2 loader. Run `node scripts/ci/verification-kit.mjs mac --unsigned-preview` for a fresh unsigned preview or `node scripts/ci/verification-kit.mjs windows` on the Mac build host. Omit the Mac flag to require a signed preview and verify its signatures. The script adds the launchers, instructions and hashes, then archives only the listed files.
 
 ## Reproduce the checks
 
@@ -60,7 +60,7 @@ Use the [development setup](../README.md#build-and-test) and the locked dependen
 
 ```sh
 npm run test:native
-node --test scripts/ci/acceptance.test.mjs
+node --test scripts/ci/acceptance.test.mjs scripts/ci/verification-kit.test.mjs
 ```
 
 The native runner checks the exit code and requires a report from each distinct layout and the final workflow step. The Linux runner uses Xvfb with a 1600 × 1080 display. Each size runs with metric and imperial units at 100% and 150% text. The Doop reference uses these dimensions in CSS pixels at standard text size.
@@ -98,10 +98,10 @@ On an Apple M4 with 16 GiB RAM, macOS 27.3 and Chrome 159.0.8154.108 at 1440 × 
 
 | View | 95th percentile | JS heap |
 | --- | ---: | ---: |
-| List | 17.4 ms | 28.6 MiB |
-| Grid | 17.6 ms | 29.0 MiB |
-| Map | 68.4 ms | 48.6 MiB |
+| List | 17.5 ms | 28.5 MiB |
+| Grid | 17.4 ms | 29.0 MiB |
+| Map | 50.9 ms | 48.6 MiB |
 
-The initial library used 27.0 MiB. Refresh through the test host, including structured clone, index rebuild and repaint, took 108 ms and left 27.4 MiB in use. These figures exclude network latency and provider downloads. Longer tracks and different hardware will change the result.
+The initial library used 27.0 MiB. Refresh through the test host, including structured clone, index rebuild and repaint, took 111 ms and left 27.4 MiB in use. These figures exclude network latency and provider downloads. Longer tracks and different hardware will change the result.
 
 Run `npm run build` then `ROUTESMITH_BENCH=1 npm run test:ui -- performance.spec.ts` in a POSIX shell. On PowerShell set `$env:ROUTESMITH_BENCH = '1'` before the test command. The dedicated benchmark enforces a 200 ms threshold per view.

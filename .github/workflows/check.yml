@@ -74,7 +74,7 @@ jobs:
           NO_PROXY: localhost,127.0.0.1,::1
         run: |
           npm run check
-          node --test scripts/ci/acceptance.test.mjs
+          node --test scripts/ci/acceptance.test.mjs scripts/ci/verification-kit.test.mjs
           npm test
           npm run build
           npm run test:ui

@@ -553,6 +553,51 @@ fn independent_elevation_profiles_must_each_remain_stable_even_on_a_reused_revis
 }
 
 #[test]
+fn mutation_evidence_preserves_the_planner_height_source_even_if_gpx_fills_the_gap() {
+    let listing = page(0, 1, &[tour(7)]);
+    // Sample 0 has different planner and GPX heights. Sample 2 only has GPX.
+    let gpx = GPX.replace("342", "339.75").into_bytes();
+    let fake = Fake::new([
+        response(listing.clone()),
+        response(detail(7)),
+        Some(gpx.clone()),
+        response(listing),
+    ]);
+    let route = discover(&fake, &session(), |_, _| {}).unwrap().remove(0);
+    let inspect = |document| {
+        let reader = Fake::new([
+            response(document),
+            response(detail(7)),
+            Some(gpx.clone()),
+            response(detail(7)),
+        ]);
+        transport::Evidence::read_with(&reader, &session(), &route)
+    };
+    assert_eq!(inspect(detail(7)).unwrap().export, route.segments);
+    for (index, replacement) in [
+        (0, None),
+        (0, Some(Value::Null)),
+        (0, Some(json!(339.75))),
+        (0, Some(json!(342.000001))),
+        (1, None),
+        (2, Some(json!(144))),
+        (2, Some(Value::Null)),
+    ] {
+        let mut document = detail(7);
+        let point = &mut document["_embedded"]["coordinates"]["items"][index];
+        if let Some(value) = replacement {
+            point["alt"] = value;
+        } else {
+            point.as_object_mut().unwrap().remove("alt");
+        }
+        assert!(
+            inspect(document).is_err(),
+            "unexpected planner height at {index}"
+        );
+    }
+}
+
+#[test]
 fn coordinate_pages_must_cover_the_whole_track_even_when_the_gpx_agrees() {
     let route = route(&tour(7), ACCOUNT).unwrap().unwrap();
     let mut complete = detail(7);

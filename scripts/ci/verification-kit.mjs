@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,8 +12,15 @@ const output = join(root, 'target', 'verification')
 const platform = process.argv[2]
 assert(['mac', 'windows'].includes(platform), 'Choose mac or windows')
 const mac = platform === 'mac'
+const unsigned = mac && process.argv[3] === '--unsigned-preview'
+assert.equal(process.argv.length, unsigned ? 4 : 3, 'Unexpected options for the selected platform')
 const name = 'Routesmith-' + (mac ? 'macOS-universal' : 'Windows-11-x64') + '-checks'
 const folder = join(output, name)
+const zip = name + '.zip'
+// Refuse repeat builds before replacing any part of the existing kit.
+const stat = (path) => lstatSync(path, { throwIfNoEntry: false })
+assert(!stat(join(output, zip)), 'Move the previous ZIP before creating a new one')
+assert(stat(folder)?.isDirectory(), 'Expected a staged kit directory')
 const installer = mac ? 'installer/Routesmith_0.1.0_universal.dmg' : 'Routesmith_0.1.0_x64-setup.exe'
 const app = 'Routesmith Preview.app/Contents/'
 const runner = mac ? 'Verify.command' : 'Verify.ps1'
@@ -26,7 +33,7 @@ const files = [
         'scripts/ci/install-smoke.sh',
         'bin/CheckLayouts',
         'bin/visible-window',
-        app + '_CodeSignature/CodeResources',
+        ...(unsigned ? [] : [app + '_CodeSignature/CodeResources']),
         app + 'MacOS/routesmith-desktop',
         app + 'Resources/icon.icns',
         app + 'Info.plist',
@@ -44,7 +51,31 @@ const files = [
       ]),
 ].sort()
 const staged = (file) => join(folder, file)
-for (const path of files.filter((path) => path.startsWith('scripts/'))) {
+if (unsigned) {
+  assert(!stat(staged(app + '_CodeSignature')), 'Stage a clean preview built with --no-sign')
+  const identifier = execFileSync(
+    'plutil',
+    ['-extract', 'CFBundleIdentifier', 'raw', staged(app + 'Info.plist')],
+    { encoding: 'utf8' },
+  )
+  assert.equal(identifier.trim(), 'org.routesmith.desktop.preview')
+}
+const scripts = files.filter((path) => path.startsWith('scripts/'))
+const generated = new Set(['README.md', 'SHA256SUMS', runner, ...scripts])
+for (const path of [...files, 'SHA256SUMS']) {
+  const entry = stat(staged(path))
+  if (generated.has(path)) {
+    assert(!entry || (entry.isFile() && entry.nlink === 1), 'Unsafe kit output ' + path)
+  } else {
+    assert(entry?.isFile() && entry.size > 0, 'Missing or invalid staged file ' + path)
+  }
+}
+for (const path of ['scripts', 'scripts/ci']) {
+  const entry = stat(staged(path))
+  if (entry) assert(entry.isDirectory(), 'Invalid kit directory ' + path)
+  else mkdirSync(staged(path))
+}
+for (const path of scripts) {
   const source = path === 'scripts/ci/task.ps1' ? 'crates/application/src/schedule/native/task.ps1' : path
   copyFileSync(join(root, source), staged(path))
 }
@@ -56,9 +87,11 @@ if (mac) {
   chmodSync(staged(runner), 0o755)
   for (const bin of ['bin/visible-window', 'bin/CheckLayouts', app + 'MacOS/routesmith-desktop']) {
     for (const arch of ['arm64', 'x86_64']) execFileSync('lipo', [staged(bin), '-verify_arch', arch])
-    execFileSync('codesign', ['--verify', '--strict', staged(bin)])
+    if (!unsigned) execFileSync('codesign', ['--verify', '--strict', staged(bin)])
   }
-  execFileSync('codesign', ['--verify', '--deep', '--strict', staged('Routesmith Preview.app')])
+  if (!unsigned) {
+    execFileSync('codesign', ['--verify', '--deep', '--strict', staged('Routesmith Preview.app')])
+  }
 }
 
 const instructions = mac
@@ -94,14 +127,12 @@ Record the system, architecture, scaling, screen reader and its version along wi
 )
 const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
 const sums = files.map((file) => {
-  const stat = lstatSync(staged(file))
-  assert(stat.isFile() && stat.size > 0)
+  const entry = lstatSync(staged(file))
+  assert(entry.isFile() && entry.size > 0)
   return sha(staged(file)) + '  ' + file
 })
 writeFileSync(staged('SHA256SUMS'), sums.join('\n') + '\n')
 files.push('SHA256SUMS')
-const zip = name + '.zip'
-assert(!readdirSync(output).includes(zip), 'Move the previous ZIP before creating a new one')
 execFileSync('/usr/bin/zip', ['-Xq', zip, ...files.map((file) => name + '/' + file)], { cwd: output })
 execFileSync('/usr/bin/unzip', ['-tq', zip], { cwd: output })
 console.log(sha(join(output, zip)) + '  ' + zip)

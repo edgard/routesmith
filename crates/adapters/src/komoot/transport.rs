@@ -86,8 +86,15 @@ impl Evidence {
     }
 
     pub fn read(session: &Session, route: &Route) -> Result<Self> {
-        let reader = super::client()?;
-        let document = super::track::mutation_detail(&reader, session, route)?.ok_or(UNVERIFIED)?;
+        Self::read_with(&super::client()?, session, route)
+    }
+
+    pub(super) fn read_with(
+        reader: &impl super::Reader,
+        session: &Session,
+        route: &Route,
+    ) -> Result<Self> {
+        let document = super::track::mutation_detail(reader, session, route)?.ok_or(UNVERIFIED)?;
         if super::route(&document, &session.account)?
             .is_none_or(|r| r.description != route.description)
             || document
@@ -100,7 +107,7 @@ impl Evidence {
         {
             return Err(UNVERIFIED.into());
         }
-        let export = super::track::verify(&reader, session, route)?;
+        let export = super::track::verify_with_document(reader, session, route, Some(&document))?;
         // Text updates and independent GPX checks do not need to modify
         // planner legs. A stop edit always requires a fully decoded document.
         let planner = document::capture(&document, route, &session.account)

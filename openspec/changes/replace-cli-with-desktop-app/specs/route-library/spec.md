@@ -216,6 +216,10 @@ The app SHALL preview one filename per selected route, file count and total dist
 - **THEN** the library SHALL preserve each planner height, use the matching GPX sample only where a planner height is absent and leave a height missing when both sources lack one
 - **AND** export and mutation verification MUST detect a change or disappearance in either series even under a reused revision, without rounding away discrepancies or relaxing coordinate checks
 
+#### Scenario: An edit document loses a planner elevation
+- **WHEN** the planner document and the independently read track disagree about an elevation value, an explicit null or an absent height field
+- **THEN** the app SHALL reject the change before dispatch even if a GPX fallback would display the same elevation
+
 ### Requirement: Large library usability
 Library SHALL remain navigable during refresh and scrolling, filtering, sorting and switching views with thousands of routes. Background work SHALL NOT change a selection by row position or replace newer results with older responses.
 

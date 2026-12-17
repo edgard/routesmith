@@ -350,10 +350,33 @@ pub(super) fn verify(
     session: &Session,
     expected: &Route,
 ) -> Result<Vec<Vec<Point>>, String> {
+    verify_with_document(reader, session, expected, None)
+}
+
+pub(super) fn verify_with_document(
+    reader: &impl Reader,
+    session: &Session,
+    expected: &Route,
+    document: Option<&Value>,
+) -> Result<Vec<Vec<Point>>, String> {
     if expected.segments.is_empty() {
         return Err(UNVERIFIED.into());
     }
     let before = detail(reader, session, expected)?.ok_or(UNVERIFIED)?;
+    if let Some(document) = document {
+        // The displayed route may fill gaps with GPX heights. A PUT must
+        // preserve the planner's own values, including null and absent keys.
+        let planner = document["_embedded"]["coordinates"]["items"]
+            .as_array()
+            .ok_or(UNVERIFIED)?;
+        let detail = before["_embedded"]["coordinates"]["items"]
+            .as_array()
+            .ok_or(UNVERIFIED)?;
+        let height = |row: &Value| row.get("alt").map(|v| v.as_f64().map(f64::to_bits));
+        if !planner.iter().map(height).eq(detail.iter().map(height)) {
+            return Err(CHANGED.into());
+        }
+    }
     let checked = read(reader, session, &before, &expected.id)?;
     if checked.segments.is_empty() {
         return Err(UNVERIFIED.into());

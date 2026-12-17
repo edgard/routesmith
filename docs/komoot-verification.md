@@ -34,6 +34,8 @@ The [transport](../crates/adapters/src/komoot/transport.rs) targets `https://api
 
 Use only an explicitly authorized test mechanism restricted to the disposable account, exact tour IDs and selected operation. **Stop after the read-only probe if no such mechanism is available.** Never assign acceptance values to obtain a trial build. Do not retry an uncertain request, change its method or substitute another tour.
 
+The current test client can only read. If Komoot authorizes a live trial, the next engineering step is a separate local test client excluded from desktop and worker builds. Pin a numeric account and route, reject `active` and `first-private`, check private ownership and disabled scheduling, and hold the account writer lock through verification. Record the original state and pending operation durably before sending. Start with one title change. Check the result independently before authorizing a separate restore. Leave any uncertain result pending for reconciliation.
+
 | Trial, in order | Evidence required before proceeding |
 | --- | --- |
 | Title, description and both together | Each PATCH includes only the selected keys, `name` or `description`. Verify a new revision on the original ID, the exact new text, unchanged unselected fields and track. Restore each field separately and confirm the rider's original values. |
