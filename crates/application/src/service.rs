@@ -399,7 +399,11 @@ impl Desktop {
             token: token.clone(),
             intent,
         });
-        Preview { token, message }
+        Preview {
+            token,
+            title: None,
+            message,
+        }
     }
     pub fn prepare_grant(&self, scope: Scope) -> Result<Preview> {
         let s = self.checked(&scope)?;

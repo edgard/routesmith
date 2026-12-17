@@ -12,7 +12,18 @@ fn fields(requested: Vec<String>) -> Result<BTreeSet<Field>> {
         .collect()
 }
 
-fn preview(s: &Snapshot, plan: &Plan, unselected: usize, permanent: usize) -> String {
+pub struct RestoreSummary {
+    pub title: String,
+    pub details: String,
+}
+
+fn preview(
+    s: &Snapshot,
+    plan: &Plan,
+    unselected: usize,
+    permanent: usize,
+    resume: bool,
+) -> RestoreSummary {
     let mut count = 0;
     let mut touched = BTreeSet::new();
     let mut details = vec![];
@@ -48,13 +59,21 @@ fn preview(s: &Snapshot, plan: &Plan, unselected: usize, permanent: usize) -> St
     let field = if count == 1 { "field" } else { "fields" };
     let total = touched.len();
     let route = if total == 1 { "route" } else { "routes" };
-    format!(
-        "Restore {count} {field} on {total} {route}?\nRun {} · Account {}\n{} skipped · {unselected} unselected · {permanent} permanent removals excluded. No AI requests.\n\n{}",
-        plan.run.parent.as_deref().unwrap_or_default(),
-        s.account,
-        plan.skipped.len(),
-        details.join("\n")
-    )
+    let action = if resume {
+        "Resume restoring"
+    } else {
+        "Restore"
+    };
+    RestoreSummary {
+        title: format!("{action} {count} {field} on {total} {route}?"),
+        details: format!(
+            "Run {} · Account {}\n{} skipped · {unselected} unselected · {permanent} permanent removals excluded. No AI requests.\n\n{}",
+            plan.run.parent.as_deref().unwrap_or_default(),
+            s.account,
+            plan.skipped.len(),
+            details.join("\n")
+        ),
+    }
 }
 
 pub fn prepare_restore(
@@ -63,7 +82,7 @@ pub fn prepare_restore(
     run: &str,
     ids: Vec<String>,
     requested: Vec<String>,
-) -> Result<(Plan, String)> {
+) -> Result<(Plan, RestoreSummary)> {
     let mut plan = begin(store, s, "Restore")?;
     let source = s.history.iter().find(|r| r.id == run).ok_or(STALE)?;
     let fields = fields(requested)?;
@@ -117,7 +136,7 @@ pub fn prepare_restore(
     plan.ids =
         plan.journal
             .begin_restore(&s.account, run, &plan.run.id, &selected, archive, fresh)?;
-    let message = preview(s, &plan, unselected, source.deleted);
+    let message = preview(s, &plan, unselected, source.deleted, false);
     Ok((plan, message))
 }
 
@@ -127,7 +146,7 @@ pub fn prepare_resume(
     run: &str,
     ids: Vec<String>,
     requested: Vec<String>,
-) -> Result<(Plan, String)> {
+) -> Result<(Plan, RestoreSummary)> {
     let mut plan = begin(store, s, "Restore")?;
     let fields = fields(requested)?;
     if ids.is_empty() || fields.is_empty() {
@@ -211,7 +230,7 @@ pub fn prepare_resume(
     plan.journal
         .resume(&s.account, run, &approved, archive, &s.inventory.routes)?;
     plan.ids = approved.into_iter().collect();
-    let message = preview(s, &plan, unselected, 0);
+    let message = preview(s, &plan, unselected, 0, true);
     Ok((plan, message))
 }
 

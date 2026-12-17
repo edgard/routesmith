@@ -100,14 +100,16 @@ test('verified subset restores require a fresh exact confirmation and leave unre
       if (args[1].type !== 'restore') return preview
       return {
         ...(preview as object),
-        message:
-          'Restore 1 field on 1 route?\nRun 4fdbabff-f232-49eb-8e51-aebe10548a5a · Account 990001\nTitle: New name → Original name',
+        title: 'Restore 1 field on 1 route?',
+        message: 'Run 4fdbabff-f232-49eb-8e51-aebe10548a5a · Account 990001\nTitle: New name → Original name',
       }
     }
   })
   await act(page, 'Preview restore').click()
   await expect(act(page, 'Cancel')).toBeFocused()
-  await expect(dialog(page)).toHaveAccessibleDescription('Restore 1 field on 1 route?')
+  await expect(dialog(page)).toHaveAccessibleName('Restore 1 field on 1 route?')
+  await expect(dialog(page).getByRole('heading', { name: 'Restore 1 field on 1 route?' })).toBeVisible()
+  await expect(dialog(page)).toHaveAccessibleDescription('')
   await expect(dialog(page)).toContainText('Run 4fdbabff-f232-49eb-8e51-aebe10548a5a')
   await expect(dialog(page)).toContainText('Title: New name → Original name')
   await act(page, 'Restore changes').click()

@@ -468,9 +468,7 @@
       plan.type === 'remove'
         ? 'Delete the older copy?'
         : plan.type === 'restore'
-          ? plan.resume
-            ? 'Resume this restore?'
-            : 'Restore earlier values?'
+          ? (preview.title ?? (plan.resume ? 'Resume this restore?' : 'Restore earlier values?'))
           : 'Apply selected edits?'
     const label =
       plan.type === 'remove'

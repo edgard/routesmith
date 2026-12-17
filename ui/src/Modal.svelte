@@ -24,7 +24,7 @@
   const descriptionId = $props.id()
   // Keep the initial announcement short. The complete preview, including
   // identifiers and before/after values, stays in the dialog's reading order.
-  const introduction = $derived(description.split('\n', 1)[0])
+  const concise = $derived(description && !description.includes('\n') && description.length <= 160)
   let dialog: HTMLDialogElement
   let body: HTMLElement
   let content: HTMLElement
@@ -55,7 +55,7 @@
   class:wide
   class:compact
   aria-label={title}
-  aria-describedby={introduction && introduction.length <= 160 ? descriptionId : undefined}
+  aria-describedby={concise ? descriptionId : undefined}
   oncancel={(e) => {
     e.preventDefault()
     close()
@@ -70,9 +70,7 @@
     <div bind:this={content}>
       <div class="kicker muted">{eyebrow}</div>
       <h2 aria-live="polite">{title}</h2>
-      {#if description}
-        <p><span id={descriptionId}>{introduction}</span>{description.slice(introduction.length)}</p>
-      {/if}
+      {#if description}<p id={descriptionId}>{description}</p>{/if}
       {#if children}{@render children()}{/if}
     </div>
   </section>

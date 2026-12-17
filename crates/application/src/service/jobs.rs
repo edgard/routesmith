@@ -187,8 +187,10 @@ impl Desktop {
         } else {
             mutations::prepare_restore
         };
-        let (plan, message) = prepare(&self.store, &s, run, ids, fields)?;
-        Ok(self.preview(scope, Intent::Mutation(Box::new(plan)), message))
+        let (plan, summary) = prepare(&self.store, &s, run, ids, fields)?;
+        let mut preview = self.preview(scope, Intent::Mutation(Box::new(plan)), summary.details);
+        preview.title = Some(summary.title);
+        Ok(preview)
     }
     pub fn resolve(&self, scope: &Scope, run: &str, end: bool) -> Result<Run> {
         let (writer, s) = self.exclusive(scope)?;

@@ -131,7 +131,7 @@ export type Suggestion = {
 }
 export type Provider = 'ai' | 'nextgis'
 export type Tab = 'library' | 'automation' | 'connections'
-export type Preview = { token: string; message: string }
+export type Preview = { token: string; title?: string; message: string }
 export type Progress = {
   account: string
   job: string

@@ -322,7 +322,7 @@ fn restore_recovery_retains_preflight_skips_once_with_the_original_reason() -> T
             ids.clone(),
             fields(&["description"]),
         )?;
-        assert!(preview.contains("1 skipped"));
+        assert!(preview.details.contains("1 skipped"));
         let writer = store.writer()?;
         let result = catch_unwind(AssertUnwindSafe(|| {
             mutations::execute_with_events(
@@ -350,7 +350,7 @@ fn restore_recovery_retains_preflight_skips_once_with_the_original_reason() -> T
         let run = &interrupted.history[0];
         let skip = run.changes.iter().find(|c| c.id == ids[0]).unwrap();
         assert_eq!(skip.status, "skipped");
-        assert!(!skip.after.is_empty() && preview.contains(&skip.after));
+        assert!(!skip.after.is_empty() && preview.details.contains(&skip.after));
         if action == "resume" {
             let resume = restarted.prepare_restore(
                 scope(&interrupted),
@@ -899,7 +899,7 @@ fn restore_three_titles_from_six_edits_keeps_the_other_fields_until_expiry() -> 
     let preview =
         app.prepare_restore(scope(&current), &source.id, ids, fields(&["title"]), false)?;
     assert!(
-        preview.message.contains("3 fields on 3 routes")
+        preview.title.as_deref() == Some("Restore 3 fields on 3 routes?")
             && preview.message.contains("3 unselected")
     );
     app.confirm(&scope(&current), &preview.token, None)?;
@@ -988,10 +988,7 @@ fn review_only_issues_approved_fields_once_and_restores_them_separately() -> Tes
         fields(&["title"]),
         false,
     )?;
-    assert_eq!(
-        title.message.lines().next(),
-        Some("Restore 1 field on 1 route?")
-    );
+    assert_eq!(title.title.as_deref(), Some("Restore 1 field on 1 route?"));
     assert!(title.message.contains(&run));
     let restore = app.confirm(&scope(&changed), &title.token, None)?;
     let partial = state(&app);

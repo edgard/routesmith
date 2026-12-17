@@ -62,9 +62,9 @@
     await click(() => modal('Preview restore'))
     step = 7
     const restore = await waitFor(() => modal('Restore changes')?.closest('dialog'))
-    const summary = document.getElementById(restore.getAttribute('aria-describedby'))
     if (
-      summary?.textContent !== 'Restore 1 field on 1 route?' ||
+      restore.getAttribute('aria-label') !== 'Restore 1 field on 1 route?' ||
+      restore.hasAttribute('aria-describedby') ||
       !restore.textContent.includes('Run ') ||
       !restore.textContent.includes('Account ') ||
       document.activeElement !== modal('Cancel')

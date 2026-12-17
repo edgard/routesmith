@@ -216,7 +216,7 @@ The app SHALL support keyboard navigation, visible focus, accessible names and s
 - **WHEN** a rider opens Review, History, Full Auto, Settings, map services or a destructive confirmation at 1024 × 720 or 150% text
 - **THEN** the account, decision and primary and secondary actions remain accessible, a long dialog scrolls within the available viewport and the focused field stays visible above its action bar
 - **AND** a destructive confirmation starts on Cancel, exposes its description and lets the keyboard reach and scroll overflowing details even if they contain no controls
-- **AND** a restore announces the field and route counts before the initial action, keeping the complete run ID, account and field changes available in reading order
+- **AND** a restore uses the field and route counts in its visible heading and accessible dialog name so the reader announces them before Cancel, keeping the complete run ID, account and field changes available in reading order
 - **AND** opening and dismissing navigation or an overlay restores focus and does not change approvals
 
 #### Scenario: Resize or reduce motion
