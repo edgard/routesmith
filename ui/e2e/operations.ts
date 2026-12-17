@@ -243,7 +243,10 @@ export function installOperations() {
     } else if (a.type === 'resolve') {
       const target = s.history.find((r) => r.id === a.run)!
       target.status = a.end ? 'stopped' : 'paused'
-      for (const row of target.changes) row.status = a.end ? 'skipped' : 'prepared'
+      for (const row of target.changes) {
+        row.status = a.end ? 'skipped' : 'prepared'
+        if (a.end) row.after = ''
+      }
       return structuredClone(target)
     } else throw 'Unexpected operation ' + a.type
     s.history.unshift(run)

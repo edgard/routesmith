@@ -185,13 +185,27 @@ pub(super) fn publish(
         .filter(|op| op.state == State::Applied && matches!(op.intent, Intent::Remove { .. }))
         .count();
     run.pairs = exact_pairs(fresh, &s.organization).len();
+    // A restore can skip a field at preview without creating an inverse
+    // operation. Preserve its reason across Check status, Resume and End.
+    // Prefer current journal outcomes, but retain an explicit skip reason
+    // over the empty skipped row for a released inverse on Resume.
+    let prior = std::mem::take(&mut run.changes);
     run.changes = ops
         .iter()
         .flat_map(|op| rows(op, fresh))
         .chain(skipped.iter().cloned())
+        .chain(prior.into_iter().filter(|row| row.status == "skipped"))
         .collect();
+    fn order(row: &Change) -> (&str, &str, bool) {
+        (
+            &row.id,
+            &row.field,
+            row.status == "skipped" && row.after.is_empty(),
+        )
+    }
+    run.changes.sort_by(|a, b| order(a).cmp(&order(b)));
     run.changes
-        .sort_by(|a, b| (&a.id, &a.field).cmp(&(&b.id, &b.field)));
+        .dedup_by(|a, b| a.id == b.id && a.field == b.field);
     if ops.iter().any(|op| op.state == State::Pending) {
         run.status = "unresolved".into();
     } else if let Some((id, state)) = j.restore_status()

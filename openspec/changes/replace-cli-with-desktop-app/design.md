@@ -57,6 +57,7 @@ Use the Routesmith canvas, its cycling identity guidelines and the interactive p
 | Advanced · Models and pricing · Maps and location sharing | Endpoint-specific setup, privacy, local maps, rates and device paths |
 | Checks only · Deletion only · Withdraw during a run · Keep both | Independent scheduling, reversible edit categories and permission, temporary deferral and safe withdrawal |
 | Check status · Confirm exact scope · Verified restore · Remaining edits | Readback before explicit resume, archived route exception, partial restore and original-run link |
+| [History status check](https://doop.edgard.org/c/4NdXE81-e1?frame=CNRN9_Eh-G) | A read-only installation can inspect the original pending request for the connected account. Keep one run and its cost through restart. Check status can read the result but cannot resend, restore or delete. |
 | Empty · Offline · Archive map · By distance · Changed favorite | Persistent refresh outcomes, excluded routes, matching tracks and a named comparison reference |
 | Review in miles · Manual title · After removal · Review History | Queue membership and units, protected decisions, partial saves and the resulting field history |
 | Disconnect · Missing AI key · Remove key · Schedule status | Independent services, empty credentials, verified registration and binding changes |

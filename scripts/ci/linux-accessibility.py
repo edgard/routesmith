@@ -44,8 +44,8 @@ def walk(node, in_document=False):
         return
 
 
-def wait(name, *, focused=False, pressed=None, role=None):
-    deadline = time.monotonic() + 30
+def wait(name, *, focused=False, pressed=None, role=None, timeout=30):
+    deadline = time.monotonic() + timeout
     names = []
     reason = "absent"
     while time.monotonic() < deadline:
@@ -194,7 +194,7 @@ def expect_focus(name):
     announcement(name + " push button")
 
 
-def press(name, key_name="Return"):
+def focus(name):
     wait(name).queryComponent().grabFocus()
     control = wait(name, focused=True)
     if control.getRole() == ax.ROLE_TOGGLE_BUTTON:
@@ -207,7 +207,48 @@ def press(name, key_name="Return"):
         announcement(name)
     else:
         announcement(name + " push button")
+    return control
+
+
+def press(name, key_name="Return"):
+    focus(name)
     key(key_name)
+
+
+def choose_miles():
+    # Orca can consume single-letter shortcuts in browse mode. Ask WebKit
+    # for the named option rather than typing into a closed native select.
+    name = "Distance and elevation"
+    combo = focus(name)
+    for menu in combo:
+        if not menu or menu.getRole() != ax.ROLE_MENU:
+            continue
+        for index, option in enumerate(menu):
+            if not option or option.name != "Miles & feet":
+                continue
+            for select in (
+                lambda: menu.querySelection().selectChild(index),
+                lambda: option.queryAction().doAction(0),
+            ):
+                check_window()
+                try:
+                    select()
+                except Exception as error:
+                    # The WebKit/AT-SPI bridge may not implement one of these interfaces.
+                    print("WebKit option selection unavailable:", error, flush=True)
+                    continue
+                try:
+                    wait("Save changes", timeout=2)
+                except RuntimeError:
+                    continue
+                print("Selected Miles & feet via AT-SPI", flush=True)
+                return
+
+    # Some GTK versions expose the options only in the open native popup.
+    # Send the complete interaction to the focused combo on private Xvfb.
+    wait(name, focused=True)
+    check_window()
+    subprocess.run(["xdotool", "key", "--delay", "180", "space", "End", "Return"], check=True)
 
 
 def dismiss(first, origin):
@@ -307,9 +348,7 @@ key("Escape")
 expect_focus("Menu")
 key("Return")
 press("Settings")
-# Use the native select's type-ahead for Miles & feet. End may be bound
-# to scrolling or the screen reader instead of choosing the last option.
-press("Distance and elevation", "m")
+choose_miles()
 press("Save changes")
 press("Connections")
 press("Back to library")

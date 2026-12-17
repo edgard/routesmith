@@ -292,10 +292,14 @@
                 ? ' · Archived'
                 : ''}
             </p>
-            <p>
-              {change.before || 'Empty'} → {change.after ||
-                (['applied', 'restored'].includes(change.status) ? 'Empty' : 'Unverified')}
-            </p>
+            {#if change.status === 'skipped'}
+              <p>{change.after || 'No change was sent.'}</p>
+            {:else}
+              <p>
+                {change.before || 'Empty'} → {change.after ||
+                  (['applied', 'restored'].includes(change.status) ? 'Empty' : 'Unverified')}
+              </p>
+            {/if}
             {#if change.field === 'deletion' && change.status === 'applied'}<small
                 >Deletion cannot be undone.</small
               >{/if}

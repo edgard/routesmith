@@ -1,6 +1,18 @@
 //! Keep the system's window controls, input handling and accessibility tree.
 use tauri::{Context, Manager, Wry};
 
+// Request a specific client area for the manual screen reader walkthrough.
+// The OS can still constrain a decorated window on a smaller desktop.
+#[cfg(all(feature = "synthetic", not(feature = "smoke")))]
+fn preview_size(value: &str) -> Option<(f64, f64)> {
+    match value {
+        "1440x940" => Some((1440., 940.)),
+        "1280x800" => Some((1280., 800.)),
+        "1024x720" => Some((1024., 720.)),
+        _ => None,
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn set_application_name() {
     // When launched by Cargo, macOS has no application bundle to name the menu.
@@ -13,6 +25,12 @@ pub fn configure(context: &mut Context<Wry>) {
         if window.label != "main" {
             continue;
         }
+        #[cfg(all(feature = "synthetic", not(feature = "smoke")))]
+        if let Ok(preset) = std::env::var("ROUTESMITH_READER_SIZE")
+            && let Some(size) = preview_size(&preset)
+        {
+            (window.width, window.height) = size;
+        }
         #[cfg(target_os = "macos")]
         {
             window.title_bar_style = tauri::TitleBarStyle::Overlay;
@@ -23,6 +41,17 @@ pub fn configure(context: &mut Context<Wry>) {
         {
             window.visible = false;
         }
+    }
+}
+
+#[cfg(all(test, feature = "synthetic", not(feature = "smoke")))]
+#[test]
+fn only_walkthrough_sizes_can_override_the_offline_window() {
+    assert_eq!(preview_size("1440x940"), Some((1440., 940.)));
+    assert_eq!(preview_size("1280x800"), Some((1280., 800.)));
+    assert_eq!(preview_size("1024x720"), Some((1024., 720.)));
+    for unsupported in ["", "800x600", "1024x720px", "0x0"] {
+        assert_eq!(preview_size(unsupported), None);
     }
 }
 

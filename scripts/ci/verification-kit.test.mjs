@@ -58,6 +58,13 @@ kitTest('clean staging creates the script folders and archives only checksummed 
   assert.equal(result.status, 0, result.stderr)
   assert.equal(result.stdout.trim(), sha(readFileSync(zip)) + '  ' + name + '.zip')
   const extract = (file) => execFileSync('/usr/bin/unzip', ['-p', zip, name + '/' + file])
+  const instructions = extract('README.md').toString()
+  assert.match(
+    instructions,
+    /ROUTESMITH_READER_SIZE=1024x720&&set ROUTESMITH_READER_TEXT=150&&preview\\routesmith-desktop\.exe/,
+  )
+  assert.match(instructions, /1280x800 and 1440x940/)
+  assert.match(instructions, /both unit systems/)
   const manifest = extract('SHA256SUMS').toString().trim().split('\n')
   const entries = execFileSync('/usr/bin/unzip', ['-Z1', zip], { encoding: 'utf8' }).trim().split('\n')
   assert.equal(manifest.length, 12)
@@ -107,7 +114,12 @@ kitTest('the portable verifier rejects changed or unlisted files before launch',
   // PowerShell Core must reject the kit before any installation steps.
   const shellGuard = spawnSync(
     'pwsh',
-    ['-NoProfile', '-NonInteractive', '-Command', `$env:OS='Windows_NT'; & ./Verify.ps1 -DisposableWindows11`],
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `$env:OS='Windows_NT'; & ./Verify.ps1 -DisposableWindows11`,
+    ],
     { cwd: folder, encoding: 'utf8' },
   )
   assert.notEqual(shellGuard.status, 0)

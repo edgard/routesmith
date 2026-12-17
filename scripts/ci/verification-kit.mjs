@@ -107,6 +107,9 @@ Use a fresh disposable Windows 11 x64 desktop with WebView2 installed. Compare t
 The script installs and removes Routesmith for this user, leaving test markers in the private data directory. It creates a temporary task in a uniquely named Task Scheduler folder, checks the next run time, disables and reschedules the task, then removes the task and folder. It never starts the task or the Routesmith worker for a sync. If the check fails, record the error without elevating privileges. The script also checks UI Automation in the offline preview and runs the workflow in WebView2. It prints the report location in the temporary directory.
 
 After the automated checks, open preview\\routesmith-desktop.exe and use NVDA with the offline library. In the disposable profile, apply a contrast theme under Settings > Accessibility > Contrast themes. Return to the preview and verify that the title bar follows the system colors and that the title and window controls remain legible. Switch the contrast theme back to None and check that the green title bar returns. Record the results and discard the test profile afterward.`
+const preview = mac
+  ? `    ROUTESMITH_READER_SIZE=1024x720 ROUTESMITH_READER_TEXT=150 "./Routesmith Preview.app/Contents/MacOS/routesmith-desktop"`
+  : String.raw`    cmd.exe /d /c "set ROUTESMITH_READER_SIZE=1024x720&&set ROUTESMITH_READER_TEXT=150&&preview\routesmith-desktop.exe"`
 const walkthrough = readFileSync(join(root, 'docs/verification.md'), 'utf8')
   .split('\n')
   .filter((line) => /^[1-3]\. /.test(line))
@@ -119,6 +122,12 @@ Use a test display with at least 1440 × 940 logical pixels. These builds are un
 ${instructions}
 
 ## Manual screen reader checks
+
+Quit the preview between sessions. From the extracted kit folder, start the compact preview with 150% text and reduced motion using this command in ${mac ? 'Terminal' : 'Windows PowerShell'}. It affects only this launch.
+
+${preview}
+
+Repeat with 1280x800 and 1440x940. For standard text, replace 150 with 100. Allow extra space for desktop controls and record any size constrained by your display. In each session use Settings > Library & data > Distance and elevation to check both unit systems. Save changes and return to the library each time.
 
 ${walkthrough}
 

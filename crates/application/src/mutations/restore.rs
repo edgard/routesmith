@@ -128,17 +128,29 @@ pub fn prepare_resume(
 ) -> Result<(Plan, String)> {
     let mut plan = begin(store, s, "Restore")?;
     let fields = fields(requested)?;
+    if ids.is_empty() || fields.is_empty() {
+        return Err(EMPTY.into());
+    }
     let mut archive = BTreeSet::new();
     let mut unselected = 0;
     plan.run = s
         .history
         .iter()
-        .find(|r| r.id == run && r.parent.is_some())
+        .find(|r| r.id == run && r.parent.is_some() && r.status == "paused")
         .cloned()
         .ok_or(STALE)?;
     plan.run.status.clear();
     plan.run.message.clear();
+    // Keep earlier preview refusals visible without authorizing them.
+    plan.skipped.extend(
+        plan.run
+            .changes
+            .iter()
+            .filter(|row| row.status == "skipped" && !row.after.is_empty())
+            .cloned(),
+    );
     let mut approved = BTreeSet::new();
+    let mut stale = false;
     for (op_id, op) in &mut plan.journal.ops {
         if op.run != run || op.state != State::Prepared {
             continue;
@@ -151,24 +163,39 @@ pub fn prepare_resume(
             return Err(STALE.into());
         };
         let prior = changes(&op.before, desired);
-        if !ids.is_empty() && !ids.contains(&op.before.id) {
-            unselected += prior.len();
-            continue;
+        // Only narrow the private, unissued inverse. The source checkpoints
+        // remain available for a separate, explicitly reviewed restore.
+        let included = ids.contains(&op.before.id);
+        if !included || !fields.contains(&Field::Title) {
+            desired.title.clone_from(&op.before.title);
         }
-        if !fields.is_empty() {
-            if !fields.contains(&Field::Title) {
-                desired.title.clone_from(&op.before.title);
-            }
-            if !fields.contains(&Field::Description) {
-                desired.description.clone_from(&op.before.description);
-            }
-            if !fields.contains(&Field::Stops) {
-                desired.stops.clone_from(&op.before.stops);
-            }
+        if !included || !fields.contains(&Field::Description) {
+            desired.description.clone_from(&op.before.description);
+        }
+        if !included || !fields.contains(&Field::Stops) {
+            desired.stops.clone_from(&op.before.stops);
         }
         let narrowed = changes(&op.before, desired);
         unselected += prior.len() - narrowed.len();
         if narrowed.is_empty() {
+            continue;
+        }
+        // A changed checkpoint invalidates every selected field on that tour.
+        // Never rebase an inverse onto a rider's edit. Journal::resume still
+        // validates the exact remaining operations and their dependencies.
+        if current(&s.inventory.routes, &op.before.id) != Some(&op.before) {
+            stale = true;
+            for field in narrowed {
+                plan.skipped.push(Change {
+                    id: op.before.id.clone(),
+                    title: op.before.title.clone(),
+                    field: history::label(field).into(),
+                    before: history::value(&op.before, field),
+                    after: CHANGED_TOUR.into(),
+                    status: "skipped".into(),
+                    ..Default::default()
+                });
+            }
             continue;
         }
         if archived(&s.organization, &op.before.id) {
@@ -177,7 +204,7 @@ pub fn prepare_resume(
         approved.insert(op_id.clone());
     }
     if approved.is_empty() {
-        return Err(EMPTY.into());
+        return Err(if stale { CHANGED_TOUR } else { EMPTY }.into());
     }
     plan.journal
         .resume(&s.account, run, &approved, archive, &s.inventory.routes)?;
@@ -185,3 +212,6 @@ pub fn prepare_resume(
     let message = preview(s, &plan, unselected, 0);
     Ok((plan, message))
 }
+
+const CHANGED_TOUR: &str =
+    "The route changed or is no longer available. Review its current details.";

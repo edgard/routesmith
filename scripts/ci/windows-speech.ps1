@@ -71,26 +71,58 @@ function Test-Announcement([string]$Log, [int]$Offset, [string]$Name, [string]$R
     return $false
 }
 
-function Wait-Announcement([int]$Offset, [string]$Name, [string]$Role = '\bbutton\b') {
+function Wait-ReaderIdle {
+    # WebView2 can expose the next page before NVDA processes the events
+    # from closing its navigation drawer. Separate these focus transitions.
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        if (Test-Announcement (Read-ReaderLog) $Offset $Name $Role) {
+        $offset = (Read-ReaderLog).Length
+        Start-Sleep -Milliseconds 500
+        if (!(Test-Announcement (Read-ReaderLog) $offset '' '.')) { return }
+    } while ($timer.Elapsed.TotalSeconds -lt 4)
+    throw 'NVDA kept announcing changes while the offline page was settling.'
+}
+
+function Wait-Announcement([int]$Offset, [string]$Name, [string]$Role = '\bbutton\b', [string]$RefocusFrom) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $log = Read-ReaderLog
+        if (Test-Announcement $log $Offset $Name $Role) {
             # Print only the expected offline control name. The raw log is
             # local to this process and removed after the disposable run.
             $speechChecks.Count += 1
             Write-Host "NVDA speech verified for '$Name'."
             return
         }
+        # A newly mounted button can miss its first focus event in the
+        # WebView accessibility tree. Try one fresh transition from another
+        # button on that page. Never retry a toggle, invocation or dialog.
+        if ($RefocusFrom -and $timer.Elapsed.TotalSeconds -ge 4) {
+            Write-Host "Repeating the focus transition to '$Name' from '$RefocusFrom'."
+            $anchor = Wait-RoutesmithControl $RefocusFrom
+            $anchor.SetFocus()
+            Wait-ReaderIdle
+            if (!$anchor.Current.HasKeyboardFocus) { throw "Could not move focus to '$RefocusFrom'." }
+            $target = Wait-RoutesmithControl $Name
+            $offset = (Read-ReaderLog).Length
+            $target.SetFocus()
+            $RefocusFrom = $null
+            continue
+        }
         Start-Sleep -Milliseconds 125
     } while ($timer.Elapsed.TotalSeconds -lt 15)
-    throw "No fresh NVDA speech sequence for '$Name'."
+    $anySpeech = Test-Announcement $log $Offset '' '.'
+    $hasName = Test-Announcement $log $Offset $Name '.'
+    $hasRole = Test-Announcement $log $Offset '' $Role
+    throw "No fresh NVDA speech sequence for '$Name'. Speech=$anySpeech Name=$hasName Role/State=$hasRole."
 }
 
-function Confirm-SpokenButton([string]$Name, [switch]$Press) {
+function Confirm-SpokenButton([string]$Name, [switch]$Press, [string]$RefocusFrom) {
     $element = Wait-RoutesmithControl $Name
+    Wait-ReaderIdle
     $offset = (Read-ReaderLog).Length
     $element.SetFocus()
-    Wait-Announcement $offset $Name
+    Wait-Announcement $offset $Name -RefocusFrom $RefocusFrom
     if (!$element.Current.HasKeyboardFocus) { throw "Focus left '$Name'." }
     if ($Press) { $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
 }
@@ -102,16 +134,17 @@ function Invoke-RoutesmithSpeechCheck {
     $null = Wait-RoutesmithControl 'Refresh'
     Confirm-SpokenButton ("View River meadows Road cycling " + [char]0x00b7 + " Tyniec")
     Invoke-RoutesmithButton 'Settings' -Navigation
-    Confirm-SpokenButton 'Automation' -Press
+    Confirm-SpokenButton 'Automation' -Press -RefocusFrom 'Open library'
     Confirm-SpokenButton 'How it works'
     Invoke-RoutesmithButton 'Full Auto' -Navigation
-    Confirm-SpokenButton 'Run Full Auto'
+    Confirm-SpokenButton 'Run Full Auto' -RefocusFrom 'Manage automation'
     Invoke-RoutesmithButton 'Library' -Navigation
-    Confirm-SpokenButton ("Analyze routes" + [char]0x2026) -Press
+    Confirm-SpokenButton ("Analyze routes" + [char]0x2026) -Press -RefocusFrom 'Refresh'
     Confirm-SpokenButton 'Preview suggestions' -Press
     Invoke-RoutesmithButton 'Review 8 routes'
     $null = Wait-RoutesmithControl 'Inspect distance along route' -Role ([System.Windows.Automation.ControlType]::Slider)
     $title = Wait-RoutesmithControl 'Title' -Role ([System.Windows.Automation.ControlType]::CheckBox)
+    Wait-ReaderIdle
     $offset = (Read-ReaderLog).Length
     $title.SetFocus()
     Wait-Announcement $offset 'Title' '(?=.*\bcheck\s*box\b)(?=.*(?<!not )\bchecked\b)'
@@ -130,12 +163,14 @@ function Invoke-RoutesmithSpeechCheck {
 
     # The dialog and its caller must restore focus themselves. Never send
     # keyboard input to the desktop or invoke the commit action in the dialog.
-    $offset = (Read-ReaderLog).Length
     $apply = Wait-RoutesmithControl 'Apply 2 edits'
+    Wait-ReaderIdle
+    $offset = (Read-ReaderLog).Length
     $apply.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $cancel = Wait-RoutesmithControl 'Cancel'
     Wait-Announcement $offset 'Cancel'
     if (!$cancel.Current.HasKeyboardFocus) { throw 'Cancel did not receive focus.' }
+    Wait-ReaderIdle
     $offset = (Read-ReaderLog).Length
     $cancel.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Announcement $offset 'Apply 2 edits'

@@ -66,39 +66,81 @@ func shortcut(_ key: CGKeyCode, _ flags: CGEventFlags) throws {
     }
 }
 
-func voiceOver() -> Bool { NSWorkspace.shared.isVoiceOverEnabled }
+func readers() -> [NSRunningApplication] {
+    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.VoiceOver")
+}
+
+func voiceOver() -> Bool { NSWorkspace.shared.isVoiceOverEnabled || !readers().isEmpty }
 
 func startReader() throws {
     guard hosted, !voiceOver() else { throw Failure("Expected a fresh hosted desktop") }
-    try shortcut(96, [.maskCommand]) // Command-F5.
-    let ready = poll(15) {
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.VoiceOver") {
+    // The virtual keyboard can swallow Command-F5. Launch the same system
+    // app directly on this disposable Mac, without changing preferences.
+    let url = URL(fileURLWithPath: "/System/Library/CoreServices/VoiceOver.app")
+    NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
+        if let error { print("VoiceOver launch error code", (error as NSError).code) }
+    }
+    var started: Date?
+    let ready = poll(30) {
+        for app in readers() where app.isFinishedLaunching {
             let root = AXUIElementCreateApplication(app.processIdentifier)
             if let start = inWindows(root, "Use VoiceOver") {
                 AXUIElementPerformAction(start, kAXPressAction as CFString)
+                started = nil
                 return false
             }
+            if started == nil { started = Date() }
+            if let started, Date().timeIntervalSince(started) >= 3 { return true }
         }
-        return voiceOver()
+        return false
     }
     guard ready else { throw Failure("No VoiceOver session started on this Mac") }
 }
 
 func confirmPhrase(_ app: NSRunningApplication, _ expected: String) throws {
     guard hosted, app.isActive, voiceOver() else { throw Failure("Lost the hosted preview or VoiceOver") }
-    // Ask VoiceOver to describe the keyboard focus, then use Apple's
-    // VO-Shift-C command. Never inspect a value from a previous clipboard.
-    try shortcut(118, [.maskControl, .maskAlternate]) // VO-F4.
-    Thread.sleep(forTimeInterval: 1.2)
-    guard app.isActive, voiceOver() else { throw Failure("Lost focus before the speech check") }
-    let board = NSPasteboard.general
-    let reset = board.clearContents()
-    defer { board.clearContents() }
-    try shortcut(8, [.maskControl, .maskAlternate, .maskShift])
-    guard poll(3, { board.changeCount != reset }), app.isActive, voiceOver(),
-          board.string(forType: .string)?.localizedCaseInsensitiveContains(expected) == true
-    else { throw Failure("VoiceOver did not confirm " + expected) }
-    print("VoiceOver confirmed " + expected)
+    // The hosted image may already permit VoiceOver's last phrase command.
+    // Only compare against the expected synthetic control. No raw phrases
+    // or AppleScript error text ever enter the logs.
+    let phrase = NSAppleScript(source: """
+        with timeout of 3 seconds
+            tell application "VoiceOver" to return content of last phrase
+        end timeout
+        """)
+    func matched() -> Bool {
+        guard app.isActive, voiceOver() else { return false }
+        var error: NSDictionary?
+        return phrase?.executeAndReturnError(&error).stringValue?
+            .localizedCaseInsensitiveContains(expected) == true
+    }
+    func copiedPhraseMatches() throws -> Bool {
+        // Fall back to Copy Last Phrase where AppleScript is unavailable.
+        // Never inspect a value from a previous clipboard.
+        guard app.isActive, voiceOver() else { throw Failure("Lost focus before the speech check") }
+        let board = NSPasteboard.general
+        let reset = board.clearContents()
+        defer { board.clearContents() }
+        try shortcut(8, [.maskControl, .maskAlternate, .maskShift])
+        guard poll(2, { board.changeCount != reset }), app.isActive, voiceOver() else { return false }
+        return board.string(forType: .string)?.localizedCaseInsensitiveContains(expected) == true
+    }
+    // Report keyboard focus. If a freshly loaded document is still being
+    // announced, move the VoiceOver cursor to that focus and ask again.
+    let vo: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
+    for attempt in 0...1 {
+        guard app.isActive, voiceOver() else { throw Failure("Lost focus before the speech check") }
+        if attempt == 1 {
+            try shortcut(118, vo.union(.maskShift)) // VO-Shift-F4.
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        try shortcut(118, vo) // VO-F4.
+        Thread.sleep(forTimeInterval: 1.2)
+        if try matched() || copiedPhraseMatches() {
+            print("VoiceOver confirmed " + expected)
+            return
+        }
+    }
+    throw Failure("VoiceOver did not confirm " + expected)
 }
 
 func exercise(_ executable: URL, speech: Bool) throws {
@@ -113,6 +155,8 @@ func exercise(_ executable: URL, speech: Bool) throws {
         "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
         "NO_PROXY": "localhost,127.0.0.1", "ROUTESMITH_READER_TEXT": "150",
     ]
+    let preset = speech ? nil : ProcessInfo.processInfo.environment["ROUTESMITH_READER_SIZE"]
+    if let preset { child.environment?["ROUTESMITH_READER_SIZE"] = preset }
     try child.run()
     defer {
         if child.isRunning { child.terminate() }
@@ -124,17 +168,34 @@ func exercise(_ executable: URL, speech: Bool) throws {
         application = NSRunningApplication(processIdentifier: child.processIdentifier)
         return application != nil && inWindows(root, "Open offline library") != nil
     }), let app = application else { throw Failure("No offline WebKit preview appeared") }
+    if let preset {
+        guard poll(5, {
+            guard let window = (read(root, "AXWindows") as? [AXUIElement])?.first,
+                  let value = read(window, "AXSize"), CFGetTypeID(value) == AXValueGetTypeID()
+            else { return false }
+            var size = CGSize.zero
+            guard AXValueGetValue(value as! AXValue, .cgSize, &size) else { return false }
+            return "\(Int(size.width))x\(Int(size.height))" == preset
+        }) else { throw Failure("Decorated preview did not reach the requested size") }
+        print("Verified native Mac overlay size " + preset)
+    }
 
     var started = false
     defer {
-        if started && voiceOver() { try? shortcut(96, [.maskCommand]) }
+        if started && hosted {
+            for reader in readers() { reader.terminate() }
+        }
     }
     if speech {
+        guard hosted, !voiceOver() else { throw Failure("Expected a fresh hosted desktop") }
         started = true
         try startReader()
     }
     app.activate(options: [.activateAllWindows])
-    if speech && !poll(8, { app.isActive }) { throw Failure("Offline app not active") }
+    if speech && !poll(2, { app.isActive }) {
+        AXUIElementSetAttributeValue(root, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        guard poll(6, { app.isActive }) else { throw Failure("Offline app not active") }
+    }
     func control(_ name: String) throws -> AXUIElement {
         var match: AXUIElement?
         guard poll(10, {

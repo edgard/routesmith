@@ -255,6 +255,247 @@ fn interrupted_restore_reconciles_pending_readback_and_completed_checkpoint() ->
 }
 
 #[test]
+fn restore_recovery_retains_preflight_skips_once_with_the_original_reason() -> Test {
+    for action in ["check", "end", "resume"] {
+        let (app, s) = setup();
+        let store = store(&s);
+        let mut edits = s.inventory.routes[..3].to_vec();
+        for r in &mut edits {
+            r.description = format!("Notes for {}", r.id);
+        }
+        let ids = edits.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        let (plan, _) = mutations::prepare(&store, &s, "Review", edits, vec![])?;
+        let source = mutations::execute(
+            &store,
+            &store.writer()?,
+            &s,
+            plan,
+            || false,
+            |_, _| {},
+            &Run::default(),
+        )?;
+        // The first tour was edited outside Routesmith after the original
+        // save. Preview skips it without creating an inverse operation.
+        let mut journal: serde_json::Value = store.read(&s.account, Record::Journal)?.unwrap();
+        journal["provider"][0]["revision"] = "external".into();
+        journal["provider"][0]["description"] = "Rider notes".into();
+        store
+            .writer()?
+            .write(&s.account, Record::Journal, &journal)?;
+        app.refresh(&scope(&state(&app)), false, |_| {})?;
+        let fresh = state(&app);
+        let (plan, preview) = mutations::prepare_restore(
+            &store,
+            &fresh,
+            &source.id,
+            ids.clone(),
+            fields(&["description"]),
+        )?;
+        assert!(preview.contains("1 skipped"));
+        let writer = store.writer()?;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            mutations::execute_with_events(
+                &store,
+                &writer,
+                &fresh,
+                plan,
+                || action != "check",
+                |phase, _, _| {
+                    if phase == "Preflight" && action == "check" {
+                        panic!("simulate interrupted restore");
+                    }
+                },
+                &Run::default(),
+            )
+        }));
+        drop(writer);
+        if action == "check" {
+            assert!(result.is_err());
+        } else {
+            assert_eq!(result.unwrap()?.status, "paused");
+        }
+        let restarted = app.reopen();
+        let interrupted = state(&restarted);
+        let run = &interrupted.history[0];
+        let skip = run.changes.iter().find(|c| c.id == ids[0]).unwrap();
+        assert_eq!(skip.status, "skipped");
+        assert!(!skip.after.is_empty() && preview.contains(&skip.after));
+        if action == "resume" {
+            let resume = restarted.prepare_restore(
+                scope(&interrupted),
+                &run.id,
+                ids[1..].to_vec(),
+                fields(&["description"]),
+                true,
+            )?;
+            assert!(resume.message.contains("1 skipped"));
+            assert!(resume.message.contains(&skip.after));
+            restarted.confirm(&scope(&interrupted), &resume.token, None)?;
+        } else {
+            restarted.resolve(&scope(&interrupted), &run.id, action == "end")?;
+        }
+        let after = state(&restarted);
+        let recovered = &after.history[0];
+        assert_eq!(recovered.id, run.id);
+        assert_eq!(recovered.changes.len(), 3, "{action}");
+        assert!(recovered.changes.contains(skip), "{action}");
+        assert_eq!(recovered.updated, if action == "resume" { 2 } else { 0 });
+        assert!(recovered.message.contains(if action == "end" {
+            "3 skipped"
+        } else {
+            "1 skipped"
+        }));
+        assert_eq!(route(&after, &ids[0]).description, "Rider notes");
+    }
+    Ok(())
+}
+
+#[test]
+fn resume_skips_changed_tours_and_only_restores_the_confirmed_archived_field() -> Test {
+    let (app, s) = setup();
+    let store = store(&s);
+    let mut edits = s.inventory.routes[..4].to_vec();
+    for r in &mut edits {
+        r.title = format!("New title {}", r.id);
+        r.description = format!("Notes for {}", r.id);
+    }
+    let ids = edits.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    let (plan, _) = mutations::prepare(&store, &s, "Review", edits, vec![])?;
+    let source = mutations::execute(
+        &store,
+        &store.writer()?,
+        &s,
+        plan,
+        || false,
+        |_, _| {},
+        &Run::default(),
+    )?;
+    let edited = state(&app);
+    let restore = app.prepare_restore(
+        scope(&edited),
+        &source.id,
+        ids[..3].to_vec(),
+        fields(&["title", "description"]),
+        false,
+    )?;
+    let pause = |progress: routesmith_application::Progress| {
+        if !progress.finished {
+            app.stop(&progress.account, &progress.job).unwrap();
+        }
+    };
+    let run = app.confirm_with_progress(&scope(&edited), &restore.token, None, pause)?;
+    let paused = state(&app);
+    assert_eq!(paused.history[0].status, "paused");
+    let resume = |s: &Snapshot| {
+        app.prepare_restore(
+            scope(s),
+            &run,
+            vec![ids[0].clone(), ids[1].clone(), ids[3].clone()],
+            fields(&["title"]),
+            true,
+        )
+    };
+    // Archive changes invalidate the old preview. The next one must explicitly
+    // name the archived tour, including the field that would be restored.
+    let original = resume(&paused)?;
+    app.edit(
+        &scope(&paused),
+        Edit::Archive {
+            ids: vec![ids[1].clone()],
+            value: true,
+        },
+    )?;
+    assert!(app.confirm(&scope(&paused), &original.token, None).is_err());
+    let archived = state(&app);
+    let prior = resume(&archived)?;
+    assert!(prior.message.contains("archived, will remain archived"));
+    // A provider change after preview must invalidate confirmation. Only a
+    // fresh preview can offer a narrower restore with a reason for the skip.
+    let mut journal: serde_json::Value = store.read(&s.account, Record::Journal)?.unwrap();
+    journal["provider"][0]["revision"] = "external".into();
+    journal["provider"][0]["description"] = "Rider notes".into();
+    store
+        .writer()?
+        .write(&s.account, Record::Journal, &journal)?;
+    assert!(app.confirm(&scope(&archived), &prior.token, None).is_err());
+    assert_eq!(state(&app).history[0].status, "paused");
+    app.refresh(&scope(&state(&app)), false, |_| {})?;
+    let refreshed = state(&app);
+    let narrowed = resume(&refreshed)?;
+    assert!(narrowed.message.contains("1 skipped"));
+    assert!(narrowed.message.contains("changed"));
+    assert!(narrowed.message.contains("archived, will remain archived"));
+    assert!(
+        narrowed
+            .message
+            .contains(&format!("title: New title {}", ids[1]))
+    );
+    assert!(!narrowed.message.contains("description:"));
+    for i in [2, 3] {
+        assert!(!narrowed.message.contains(&format!("New title {}", ids[i])));
+    }
+    app.cancel(&narrowed.token);
+    assert_eq!(state(&app).history[0].status, "paused");
+    for (routes, requested) in [
+        (vec![ids[0].clone()], fields(&["title"])),
+        (vec![ids[3].clone()], fields(&["title"])),
+        (Vec::new(), fields(&["title"])),
+        (vec![ids[1].clone()], Vec::new()),
+    ] {
+        assert!(
+            app.prepare_restore(scope(&refreshed), &run, routes, requested, true)
+                .is_err()
+        );
+    }
+    assert_eq!(
+        mutations::fixture(&store, &s.account)?,
+        refreshed.inventory.routes
+    );
+    // Once confirmed, even a second interruption followed by the rider
+    // reverting the stale tour cannot expand the narrowed approval.
+    let accepted = resume(&refreshed)?;
+    app.confirm_with_progress(&scope(&refreshed), &accepted.token, None, pause)?;
+    let narrowed = state(&app);
+    assert_eq!(narrowed.history[0].status, "paused");
+    assert_eq!(narrowed.inventory.routes, refreshed.inventory.routes);
+    let mut journal: serde_json::Value = store.read(&s.account, Record::Journal)?.unwrap();
+    journal["provider"][0] = serde_json::to_value(&edited.inventory.routes[0])?;
+    store
+        .writer()?
+        .write(&s.account, Record::Journal, &journal)?;
+    app.refresh(&scope(&state(&app)), false, |_| {})?;
+    let reverted = state(&app);
+    let approved = app.prepare_restore(
+        scope(&reverted),
+        &run,
+        ids.clone(),
+        fields(&["title", "description"]),
+        true,
+    )?;
+    assert!(approved.message.contains("archived, will remain archived"));
+    assert!(!approved.message.contains("description:"));
+    assert_eq!(app.confirm(&scope(&reverted), &approved.token, None)?, run);
+    let done = state(&app);
+    let result = &done.history[0];
+    assert_eq!(result.updated, 1);
+    assert_eq!(result.changes.len(), 2);
+    let skip = result.changes.iter().find(|c| c.id == ids[0]).unwrap();
+    assert_eq!((&*skip.field, &*skip.status), ("title", "skipped"));
+    assert!(skip.after.contains("changed") && approved.message.contains(&skip.after));
+    assert!(result.message.contains("1 skipped") && result.message.contains("6 unselected"));
+    assert!(done.organization.assignments[&ids[1]].archived);
+    assert_eq!(route(&done, &ids[1]).title, route(&s, &ids[1]).title);
+    assert_eq!(
+        route(&done, &ids[1]).description,
+        route(&edited, &ids[1]).description
+    );
+    for i in [0, 2, 3] {
+        assert_eq!(route(&done, &ids[i]), route(&reverted, &ids[i]));
+    }
+    Ok(())
+}
+
+#[test]
 fn withdrawal_and_regrant_never_extend_the_current_job_or_retract_a_sent_removal() -> Test {
     for sent in [false, true] {
         let (app, s) = setup();

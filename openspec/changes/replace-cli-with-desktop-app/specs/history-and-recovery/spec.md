@@ -81,6 +81,11 @@ The system MUST record each mutation durably before sending it, link actual veri
 - **THEN** History revalidates the original account, batch, route, operation, field and before/after checkpoints and offers only remaining approved edits
 - **AND** changed fields are skipped, newly eligible edits and other titles stay excluded, and no unrelated maintenance follows
 
+#### Scenario: Preserve skips across interrupted restores
+- **WHEN** a restore preview skips a changed field and a different eligible field is interrupted
+- **THEN** checking status, resuming or ending that restore keeps the original skip and its reason once in the run details
+- **AND** the skipped field remains outside the approved work even if its value later changes back
+
 #### Scenario: Archive while a restore is paused
 - **WHEN** remaining approved work includes a now-archived route
 - **THEN** only an explicit History confirmation naming the archived route and the verified field scope can authorize the remote restore and the route stays archived
