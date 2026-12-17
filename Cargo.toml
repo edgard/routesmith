@@ -3,7 +3,7 @@ members = ["crates/domain", "crates/application", "crates/adapters", "crates/wor
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "3.0.0-rc.1"
 edition = "2024"
 license = "MIT"
 
@@ -16,6 +16,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 tempfile = "3"
 chrono = { version = "0.4", features = ["serde"] }
+rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 url = "2"
 sha2 = "0.10"
 

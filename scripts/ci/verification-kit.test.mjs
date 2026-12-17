@@ -14,13 +14,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { desktop } from './version.mjs'
 
 // The kit assembler uses the Mac build host's zip tools. Work in a throwaway
 // repository layout with inert stand-ins for every executable and library.
 const kitTest = existsSync('/usr/bin/zip') && existsSync('/usr/bin/unzip') ? test : test.skip
 const repo = fileURLToPath(new URL('../..', import.meta.url))
 const name = 'Routesmith-Windows-11-x64-checks'
-const installer = 'Routesmith_0.1.0_x64-setup.exe'
+const installer = desktop.installers['windows-2025']
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
 function fixture(t) {
@@ -29,6 +30,8 @@ function fixture(t) {
   const cli = 'scripts/ci/verification-kit.mjs'
   for (const file of [
     cli,
+    'package.json',
+    'scripts/ci/version.mjs',
     'docs/verification.md',
     'crates/application/src/schedule/native/task.ps1',
     'scripts/ci/install-smoke.ps1',
@@ -59,6 +62,7 @@ kitTest('clean staging creates the script folders and archives only checksummed 
   assert.equal(result.stdout.trim(), sha(readFileSync(zip)) + '  ' + name + '.zip')
   const extract = (file) => execFileSync('/usr/bin/unzip', ['-p', zip, name + '/' + file])
   const instructions = extract('README.md').toString()
+  assert(extract('Verify.ps1').toString().includes(`$installer = '${installer}'`))
   assert.match(instructions, /can change and delete real Komoot routes\. Keep it signed out/)
   assert.match(instructions, /Use only the separate offline preview for interactive checks/)
   assert.match(

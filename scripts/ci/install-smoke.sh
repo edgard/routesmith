@@ -79,6 +79,7 @@ case "$RUNNER_OS" in
       fi
     done
     [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == org.routesmith.desktop ]]
+    [[ $(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist") == 14.0 ]]
     if $portable; then
       probe="$RUNNER_TEMP/bin/visible-window"
     else

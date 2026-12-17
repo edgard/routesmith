@@ -30,7 +30,8 @@ jobs:
         id: voiceover
         if: >-
           runner.os == 'macOS' && runner.environment == 'github-hosted' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/codex-desktop-verification'
+          ((github.event_name == 'push' && github.ref == 'refs/heads/codex-desktop-verification') ||
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'))
         env:
           ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
         run: |
@@ -94,7 +95,7 @@ jobs:
           NO_PROXY: localhost,127.0.0.1,::1
         run: |
           npm run check
-          node --test scripts/ci/acceptance.test.mjs scripts/ci/verification-kit.test.mjs
+          node --test scripts/ci/*.test.mjs
           npm test
           npm run build
           npm run test:ui
@@ -176,7 +177,8 @@ jobs:
       - name: Confirm NVDA speech sequences on the offline Windows preview
         if: >-
           runner.os == 'Windows' && runner.environment == 'github-hosted' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/codex-desktop-verification'
+          ((github.event_name == 'push' && github.ref == 'refs/heads/codex-desktop-verification') ||
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'))
         shell: powershell
         timeout-minutes: 8
         env:

@@ -1,10 +1,12 @@
 # Desktop verification
 
+**3.0.0-rc.1 is the first desktop release candidate.** The minimum macOS version is 14.0 on both architectures. Measurements and linked runs below describe the builds and environments tested at the time. Check the [release guide](release.md) and the results for the candidate commit before distributing an installer.
+
 ## Local results
 
 The desktop tests use generated tracks, disposable storage and controlled responses. First-launch checks use empty profiles. A separate [local, read-only Komoot preflight](komoot-verification.md) confirmed ownership, itinerary, track, a title-only request built in memory and unchanged inventory and tour details after a second read. The tested route had a pending update and its timeline could not be matched one-to-one with the planner path. Stop saves correctly remained unavailable.
 
-The subsequent authorized adapter trial at [39cabba](https://github.com/edgard/routesmith/commit/39cabba59c88db771cbb44f54bf715fae62fca7a) verified a live title change and restoration. Description, stop and deletion requests have only been exercised against controlled responses. The standard desktop and worker include all operations. Each action still depends on the rider's decision and fresh route evidence.
+The subsequent authorized adapter trial at [39cabba](https://github.com/edgard/routesmith/commit/39cabba59c88db771cbb44f54bf715fae62fca7a) verified a live title change and restoration. The [candidate trial](komoot-verification.md#candidate-evidence-from-17-december-2026) verified description and combined text changes, a custom waypoint, restores, checks-only Full Auto and deletion of one disposable duplicate. Linked Highlight writes still need positive live coverage. The standard desktop and worker include all operations. Each action depends on the rider's decision and fresh route evidence.
 
 The GPX export and planner returned the same coordinates in the same order with different height profiles. The adapter binds both profiles, including missing values, to the verified route. It preserves planner elevations when available, fills absent values only from GPX and checks both independent series on reread. The full edit document must also agree with the separate track response on each planner height, including whether the field is null or absent. No coordinate or elevation tolerance is applied.
 
@@ -18,6 +20,16 @@ The GPX export and planner returned the same coordinates in the same order with 
 Current unsigned installers can save real changes. Keep installer smoke tests signed out. The local Preview uses a disposable provider. The unsigned Mac kit uses a preview built with `--no-sign`. There is no distribution signing identity, notarization or published release here.
 
 The Mac worker confirmed that the empty profile had no registered daily job. The installed Linux worker correctly returned a failure when the user session bus was absent. The identical packaged worker confirmed the absence of both service and timer on a private systemd user session. These checks created neither a schedule nor a profile.
+
+### Desktop profile reopen
+
+The [reopen regression test](../crates/application/tests/upgrade.rs) passed with a disposable desktop profile. The first session saved a folder assignment, a reviewed title edit, preferences, a simulated daily registration and separate automatic deletion permission. Two subsequent sessions retained the library, History, preferences, grant and the same registration revision. Neither session started work or accepted the discarded session’s pending removal token. A fresh restore preview for the verified title still succeeded.
+
+Run `cargo test --frozen -p routesmith-application --features synthetic --test upgrade` to repeat the check. It uses one build throughout and leaves the operating system scheduler untouched. An upgrade from a previous desktop binary remains untested.
+
+### Privacy and approval checks
+
+The [settings scenarios](../ui/e2e/settings.spec.ts) cover NextGIS links in all four ordinary endpoint fields. The expected behavior is a disabled save action, no link in the consent label and a prompt to use the secure NextGIS field. Other cases simulate changing the account or destination during a combined model and key save, and changing location sharing while an automation draft is open. The [maintenance scenarios](../ui/e2e/maintenance.spec.ts) require a new review if another window grants deletion while Full Auto is awaiting confirmation.
 
 ### Native window checks
 
@@ -59,7 +71,7 @@ The local `target/verification` folder contains the test ZIPs, rendered layouts 
 
 | Test environment | Entry point | Automated coverage |
 | --- | --- | --- |
-| Intel or Apple silicon Mac, macOS 14 or newer | `Verify.command` | Temporary install, stable window, worker check, removal, retained files, native WebKit workflow and layouts |
+| Intel or Apple silicon Mac, macOS 14.0 or newer | `Verify.command` | Temporary install, stable window, worker check, removal, retained files, native WebKit workflow and layouts |
 | Fresh disposable Windows 11 x64 user with WebView2, unelevated Windows PowerShell | `.\Verify.ps1 -DisposableWindows11` | Current-user setup, WebView2 launch, uninstall, retained files, temporary Task Scheduler registration, UI Automation and native layout checks |
 
 Use an interactive display that can show 1440 × 940 logical pixels. Run the Windows checks before opening the preview. The installer check refuses an existing profile and leaves test files to verify retention. Both runners print a report location and require explicit confirmation of nine workflow steps and 12 completed layouts. Keep these reports private. Follow the enclosed screen reader walkthrough separately. An automated pass does not certify screen reader output, live service behavior or a connected build.
@@ -94,7 +106,9 @@ The browser suite checks the accessibility tree, keyboard input, reduced motion 
 
 Run `node scripts/ci/package.mjs` on each target after installing prerequisites. The Mac build needs both Apple Rust targets. The native Windows build uses MSVC. Outputs go to `target/<target>/release/bundle`. The [checks workflow](../.github/workflows/check.yml) tests the two Mac architectures, Windows and Ubuntu, with synthetic and default Rust features. Each job requires the offline PATCH, PUT and DELETE test to execute and pass.
 
-The [package workflow](../.github/workflows/package.yml) runs alongside the checks on pushes to `codex-desktop-verification`. Unsigned connected installers pass to fresh hosted machines for clean installation and removal tests and expire after one day. Manual runs require the checks to pass first and keep installers for seven days. Neither path publishes a release. Check both workflows for the same commit before using an artifact.
+The [package workflow](../.github/workflows/package.yml) runs alongside the checks on pushes to `codex-desktop-verification`. Installers pass to fresh hosted machines for clean installation and removal tests and expire after one day. Manual package runs require the checks to pass first and keep installers for seven days. Check both workflows for the same commit before using an artifact.
+
+After the installer checks on a verification branch push, the `candidate-signature` job uses Cosign to sign and verify `SHA256SUMS`. It uploads `SHA256SUMS.sigstore.json` separately. The signature authenticates the manifest for that workflow and commit. The installers lack platform code-signing certificates and macOS notarization. Publishing requires a manual [release workflow](../.github/workflows/release.yml) run from `master` with publication enabled and an existing matching tag. See [release verification](release.md) for the distinct candidate and release identities.
 
 Test the account-free workflow with Preview. To verify the standard app, use an isolated profile and follow the [Komoot verification guide](komoot-verification.md). A previously registered checks-only worker cannot silently begin editing routes. Review the current policy and register a new job in Automation to use Daily sync.
 

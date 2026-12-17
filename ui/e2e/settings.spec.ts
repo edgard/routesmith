@@ -256,6 +256,93 @@ test('keys remain masked, isolated per destination, preserved when blank and rem
   await expect(button(page, 'Remove…')).toBeVisible()
 })
 
+test('personal NextGIS links cannot become public service addresses or consent labels', async ({ page }) => {
+  await connections(page)
+  const dialog = page.getByRole('dialog')
+  const check = async (label: string, address: string) => {
+    const input = field(page, label)
+    const original = await input.inputValue()
+    await input.fill(address)
+    await expect(dialog.getByRole('alert')).toContainText('secure NextGIS field')
+    await expect(button(page, 'Save settings')).toBeDisabled()
+    await expect(dialog).not.toContainText('fixture-path')
+    await expect(dialog.getByRole('checkbox', { name: /fixture-path/ })).toHaveCount(0)
+    await input.fill(original)
+  }
+  await button(page, 'Configure AI provider').click()
+  await check('Service endpoint', 'https://NextGIS.com/fixture-path')
+  await button(page, 'Cancel').click()
+  await button(page, 'Advanced…').click()
+  await button(page, 'Configure map services').click()
+  await check('Overpass endpoint', 'https://overpass.nextgis.com/fixture-path')
+  await check('Wikidata endpoint', 'https://api.NextGIS.com./fixture-path')
+  await field(page, 'Reverse geocoding').selectOption('custom')
+  await check('Geocoding endpoint', 'https://alt.nextgis.com../fixture-path')
+  expect(await page.evaluate(() => sessionStorage.prefs)).toBeUndefined()
+})
+
+for (const change of ['destination', 'account']) {
+  test('a combined settings and key save never follows a changed ' + change, async ({ page }) => {
+    await connections(page)
+    await page.evaluate((change) => {
+      const host = (window as any).__TAURI_INTERNALS__
+      const invoke = host.invoke
+      let updated = false
+      host.invoke = async (cmd: string, args: any) => {
+        const action = args?.action
+        if (action?.type === 'provider' && action.change) {
+          document.body.dataset.keySubmitted = 'yes'
+          return false
+        }
+        const result = await invoke(cmd, args)
+        if (action?.type === 'preferences') updated = true
+        if (action?.type === 'open' && updated) {
+          if (change === 'destination') result.snapshot.preferences.ai = 'https://changed.example/v1'
+          else result.snapshot.account = '990002'
+          document.body.dataset.profileChanged = 'yes'
+        }
+        return result
+      }
+    }, change)
+    await button(page, 'Configure AI provider').click()
+    await field(page, 'Model').fill('other-model')
+    await field(page, 'API key').fill('fixture-only')
+    await button(page, 'Save settings').click()
+    await expect(page.locator('body')).toHaveAttribute('data-profile-changed', 'yes')
+    if (change === 'destination') {
+      await expect(page.getByRole('dialog')).toContainText('The key was not saved')
+      await expect(button(page, 'Save settings')).toBeDisabled()
+    } else await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('body')).not.toHaveAttribute('data-key-submitted', 'yes')
+  })
+}
+
+test('an old automation draft cannot overwrite newer location sharing settings', async ({ page }) => {
+  await start(page, false, 'settings')
+  await button(page, 'Settings').click()
+  await button(page, 'Automation').click()
+  await field(page, 'Daily sync time').fill('11:15')
+  await expect(button(page, 'Save changes')).toBeEnabled()
+  await page.evaluate(() => {
+    const host = (window as any).__TAURI_INTERNALS__
+    const invoke = host.invoke
+    host.invoke = async (cmd: string, args: any) => {
+      const result = await invoke(cmd, args)
+      if (args?.action?.type === 'open')
+        result.snapshot.preferences.geocoder = 'https://changed.example/reverse'
+      return result
+    }
+  })
+  await button(page, 'Registration…').click()
+  await button(page, 'Check again').click()
+  await button(page, 'Close').click()
+  await expect(page.getByText(/Settings changed in another window/)).toBeVisible()
+  await expect(button(page, 'Save changes')).toBeDisabled()
+  await button(page, 'Revert').click()
+  await expect(field(page, 'Daily sync time')).toHaveValue('08:00')
+  await expect(page.getByText(/Settings changed in another window/)).toHaveCount(0)
+})
+
 test('advanced pricing and map endpoints validate, require independent consent and allow clearing overrides', async ({
   page,
 }) => {

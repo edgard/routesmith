@@ -64,6 +64,7 @@
     map: 'Compare route tracks on the map when you open the library.',
   }
   const starting = untrack(() => snapshot.preferences)
+  let baseline = $state(JSON.stringify(starting))
   let current = $state<Tab>(untrack(() => tab))
   let draft = $state<Preferences>({ ...starting })
   let place = $state(starting.home?.name ?? '')
@@ -73,9 +74,11 @@
     resolved.home ? routes.filter((r) => !r.archived && nearHome(r, resolved.home)).length : 0,
   )
   let candidate = $derived({ ...draft, home: resolved.home })
+  // Saving writes the whole preferences record, including the services and
+  // location sharing options hidden on the Library and Automation tabs.
+  const stale = $derived(current !== 'connections' && baseline !== JSON.stringify(snapshot.preferences))
   let dirty = $derived(
-    current !== 'connections' &&
-      (!!resolved.error || JSON.stringify(candidate) !== JSON.stringify(snapshot.preferences)),
+    current !== 'connections' && (stale || !!resolved.error || JSON.stringify(candidate) !== baseline),
   )
   let first = $derived(routes.find((r) => !r.archived))
   let saving = $state(false)
@@ -97,6 +100,7 @@
     ondirty(dirty)
   })
   function reset() {
+    baseline = JSON.stringify(snapshot.preferences)
     draft = { ...snapshot.preferences }
     place = draft.home?.name ?? ''
     radius = draft.home?.radius ?? 20
@@ -137,7 +141,7 @@
     })
   }
   async function save() {
-    if (saving || !dirty || resolved.error || !draft.time) return
+    if (saving || stale || !dirty || resolved.error || !draft.time) return
     saving = true
     try {
       if (await onsave($state.snapshot(candidate))) {
@@ -337,7 +341,8 @@
 <footer class="footer">
   <span class="note" role="status"
     ><CircleCheck size={17} />
-    {#if dirty}
+    {#if stale && !saving}Settings changed in another window. Revert to load the latest settings.
+    {:else if dirty}
       {!draft.time
         ? 'Enter a valid local time.'
         : resolved.error
@@ -352,8 +357,10 @@
     <button class="primary" onclick={() => onpage('library')}><ArrowLeft size={17} />Back to library</button>
   {:else}
     <button class="link" disabled={!dirty || saving} onclick={reset}>Revert</button>
-    <button class="primary" disabled={!dirty || saving || !!resolved.error || !draft.time} onclick={save}
-      >{saving ? 'Saving…' : 'Save changes'}</button
+    <button
+      class="primary"
+      disabled={!dirty || stale || saving || !!resolved.error || !draft.time}
+      onclick={save}>{saving ? 'Saving…' : 'Save changes'}</button
     >
   {/if}
 </footer>

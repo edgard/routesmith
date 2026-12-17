@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Routesmith",
-  "version": "0.1.0",
+  "version": "3.0.0-rc.1",
   "identifier": "org.routesmith.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -64,6 +64,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "macOS": { "minimumSystemVersion": "14.0" },
     "category": "Sports"
   }
 }

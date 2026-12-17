@@ -4,6 +4,9 @@ use crate::maintenance::Journal;
 use routesmith_domain::policy::Pair;
 use std::cell::RefCell;
 
+#[cfg(all(test, not(feature = "synthetic")))]
+mod disposable;
+
 pub(super) struct Job<'a> {
     app: &'a Desktop,
     send: &'a dyn Fn(Progress),
@@ -293,7 +296,9 @@ impl Job<'_> {
         self.update("Discovery", 0, 0);
         #[cfg(feature = "synthetic")]
         let routes = mutations::fixture(store, &launch.account)?;
-        #[cfg(not(feature = "synthetic"))]
+        #[cfg(all(test, not(feature = "synthetic")))]
+        let routes = disposable::discover(launch, &usage.source)?;
+        #[cfg(not(any(test, feature = "synthetic")))]
         let routes = komoot::refresh_cached(
             &vault::load_session(&launch.account)?,
             &launch.inventory.routes,

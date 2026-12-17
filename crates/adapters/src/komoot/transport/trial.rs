@@ -1,5 +1,6 @@
 //! Manual, test-binary-only contract check. No CLI, IPC or worker entry point.
 //! Pin one private tour with GETs first. A write never resolves a selector.
+mod disposable;
 use super::{
     CHANGED, Evidence, Planner, Prepared, Readback, Receipt, Request, Result, Route, Session,
 };
@@ -15,7 +16,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, env};
 
 const STOP: &str =
-    "The title trial requires a matching, idle desktop account and its pinned private tour.";
+    "The trial requires a matching, idle desktop account and its pinned private tour.";
 const PENDING: &str = "Verification pending. Use check, never repeat a submitted PATCH.";
 const SUFFIX: &str = " (QA)";
 

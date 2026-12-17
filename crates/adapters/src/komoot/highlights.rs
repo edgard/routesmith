@@ -197,7 +197,24 @@ fn fetch(
         .query_pairs_mut()
         .append_pair("page", "0")
         .append_pair("limit", &LIMIT.to_string());
-    let page = get(endpoint)?;
+    let page = get(endpoint.clone())?;
+    // Komoot may omit the HAL collection entirely for an empty library.
+    // Missing rows with an unknown total or a different account are unsafe.
+    if page
+        .get("_embedded")
+        .is_none_or(|v| v.as_object().is_some_and(|o| o.is_empty()))
+        && page["page"]["number"] == 0
+        && page["page"]["totalElements"] == 0
+        && page["page"]["totalPages"].as_u64().is_some_and(|n| n <= 1)
+        && page["page"]["size"]
+            .as_u64()
+            .is_some_and(|n| (1..=LIMIT as u64).contains(&n))
+        && page["_links"]["next"].is_null()
+        && page["_links"].get("self").is_some()
+        && super::check_page_link(&endpoint, &page["_links"], 0).is_ok()
+    {
+        return Ok(vec![]);
+    }
     let items = page
         .pointer("/_embedded/items")
         .and_then(Value::as_array)
@@ -295,6 +312,42 @@ mod tests {
     }
     fn page(rows: &[Value]) -> Value {
         json!({"page":{"number":0,"totalPages":1,"totalElements":rows.len()},"_embedded":{"items":rows}})
+    }
+
+    #[test]
+    fn empty_hal_response_needs_consistent_totals_and_an_account_link() {
+        let (s, r, _) = setup();
+        let empty = json!({"page":{"number":0,"totalPages":0,"totalElements":0,"size":25},
+            "_links":{"self":{"href":"/v007/users/42/highlights/?page=0&limit=25"}}});
+        let read = |response| {
+            fetch(
+                &Fixture(RefCell::new(VecDeque::from([response]))),
+                &s,
+                &r,
+                1,
+            )
+        };
+        assert!(read(empty.clone()).unwrap().is_empty());
+        for (path, value) in [
+            ("/page/totalElements", json!(1)),
+            ("/page/totalPages", json!(2)),
+            ("/page/number", json!(1)),
+            ("/page/size", json!(0)),
+            ("/_links/self/href", json!("/v007/users/43/highlights/")),
+        ] {
+            let mut bad = empty.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert!(read(bad).is_err());
+        }
+        let mut bad = empty.clone();
+        bad["_links"]["next"] = json!({"href":"?page=1"});
+        assert!(read(bad).is_err());
+        let mut bad = empty.clone();
+        bad["_embedded"] = json!({"items":null});
+        assert!(read(bad).is_err());
+        let mut bad = empty;
+        bad.as_object_mut().unwrap().remove("_links");
+        assert!(read(bad).is_err());
     }
 
     #[test]

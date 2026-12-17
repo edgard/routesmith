@@ -103,6 +103,9 @@ enum Request {
         scope: Scope,
         provider: String,
         change: bool,
+        // A null key explicitly requests removal when changing a provider.
+        // Reject an omitted field instead of interpreting it as consent.
+        #[serde(deserialize_with = "Option::deserialize")]
         key: Option<String>,
     },
     Grant {
@@ -427,6 +430,33 @@ mod tests {
         ));
         request["checks"] = true.into();
         assert!(serde_json::from_value::<Request>(request).is_err());
+    }
+
+    #[test]
+    fn a_missing_key_never_authorizes_provider_removal() {
+        let mut message = serde_json::json!({
+            "type": "provider", "scope": {"account": "7", "version": "v1"},
+            "provider": "ai", "change": true
+        });
+        assert!(serde_json::from_value::<Request>(message.clone()).is_err());
+        message["key"] = serde_json::Value::Null;
+        assert!(matches!(
+            serde_json::from_value::<Request>(message.clone()),
+            Ok(Request::Provider {
+                change: true,
+                key: None,
+                ..
+            })
+        ));
+        message["change"] = false.into();
+        assert!(matches!(
+            serde_json::from_value::<Request>(message),
+            Ok(Request::Provider {
+                change: false,
+                key: None,
+                ..
+            })
+        ));
     }
 
     #[test]

@@ -127,4 +127,15 @@
 - [x] 11.8 Run the local GET-only Komoot preflight. Compare both elevation sources, build an in-memory title-only request and verify unchanged membership, revision, fields and geometry. Keep this probe read-only.
 - [x] 11.9 Enable all supported Komoot changes in the standard desktop, worker and unsigned packages. Verify text, planner and deletion requests with an injected sender, exercise the connected UI with fixtures and retain consent, recovery and Preview isolation.
 
-The project owner deferred the manual accessibility walkthrough in 11.2, signing and notarization. The [verification record](../../../docs/verification.md) distinguishes automated checks from Windows 11 client testing and native spoken walkthroughs. The [provider guide](../../../docs/komoot-verification.md) separates the verified live title trial from remaining provider tests. Enabling writes does not certify the other operations against a live account.
+The project owner deferred the manual accessibility walkthrough in 11.2. The [verification record](../../../docs/verification.md) distinguishes automated checks from Windows 11 client testing and native spoken walkthroughs. The [provider guide](../../../docs/komoot-verification.md) separates the verified live title trial from remaining provider tests. Enabling writes does not certify the other operations against a live account.
+
+## 12. Prepare the first desktop release candidate
+
+- [x] 12.1 Align the package versions, use upgradeable native versions, declare the macOS minimum and exercise reopening a retained desktop profile with its job, history and organization.
+- [x] 12.2 Review saved credentials, endpoint privacy, stale approvals and cancellation at dispatch. Add regression tests and check the locked npm and Rust dependencies.
+- [x] 12.3 Gate future publication on a separate manual decision, an existing matching tag and tests of the exact installers. Test the version and checksum guards. Provide free verifiable checksum signatures without paid platform credentials.
+- [x] 12.4 Document the candidate, integration risks, verification and recovery. Keep provider evidence separate from installer checks.
+- [x] 12.5 Verify standalone and combined text changes and their inverses on explicitly identified disposable private plans.
+- [ ] 12.6 Verify a custom waypoint and an eligible point Highlight, including exact restoration, on disposable private plans with complete planner evidence.
+- [x] 12.7 Verify removal of just the older disposable private duplicate, prove absence independently and reread the unmodified keeper.
+- [x] 12.8 Exercise live foreground and scheduled Full Auto in isolation from real rides. Do not start account-wide automation in a mixed library.

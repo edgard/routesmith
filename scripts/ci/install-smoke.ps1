@@ -95,6 +95,9 @@ try {
     $installed = $true
     $record = Get-ItemProperty -LiteralPath $registration
     if ($record.InstallLocation.Trim('"') -ne $installDir) { throw 'Expected a current-user installation.' }
+    if ((Split-Path -Leaf $installer) -cne "Routesmith_$($record.DisplayVersion)_x64-setup.exe") {
+        throw 'The installed Windows version does not match the setup filename.'
+    }
     foreach ($item in @($desktop, $worker, $uninstaller)) {
         if (!(Test-Path -LiteralPath $item -PathType Leaf)) { throw "Missing $item." }
     }

@@ -24,6 +24,36 @@ struct State {
 #[derive(Default)]
 struct Fake(Mutex<State>);
 
+#[cfg(not(feature = "synthetic"))]
+impl crate::Desktop {
+    // Keep host registration, clock and notifications isolated. The claim,
+    // policy checks and scheduled job use the real application path.
+    pub(crate) fn disposable_daily(&self, account: &str, prefs: &Preferences) -> Result<()> {
+        let host = Fake::default();
+        let store = &self.store;
+        set(store, &store.writer()?, account, prefs, true, &host, || {
+            time(1, 6)
+        })?;
+        let revision = store.schedule()?.ok_or(STALE)?.revision;
+        trigger(
+            store,
+            &revision,
+            || time(1, 8),
+            &host,
+            crate::scheduled_auto,
+        )?;
+        set(
+            store,
+            &store.writer()?,
+            account,
+            prefs,
+            false,
+            &host,
+            || time(1, 9),
+        )
+    }
+}
+
 impl Host for Fake {
     fn worker(&self) -> Result<Option<String>> {
         Ok(self.0.lock().unwrap().replacement.clone())

@@ -99,6 +99,17 @@ impl Preferences {
             .chain((!self.geocoder.is_empty()).then_some(&self.geocoder))
         {
             let u = Url::parse(s).map_err(|_| "Enter a valid service address.")?;
+            // A personal NextGIS link can carry its secret in the path.
+            // These four destinations appear in plain text in the desktop UI.
+            if u.host_str().is_some_and(|host| {
+                let host = host.trim_end_matches('.');
+                host == "nextgis.com" || host.ends_with(".nextgis.com")
+            }) {
+                return Err(
+                    "Save personal NextGIS links in Connections using the secure NextGIS field."
+                        .into(),
+                );
+            }
             if u.scheme() != "https"
                 || (self.private_points && s == &self.geocoder && public_nominatim(&u))
                 || u.host().is_none()
@@ -224,6 +235,29 @@ pub struct Preview {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn personal_nextgis_links_never_enter_plain_service_preferences() {
+        for field in ["ai", "overpass", "wikidata", "geocoder"] {
+            for link in [
+                "https://nextgis.com/private-overpass-link",
+                "https://API.NEXTGIS.COM./private-overpass-link",
+            ] {
+                let mut value = serde_json::to_value(Preferences::default()).unwrap();
+                value[field] = link.into();
+                let prefs: Preferences = serde_json::from_value(value).unwrap();
+                let error = prefs.validate().unwrap_err();
+                assert!(error.contains("NextGIS"));
+                assert!(!error.contains("private-overpass-link"));
+            }
+        }
+        let prefs = Preferences {
+            overpass: "https://other.example/nextgis.com".into(),
+            ..Default::default()
+        };
+        prefs.validate().unwrap();
+    }
+
     #[test]
     fn no_authority_through_preferences() {
         let mut p = Preferences::default();

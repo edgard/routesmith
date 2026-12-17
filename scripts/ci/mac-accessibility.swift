@@ -51,8 +51,9 @@ let hosted: Bool = {
     let env = ProcessInfo.processInfo.environment
     return env["GITHUB_ACTIONS"] == "true" && env["RUNNER_OS"] == "macOS"
         && env["ROUTESMITH_SMOKE_HOST"] == "github-hosted"
-        && env["GITHUB_REF"] == "refs/heads/codex-desktop-verification"
-        && env["GITHUB_EVENT_NAME"] == "push" && NSUserName() == "runner"
+        && NSUserName() == "runner"
+        && ((env["GITHUB_REF"] == "refs/heads/codex-desktop-verification" && env["GITHUB_EVENT_NAME"] == "push")
+            || (env["GITHUB_REF"] == "refs/heads/master" && env["GITHUB_EVENT_NAME"] == "workflow_dispatch"))
 }()
 
 // Only fixed VoiceOver shortcuts. No other global input is sent.

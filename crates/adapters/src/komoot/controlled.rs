@@ -6,6 +6,64 @@ use crate::{store::Store, vault};
 
 const NO_TARGET: &str = "The selected private planned route isn't available.";
 
+// Limit discovery to the two explicitly named QA copies. Never print an ID,
+// a tour title or route contents, even when the owner has no disposable rides.
+pub(super) const QA_NAMES: [&str; 2] = ["Routesmith QA A", "Routesmith QA B"];
+
+#[test]
+#[ignore = "local read-only inventory of disposable private test routes"]
+fn disposable_inventory() -> Result<(), String> {
+    use std::env;
+    if env::var_os("CI").is_some()
+        || env::var_os("GITHUB_ACTIONS").is_some()
+        || env::var("ROUTESMITH_QA_DISPOSABLE").as_deref() != Ok("inspect")
+    {
+        return Err("Use the local disposable inventory check outside CI.".into());
+    }
+    let store = Store::desktop()?;
+    let account = store
+        .read_account()?
+        .ok_or("Sign in to Routesmith first.")?;
+    let _writer = store.writer()?;
+    store.check_integrity(&account)?;
+    if store
+        .schedule()?
+        .is_some_and(|job| job.enabled || job.prepared)
+        || store.policy(&account)?.enabled
+    {
+        return Err("Disable daily sync and automatic deletion before the trial.".into());
+    }
+    println!("Checking the signed-in desktop session. Read-only inventory only.");
+    let session = vault::load_session(&account)?;
+    let routes = list(&client()?, &session)?;
+    if store.read_account()?.as_deref() != Some(&account) {
+        return Err(super::CHANGED.into());
+    }
+    for (i, label) in QA_NAMES.iter().enumerate() {
+        let matches: Vec<_> = routes.iter().filter(|r| r.title == *label).collect();
+        let result = match matches.as_slice() {
+            [r] if r.visibility == "Private" => {
+                let route = inspect(&session, r)?;
+                let evidence = transport::Evidence::read(&session, &route)?;
+                if evidence.has_complete_planner() {
+                    "private, complete planner"
+                } else {
+                    "private, limited planner"
+                }
+            }
+            [] => "missing",
+            [r] => match r.visibility.as_str() {
+                "Public" => "public, ineligible",
+                "Friends only" => "friends only, ineligible",
+                _ => "unknown visibility, ineligible",
+            },
+            _ => "ambiguous",
+        };
+        println!("Fixture {}: {result}.", i + 1);
+    }
+    Ok(())
+}
+
 fn select<'a>(inventory: &'a [Route], target: &str) -> Result<&'a Route, String> {
     inventory
         .iter()

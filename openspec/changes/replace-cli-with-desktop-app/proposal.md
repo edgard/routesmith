@@ -13,7 +13,7 @@ Riders need a desktop home for finding, comparing and organizing their planned K
 - **BREAKING** Keep exact duplicates for review by default. Confirm the specific copy and all current losses for each manual removal. Only a separate, revocable opt-in for the current account allows unattended deletion in Full Auto, including scheduled runs.
 - Bring library preferences, automation and independent service connections together in Settings. Let riders edit the daily schedule, disconnect Komoot or remove individual provider credentials. Keep organization and recovery evidence private across sign-out. Verify each outcome in History and allow selective restoration only within the approved scope and field dependencies.
 - Follow the Routesmith cycling identity and library-first prototype across all screens and dialogs. Keep native window controls on macOS, Windows and Linux. Preserve the reference layout inside the window.
-- Deliver unsigned verification packages with all supported Komoot operations available after sign-in. Require current evidence and rider authorization for each change. Keep Preview isolated and defer signing and notarization to release preparation.
+- Deliver verification packages with all supported Komoot operations available after sign-in. Require current evidence and rider authorization for each change. Keep Preview isolated. Sign the checksum manifest at no cost and defer paid platform signing and notarization.
 
 ## Capabilities
 

@@ -118,6 +118,10 @@
   let nextId = $state<string | null>(null),
     detailApply = $state(false),
     needKey = $state(false)
+  // A background reload can change route scope, service destinations or
+  // deletion permission while the user is reading an approval dialog.
+  let reviewedVersion = $state('')
+  const approvalChanged = $derived(reviewedVersion !== snapshot.version)
   const pending = $derived(
     snapshot.history.find((item) => item.status === 'paused' || item.status === 'unresolved'),
   )
@@ -466,6 +470,7 @@
   }
   async function begin(kind: Activity, action: Work) {
     if (busy || activity) return
+    if ((kind === 'auto' || kind === 'analyze') && approvalChanged) return
     close()
     activity = kind
     result = null
@@ -557,6 +562,7 @@
   }
   async function analyze() {
     if (!refreshed || busy || working) return
+    reviewedVersion = snapshot.version
     needKey = false
     if (!snapshot.synthetic) {
       const available = await attempt(() =>
@@ -752,6 +758,7 @@
   }
   async function runCheck() {
     if (!canEdit || working || activity) return
+    reviewedVersion = snapshot.version
     if (!snapshot.synthetic && prefs.titles) {
       const available = await attempt(() =>
         request<boolean>({ type: 'provider', provider: 'ai', change: false, key: null }),
@@ -1177,6 +1184,11 @@
         }
       : undefined}
   />
+{:else if (popup === 'analyze' || popup === 'fullauto') && approvalChanged}
+  <Modal title="Library or settings changed" eyebrow={accountLabel} {close}>
+    <p>No run started. Reopen this action to review the latest routes, services and permissions.</p>
+    {#snippet actions()}<button class="primary" onclick={close}>Close</button>{/snippet}
+  </Modal>
 {:else if popup === 'analyze'}
   <Modal
     eyebrow={'Library / Account ' + snapshot.account}

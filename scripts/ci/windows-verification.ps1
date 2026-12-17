@@ -16,7 +16,7 @@ if ($PSVersionTable.PSEdition -ne 'Desktop' -or ![Environment]::Is64BitProcess) 
 }
 $root = $PSScriptRoot
 $entryScript = $PSCommandPath
-$installer = 'Routesmith_0.1.0_x64-setup.exe'
+$installer = '@INSTALLER@'
 $preview = 'preview/routesmith-desktop.exe'
 $smoke = 'smoke/routesmith-desktop.exe'
 $required = @(

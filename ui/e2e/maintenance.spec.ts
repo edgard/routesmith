@@ -583,6 +583,34 @@ test('signed-in Full Auto requires confirmation and leaves automatic deletion of
   await expect(dialog(page)).toContainText('0 deleted')
   expect((await requests(page)).map((r) => r.type)).toEqual(['auto'])
 })
+test('a background reload cannot turn an open Full Auto approval into deletion consent', async ({ page }) => {
+  await start(page, false, 'another-window')
+  await page.evaluate(() => {
+    const host = (window as any).__TAURI_INTERNALS__
+    const invoke = host.invoke
+    host.invoke = async (cmd: string, args: any) => {
+      if (args?.action?.type === 'provider') return true
+      const result = await invoke(cmd, args)
+      if (args?.action?.type === 'open' && document.body.dataset.switchAccount === 'local-B') {
+        result.snapshot.stamp = 'local-B'
+        result.snapshot.version = 'b'
+        result.snapshot.policy = { enabled: true, revision: 1 }
+      }
+      return result
+    }
+  })
+  await button(page, 'Full Auto').click()
+  await button(page, 'Run Full Auto').click()
+  await expect(act(page, 'Run now')).toBeEnabled()
+  await page.evaluate(() => (document.body.dataset.switchAccount = 'local-B'))
+  await expect(dialog(page)).toHaveAccessibleName('Library or settings changed', { timeout: 6000 })
+  await expect(act(page, 'Run and delete 1 copy')).toHaveCount(0)
+  await act(page, 'Close').click()
+  await button(page, 'Run and delete 1 copy…').click()
+  await expect(dialog(page)).toContainText('Meadows copy (994)')
+  expect(await requests(page)).toEqual([])
+})
+
 test('worker progress attaches without replacing an open dialog or draft and reloads after completion', async ({
   page,
 }) => {

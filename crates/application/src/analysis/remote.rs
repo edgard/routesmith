@@ -474,6 +474,11 @@ impl<'a> Remote<'a> {
             self.writer
                 .write(self.account, Record::Pacing, &self.pace)?;
             let request = builder.try_clone().ok_or(error)?;
+            // Stop can arrive during the durable pacing write. Leave the slot
+            // reserved but don't count or send an unissued provider request.
+            if stop() {
+                return Err(CANCEL.into());
+            }
             if let Some(run) = usage.as_deref_mut() {
                 run.requests += 1;
             }

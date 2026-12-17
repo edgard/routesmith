@@ -355,7 +355,10 @@ pub fn execute_with_events(
         // evidence (including both tours for a deletion) before handoff.
         plan.journal
             .dispatch(writer, &s.account, &id, &fresh, &s.organization)?;
-        let issue = || prepared.and_then(|request| dispatcher.submit(request));
+        // A stop can arrive while the journal is syncing to disk or the
+        // deletion grant is being checked. Check again at the actual handoff.
+        let issue =
+            || (!canceled()).then(|| prepared.and_then(|request| dispatcher.submit(request)));
         let ticket = if deletion && plan.automatic {
             match writer.with_permission(&s.account, plan.revision, issue) {
                 Ok(ticket) => ticket,
@@ -381,6 +384,15 @@ pub fn execute_with_events(
             }
         } else {
             issue()
+        };
+        let Some(ticket) = ticket else {
+            // The staged request was dropped without polling the sender.
+            // Only this unsent case can return to the resumable restore set.
+            plan.journal.ops.get_mut(&id).ok_or(STALE)?.state = State::Prepared;
+            pending.insert(index, id);
+            stop(&mut plan, s, &pending)?;
+            plan.journal.persist(writer)?;
+            break;
         };
         let ticket = match ticket {
             Ok(ticket) => ticket,

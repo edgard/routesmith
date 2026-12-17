@@ -183,7 +183,7 @@ fn high_quality_verified_highlights_only_and_no_unrelated_place_claims() {
     assert!(landmarks(&json!({"elements":[],"remark":"timeout"})).is_err());
     assert!(landmarks(&json!({"elements":vec![json!({});65]})).is_err());
 }
-fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote<'_>)) {
+fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote<'_>, &Store)) {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::at(temp.path().join("data"), temp.path().join("cache")).unwrap();
     let writer = store.writer().unwrap();
@@ -203,7 +203,7 @@ fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote
         ai: Some("private-key".into()),
         fallback: |_| Ok("https://api.nextgis.com/personal/overpass".into()),
     };
-    test(&mut service)
+    test(&mut service, &store)
 }
 #[test]
 fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
@@ -248,7 +248,7 @@ fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
                     body: body.to_string().into_bytes(),
                 })
             },
-            |service| {
+            |service, _| {
                 let result = service.places(&track(), &|| false);
                 assert_eq!(result.is_ok(), nextgis);
                 if let Ok((names, fallback)) = result {
@@ -259,6 +259,32 @@ fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
         )
     }
 }
+#[test]
+fn stop_during_pacing_write_prevents_transmission_and_charges() {
+    exercise(
+        &Preferences::default(),
+        |_| panic!("request reached the provider after Stop"),
+        |service, store| {
+            let mut run = Run {
+                cost: Some(0.),
+                ..Default::default()
+            };
+            let account = service.account;
+            let stopped = |name| {
+                store
+                    .read::<BTreeMap<String, i64>>(account, Record::Pacing)
+                    .unwrap()
+                    .is_some_and(|p| p.contains_key(name))
+            };
+            let result = service.ask("editor", &json!({}), false, &mut run, &|| stopped("AI"));
+            assert_eq!(result.err().as_deref(), Some(CANCEL));
+            assert_eq!((run.requests, run.cost), (0, Some(0.)));
+            let result = service.places(&track(), &|| stopped("Overpass"));
+            assert_eq!(result.err().as_deref(), Some(CANCEL));
+        },
+    );
+}
+
 #[test]
 fn request_accounting_separates_model_rates_retry_after_cancellation_and_missing_usage() {
     let p = Preferences {
@@ -289,7 +315,7 @@ fn request_accounting_separates_model_rates_retry_after_cancellation_and_missing
                 body: body.to_string().into_bytes(),
             })
         },
-        |s| {
+        |s, _| {
             s.ask("analyst", &json!({}), true, &mut run, &|| false)
                 .unwrap();
             assert!(

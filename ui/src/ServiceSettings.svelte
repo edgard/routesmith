@@ -1,6 +1,6 @@
 <script lang="ts">
   import { revealFocus } from './focus'
-  import { tick, untrack } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import { CircleCheck, KeyRound, MapPin } from '@lucide/svelte'
   import { publicService, publicHost } from './maintenance'
   import type { Page, Preferences, Provider, Snapshot } from './types'
@@ -70,6 +70,12 @@
   let saved = $derived(snapshot.preferences)
   let destination = $derived(provider === 'ai' ? saved.ai : 'NextGIS Overpass')
   let keyRevision = $state(0)
+  let baseline = $state('')
+  let disposed = false
+  onDestroy(() => {
+    disposed = true
+    secret = ''
+  })
 
   $effect(() => {
     if (busy) return
@@ -106,6 +112,7 @@
 
   async function show(name: Mode) {
     if (busy) return
+    baseline = JSON.stringify(saved)
     editor = { ...saved }
     secret = ''
     consent = false
@@ -130,12 +137,19 @@
     else if (mode === 'remove') show(provider)
     else dismiss()
   }
-  function https(s: string) {
+  function endpointError(s: string) {
+    const invalid = 'Use an HTTPS address without credentials, queries or fragments.'
     try {
       const url = new URL(s)
-      return /^https:\/\/[^/]/.test(s) && !url.username && !url.password && !/[?#\\\s\p{Cc}]/u.test(s)
+      // Personal NextGIS links carry a key in the path. Never repeat them
+      // in a consent label or save them in plain endpoint preferences.
+      if (/(^|\.)nextgis\.com\.*$/i.test(url.hostname))
+        return 'Save personal NextGIS links in Connections using the secure NextGIS field.'
+      if (!/^https:\/\/[^/]/.test(s) || url.username || url.password || /[?#\\\s\p{Cc}]/u.test(s))
+        return invalid
+      return ''
     } catch {
-      return false
+      return invalid
     }
   }
   function rate(value: number | null) {
@@ -145,6 +159,8 @@
     return !/\p{Cc}/u.test(value) && new TextEncoder().encode(value).length <= 200
   }
   const validation = $derived.by(() => {
+    if (!busy && (editing || mode === 'remove') && baseline !== JSON.stringify(saved))
+      return 'Settings changed in another window. Reopen this dialog before saving.'
     if (mode === 'nextgis' && secret.trim()) {
       try {
         const url = new URL(secret.trim())
@@ -163,17 +179,18 @@
         return 'Paste your full personal HTTPS Overpass link from NextGIS ID.'
       }
     }
-    if (
-      (mode === 'ai' && !https(editor.ai)) ||
-      (mode === 'maps' && (!https(editor.overpass) || !https(editor.wikidata)))
-    )
-      return 'Use an HTTPS address without credentials, queries or fragments.'
-    if (
-      mode === 'maps' &&
-      kind === 'custom' &&
-      editor.geocoder &&
-      (!https(editor.geocoder) || publicHost(editor.geocoder))
-    )
+    if (mode === 'ai') {
+      const error = endpointError(editor.ai)
+      if (error) return error
+    }
+    if (mode === 'maps') {
+      const error =
+        endpointError(editor.overpass) ||
+        endpointError(editor.wikidata) ||
+        (editor.geocoder && endpointError(editor.geocoder))
+      if (error) return error
+    }
+    if (mode === 'maps' && kind === 'custom' && editor.geocoder && publicHost(editor.geocoder))
       return 'Choose a custom HTTPS destination or select Public Nominatim.'
     if (mode === 'ai' && (!editor.model.trim() || !validLabel(editor.model)))
       return 'Enter a model name up to 200 bytes.'
@@ -207,6 +224,7 @@
   })
   async function save() {
     if (!valid) return
+    const account = snapshot.account
     busy = true
     issue = ''
     try {
@@ -248,6 +266,14 @@
           return
         }
         if (credential) {
+          // A combined model and key edit reloads the account after saving
+          // preferences. Never give the key to a different profile or host.
+          await tick()
+          if (disposed) return
+          if (snapshot.account !== account || (mode === 'ai' && saved.ai !== prefs.ai)) {
+            issue = 'The account or destination changed. The key was not saved.'
+            return
+          }
           if (!(await onkey(provider, credential))) {
             issue = 'The key was not verified. Unlock secure storage and enter the key again.'
             return
@@ -410,7 +436,7 @@
           {#if endpointChanged || editor.model !== saved.model}
             <p class="notice">Changing the endpoint or model clears the current pricing override.</p>
           {/if}
-          {#if endpointChanged && https(editor.ai)}
+          {#if endpointChanged && !endpointError(editor.ai)}
             <p class="notice">
               Save this destination, then reopen Configure to manage its own key. The previous key stays in
               the vault for its original endpoint.
@@ -624,6 +650,8 @@
           <input
             aria-label="Overpass endpoint"
             type="url"
+            autocomplete="off"
+            spellcheck="false"
             required
             bind:value={editor.overpass}
             oninput={() => (consent = false)}
@@ -634,6 +662,8 @@
           <input
             aria-label="Wikidata endpoint"
             type="url"
+            autocomplete="off"
+            spellcheck="false"
             required
             bind:value={editor.wikidata}
             oninput={() => (idsConsent = false)}
@@ -667,6 +697,8 @@
             <input
               aria-label="Geocoding endpoint"
               type="url"
+              autocomplete="off"
+              spellcheck="false"
               required
               value={editor.geocoder || ''}
               oninput={(event) => changeGeocoder(event.currentTarget.value)}
@@ -679,7 +711,7 @@
               ? 'Public Nominatim is used only for public rides during manual analysis of five or fewer active routes. Automatic runs skip it.'
               : 'Public routes only unless you separately approve private locations for a saved custom service.'}
           </p>
-          {#if geocoderChanged && editor.geocoder && https(editor.geocoder)}
+          {#if geocoderChanged && editor.geocoder && !endpointError(editor.geocoder)}
             <label class="consent"
               ><input type="checkbox" bind:checked={locationConsent} />Allow {editor.geocoder} to receive exact
               points for public rides.</label
@@ -697,13 +729,13 @@
             areas as a fallback.</label
           >
         {/if}
-        {#if overpassChanged && https(editor.overpass)}
+        {#if overpassChanged && !endpointError(editor.overpass)}
           <label class="consent"
             ><input type="checkbox" bind:checked={consent} /> Allow {editor.overpass} to receive approximate route
             areas.</label
           >
         {/if}
-        {#if wikidataChanged && https(editor.wikidata)}
+        {#if wikidataChanged && !endpointError(editor.wikidata)}
           <label class="consent"
             ><input type="checkbox" bind:checked={idsConsent} /> Allow {editor.wikidata} to receive public IDs.</label
           >
@@ -732,7 +764,7 @@
           }}>Reconnect or switch…</button
         >
       {:else if mode === 'remove'}
-        <button type="button" class="danger" disabled={busy} onclick={save}>Remove key</button>
+        <button type="button" class="danger" disabled={!valid} onclick={save}>Remove key</button>
       {:else if editing}
         <button type="submit" class="primary" disabled={!valid}
           >{busy ? 'Saving…' : mode === 'nextgis' ? 'Save key' : 'Save settings'}</button

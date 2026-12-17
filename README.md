@@ -6,13 +6,15 @@ This is a new application built with Rust, Tauri 2, Svelte 5 and TypeScript. It 
 
 ## Install
 
+**3.0.0-rc.1 is the first desktop release candidate.** The installers have no platform code-signing certificate or macOS notarization. On the verification branch, the candidate job uses Cosign to sign `SHA256SUMS`. Follow the [release guide](docs/release.md) to verify the signature and the installer before opening it.
+
 | System | Installation | Daily sync |
 | --- | --- | --- |
-| macOS, Apple silicon and Intel | Open the universal DMG and drag Routesmith into Applications. Launch the installed copy. | A LaunchAgent for the signed-in user |
+| macOS 14.0 or later, Apple silicon and Intel | Open the universal DMG and drag Routesmith into Applications. Launch the installed copy. | A LaunchAgent for the signed-in user |
 | Windows 11 x64 | Run the per-user setup program. It can download WebView2 if missing. | A Task Scheduler task for your interactive session |
-| Ubuntu 24.04 x86-64 | Install the local `.deb` with the software installer or `sudo apt install ./Routesmith_0.1.0_amd64.deb`. The package declares WebKitGTK 4.1 and GTK 3. Use a graphical session with Secret Service. | A systemd user timer when available |
+| Ubuntu 24.04 x86-64 | Install the local `.deb` with the software installer or `sudo apt install ./Routesmith_3.0.0-rc.1_amd64.deb`. The package declares WebKitGTK 4.1 and GTK 3. Use a graphical session with Secret Service. | A systemd user timer when available |
 
-The [verification record](docs/verification.md) distinguishes local testing from release acceptance. Unsigned packages are test builds. If your system blocks an installer, use the local source build for development. No production signing credentials are stored in this repository.
+The [verification record](docs/verification.md) lists completed checks and remaining platform tests. Publishing a release requires a separate manual run from `master`. If your system blocks an installer, use the local source build for development.
 
 ## Try it without an account
 
@@ -36,13 +38,15 @@ With all three categories off, Full Auto checks the library without paid editing
 
 Daily sync is off initially. Its default time is 08:00 local. Save the settings and verify the actual next run. The private worker can run with the app closed while you are signed in. Missed times are skipped. A locked vault, stale registration or changed service profile can prevent a run. Recheck Automation after moving or updating the app or changing services. A job registered by an earlier checks-only worker needs to be set up again. Notifications use status and aggregate counts only. The details stay in History.
 
-The [Komoot verification guide](docs/komoot-verification.md) describes the live title test and the other operations tested with simulated responses. See the [verification record](docs/verification.md) for installer checks.
+The [Komoot verification guide](docs/komoot-verification.md) distinguishes verified live operations from controlled tests. See the [verification record](docs/verification.md) for installer checks.
 
 ## Services, privacy and cost
 
 - Komoot supplies the authoritative inventory and tracks. Sign-in exchanges your password for a session. The password is discarded. The session and optional service keys use Keychain, Windows Credential Manager or Secret Service. A blank key edit keeps the saved key. Remove a key explicitly for its destination. Changing accounts or signing out retires the previous grant and scheduled binding.
 - An OpenAI-compatible provider can receive sport, rounded distance and ascent, verified place names and generated proposals. These facts can reveal a location. Account IDs, recorded coordinates, home, rider notes and private waypoint labels are excluded from AI messages. Configure the endpoint, model, optional analyst model and per-million-token prices in Connections. Providers may bill even for stopped or failed analysis. An unavailable estimate does not mean zero cost.
-- Place checks use approximate map cells with Overpass and identifiers with Wikidata. The optional NextGIS fallback uses a private HTTPS link and separate consent. Reverse geocoding starts off. A custom destination needs explicit consent for precise private points, which is reset on destination change. Public Nominatim is restricted to public rides during small manual analyses. Automatic runs skip it. The saved home centre is excluded.
+- Place checks use approximate map cells with Overpass and identifiers with Wikidata. The optional NextGIS fallback needs separate consent. Its personal HTTPS link contains a key. Enter it only in **Settings → Connections → NextGIS**. Routesmith rejects NextGIS addresses in ordinary service settings and keeps the link in secure storage.
+- Reverse geocoding starts off. A custom destination needs explicit consent for precise private points, which is reset on destination change. Public Nominatim is restricted to public rides during small manual analyses. Automatic runs skip it. The saved home centre is excluded.
+- If another window changes your settings while you edit them, revert the draft or reopen the service dialog to review the latest values. Recheck the account and destination before entering a key again.
 - Title, description and stop checks have independent 30-day freshness. Missing or ambiguous evidence can defer a field. Opening a route, existing suggestion or History entry makes no paid request.
 
 ## Protect your data

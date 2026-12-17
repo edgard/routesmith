@@ -25,7 +25,11 @@ If the journal is missing or damaged, suspend scheduling and leave remote edits 
 
 ## If a build fails
 
-Stop distributing the affected installer. Turn off automatic deletion and disable Daily sync. Stop foreground work safely and allow issued requests to finish verification. Preserve all private data before changing binaries. Use a verified build of this desktop product that can read the existing journal. Limit activity to **History → Check status** until outstanding requests are resolved. Check every affected run before deliberately enabling scheduling or deletion again. Avoid downgrading across an incompatible data format.
+Stop distributing the affected installer. Turn off automatic deletion and disable Daily sync. Stop foreground work safely and allow issued requests to finish verification. Preserve all private data before changing binaries.
+
+Routesmith 3.0.0-rc.1 is the first desktop release candidate. The [profile reopen test](verification.md#desktop-profile-reopen) covers repeated sessions of the same build. Upgrading or downgrading between desktop binaries remains unverified. Keep the original data intact until a replacement build can read the journal.
+
+Follow the [release guide](release.md) to verify the checksum signature and the replacement installer. On macOS, the candidate requires version 14.0 or later. Limit activity to **History → Check status** until outstanding requests are resolved. Check every affected run before deliberately enabling scheduling or deletion again.
 
 ## Uninstall
 

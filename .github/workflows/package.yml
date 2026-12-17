@@ -3,6 +3,7 @@ on:
   push:
     branches: [codex-desktop-verification]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -114,3 +115,67 @@ jobs:
         env:
           ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
         run: ./scripts/ci/install-smoke.ps1
+
+  checksums:
+    needs: installed
+    if: "!cancelled() && needs.installed.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Routesmith-connected-unsigned-*-${{ github.sha }}
+          path: ${{ runner.temp }}/installers
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Hash only the three installers tested in this run
+        run: |
+          cd "$RUNNER_TEMP/installers"
+          node "$GITHUB_WORKSPACE/scripts/ci/release.mjs" checksums .
+          sha256sum --check --strict SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Routesmith-checksums-${{ github.sha }}
+          path: ${{ runner.temp }}/installers/SHA256SUMS
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'push' && 1 || 7 }}
+
+  candidate-signature:
+    needs: checksums
+    if: >-
+      !cancelled() && needs.checksums.result == 'success' &&
+      github.repository == 'edgard/routesmith' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/codex-desktop-verification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # No source checkout or untrusted executable in the signing job. The
+      # verification branch identity is distinct from the release identity.
+      - uses: actions/download-artifact@v8
+        with:
+          name: Routesmith-checksums-${{ github.sha }}
+          digest-mismatch: error
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Sign and verify the candidate checksum manifest
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-github-workflow-sha "$GITHUB_SHA" SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Routesmith-candidate-signature-${{ github.sha }}
+          path: SHA256SUMS.sigstore.json
+          if-no-files-found: error
+          retention-days: 1

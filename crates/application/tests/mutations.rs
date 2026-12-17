@@ -526,6 +526,103 @@ fn resume_skips_changed_tours_and_only_restores_the_confirmed_archived_field() -
     Ok(())
 }
 
+// Model a stop arriving during the durable write just before transport handoff.
+fn stopped_at_checkpoint(store: &Store, s: &Snapshot) -> bool {
+    let journal: serde_json::Value = store.read(&s.account, Record::Journal).unwrap().unwrap();
+    journal["ops"]
+        .as_object()
+        .unwrap()
+        .values()
+        .any(|op| op["state"] == "Pending")
+}
+
+#[test]
+fn stop_during_checkpoint_prevents_manual_and_automatic_removal() -> Test {
+    for source in ["Duplicates", "Full Auto"] {
+        let (app, s) = setup();
+        if source == "Full Auto" {
+            let consent = app.prepare_grant(scope(&s))?;
+            app.confirm(&scope(&s), &consent.token, None)?;
+        }
+        let s = state(&app);
+        let store = store(&s);
+        let (plan, _) = mutations::prepare(&store, &s, source, vec![], s.pairs.clone())?;
+        let run = mutations::execute_with_events(
+            &store,
+            &store.writer()?,
+            &s,
+            plan,
+            || stopped_at_checkpoint(&store, &s),
+            |phase, _, _| assert_ne!(phase, "Removal sent"),
+            &Run::default(),
+        )?;
+        assert_eq!(run.status, "stopped");
+        assert_eq!(run.deleted, 0);
+        assert_eq!(run.changes[0].status, "skipped");
+        assert_eq!(mutations::fixture(&store, &s.account)?, s.inventory.routes);
+        assert!(!stopped_at_checkpoint(&store, &s));
+    }
+    Ok(())
+}
+
+#[test]
+fn stop_during_checkpoint_leaves_unsent_restore_available_for_resume() -> Test {
+    let (app, original) = setup();
+    let store = store(&original);
+    let mut desired = original.inventory.routes[0].clone();
+    desired.description.push_str(" A new note.");
+    let (plan, _) = mutations::prepare(&store, &original, "Review", vec![desired], vec![])?;
+    let saved = mutations::execute(
+        &store,
+        &store.writer()?,
+        &original,
+        plan,
+        || false,
+        |_, _| {},
+        &Run::default(),
+    )?;
+    let s = state(&app);
+    let (plan, _) =
+        mutations::prepare_restore(&store, &s, &saved.id, vec![], fields(&["description"]))?;
+    let paused = mutations::execute(
+        &store,
+        &store.writer()?,
+        &s,
+        plan,
+        || stopped_at_checkpoint(&store, &s),
+        |_, _| {},
+        &Run::default(),
+    )?;
+    assert_eq!(paused.status, "paused");
+    assert_eq!(paused.updated, 0);
+    assert_eq!(paused.changes[0].status, "prepared");
+    assert_eq!(mutations::fixture(&store, &s.account)?, s.inventory.routes);
+    let reopened = app.reopen();
+    let resume = state(&reopened);
+    let (plan, _) = mutations::prepare_resume(
+        &store,
+        &resume,
+        &paused.id,
+        vec![original.inventory.routes[0].id.clone()],
+        fields(&["description"]),
+    )?;
+    let restored = mutations::execute(
+        &store,
+        &store.writer()?,
+        &resume,
+        plan,
+        || false,
+        |_, _| {},
+        &Run::default(),
+    )?;
+    assert_eq!(restored.updated, 1);
+    assert_eq!(
+        state(&reopened).inventory.routes[0].description,
+        original.inventory.routes[0].description
+    );
+    Ok(())
+}
+
 #[test]
 fn withdrawal_and_regrant_never_extend_the_current_job_or_retract_a_sent_removal() -> Test {
     for sent in [false, true] {

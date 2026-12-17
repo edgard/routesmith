@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { desktop } from './version.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const output = join(root, 'target', 'verification')
@@ -21,7 +22,7 @@ const zip = name + '.zip'
 const stat = (path) => lstatSync(path, { throwIfNoEntry: false })
 assert(!stat(join(output, zip)), 'Move the previous ZIP before creating a new one')
 assert(stat(folder)?.isDirectory(), 'Expected a staged kit directory')
-const installer = mac ? 'installer/Routesmith_0.1.0_universal.dmg' : 'Routesmith_0.1.0_x64-setup.exe'
+const installer = mac ? 'installer/' + desktop.installers['macos-15'] : desktop.installers['windows-2025']
 const app = 'Routesmith Preview.app/Contents/'
 const runner = mac ? 'Verify.command' : 'Verify.ps1'
 const files = [
@@ -79,10 +80,15 @@ for (const path of scripts) {
   const source = path === 'scripts/ci/task.ps1' ? 'crates/application/src/schedule/native/task.ps1' : path
   copyFileSync(join(root, source), staged(path))
 }
-copyFileSync(
-  join(root, 'scripts/ci', mac ? 'mac-verification.command' : 'windows-verification.ps1'),
-  staged(runner),
-)
+const launcher = join(root, 'scripts/ci', mac ? 'mac-verification.command' : 'windows-verification.ps1')
+if (mac) copyFileSync(launcher, staged(runner))
+else {
+  // Pin the exact expected installer before hashing the launcher. Never
+  // infer it from untrusted files on the destination computer.
+  const template = readFileSync(launcher, 'utf8')
+  assert.equal(template.split('@INSTALLER@').length, 2)
+  writeFileSync(staged(runner), template.replace('@INSTALLER@', installer))
+}
 if (mac) {
   chmodSync(staged(runner), 0o755)
   for (const bin of ['bin/visible-window', 'bin/CheckLayouts', app + 'MacOS/routesmith-desktop']) {
