@@ -1,4 +1,0 @@
-include Makefile pyrightconfig.json
-recursive-include scripts *.py
-recursive-include tests *.py
-recursive-include tests/fixtures *.json *.gpx
