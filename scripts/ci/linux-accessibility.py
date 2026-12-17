@@ -44,7 +44,7 @@ def walk(node, in_document=False):
         return
 
 
-def wait(name, *, focused=False, pressed=None, role=None, timeout=30):
+def wait(name, *, focused=False, pressed=None, role=None, timeout=30, enabled=True):
     deadline = time.monotonic() + timeout
     names = []
     reason = "absent"
@@ -60,8 +60,8 @@ def wait(name, *, focused=False, pressed=None, role=None, timeout=30):
                     print(node.getRoleName(), label, flush=True)
                     return node
                 state = node.getState()
-                if not state.contains(ax.STATE_ENABLED):
-                    reason = "disabled"
+                if bool(state.contains(ax.STATE_ENABLED)) != enabled:
+                    reason = "disabled" if enabled else "still enabled"
                     continue
                 if focused and not state.contains(ax.STATE_FOCUSED):
                     reason = "not focused"
@@ -353,6 +353,9 @@ expect_focus("Close menu")
 press("Settings")
 choose_miles()
 press("Save changes")
+# Saving temporarily renames the button. Wait for the clean state
+# before navigating, even on runs with speech turned off.
+wait("Save changes", enabled=False)
 press("Connections")
 press("Back to library")
 verify_units("mi", "ft")

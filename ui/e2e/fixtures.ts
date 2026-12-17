@@ -332,6 +332,10 @@ export async function start(page: Page, welcome = false, mode = '') {
               return
             }
             if (a.type === 'preferences') {
+              if (mode === 'saving')
+                await new Promise<void>((resolve) =>
+                  window.addEventListener('preferences-ready', () => resolve(), { once: true }),
+                )
               snapshot.preferences = JSON.parse(JSON.stringify(a.prefs))
               if (mode === 'settings') sessionStorage.prefs = JSON.stringify(a.prefs)
               return

@@ -171,7 +171,11 @@
 
 <nav class="settings-nav" aria-label="Settings">
   {#each tabs as item}
-    <button aria-current={current === item.key ? 'page' : undefined} onclick={() => select(item.key)}>
+    <button
+      disabled={saving}
+      aria-current={current === item.key ? 'page' : undefined}
+      onclick={() => select(item.key)}
+    >
       <item.icon size={17} />{item.name}
     </button>
   {/each}

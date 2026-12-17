@@ -57,6 +57,26 @@ test('opening view, units and home preview revert together, then persist into Al
   await expect(radius).toBeDisabled()
 })
 
+test('settings navigation reflects a pending save and accepts the next activation once it finishes', async ({
+  page,
+}) => {
+  await start(page, false, 'saving')
+  await button(page, 'Settings').click()
+  await field(page, 'Distance and elevation').selectOption({ label: 'Miles & feet' })
+  await button(page, 'Save changes').click()
+  await expect(button(page, 'Saving…')).toBeDisabled()
+  for (const tab of ['Library & data', 'Automation', 'Connections']) {
+    await expect(button(page, tab)).toBeDisabled()
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event('preferences-ready')))
+  await expect(button(page, 'Save changes')).toBeDisabled()
+  await button(page, 'Connections').click()
+  await button(page, 'Back to library').click()
+  const route = page.getByRole('listitem').filter({ hasText: 'River meadows' })
+  await expect(route).toContainText('27.2 mi')
+  await expect(route).toContainText('1,047 ft')
+})
+
 test('unsaved library settings can be kept or discarded within Settings and across the sidebar', async ({
   page,
 }) => {

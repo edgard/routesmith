@@ -106,6 +106,11 @@ Automation SHALL offer independent automatic title, description and stop control
 - **THEN** pending edits are distinguishable from saved values, Save and Revert reflect outstanding changes and leaving with pending edits does not silently commit them
 - **AND** Revert restores effective values without changing current deletion permission
 
+#### Scenario: Navigate while saving preferences
+- **WHEN** a preference save is in progress
+- **THEN** the Settings section buttons expose their disabled state and the save action reads Saving…
+- **AND** when saving finishes, the first activation of another section works and the library reflects the saved units
+
 #### Scenario: View the effective schedule
 - **WHEN** a rider edits or inspects daily sync
 - **THEN** Automation supports editing the local time and shows actual registration status, account, latest outcome, next date and time or reason for inactivity and any required rebinding
