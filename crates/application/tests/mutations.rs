@@ -988,6 +988,11 @@ fn review_only_issues_approved_fields_once_and_restores_them_separately() -> Tes
         fields(&["title"]),
         false,
     )?;
+    assert_eq!(
+        title.message.lines().next(),
+        Some("Restore 1 field on 1 route?")
+    );
+    assert!(title.message.contains(&run));
     let restore = app.confirm(&scope(&changed), &title.token, None)?;
     let partial = state(&app);
     assert_eq!(partial.history[0].id, restore);

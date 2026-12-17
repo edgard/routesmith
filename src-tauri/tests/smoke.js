@@ -61,6 +61,15 @@
     await click(() => modal('Restore changes…'))
     await click(() => modal('Preview restore'))
     step = 7
+    const restore = await waitFor(() => modal('Restore changes')?.closest('dialog'))
+    const summary = document.getElementById(restore.getAttribute('aria-describedby'))
+    if (
+      summary?.textContent !== 'Restore 1 field on 1 route?' ||
+      !restore.textContent.includes('Run ') ||
+      !restore.textContent.includes('Account ') ||
+      document.activeElement !== modal('Cancel')
+    )
+      throw new Error('Expected a brief restore summary, complete details and initial focus on Cancel')
     await click(() => modal('Restore changes'))
     await waitFor(() => document.querySelector('dialog[open][aria-label="Restore complete"]'))
     step = 8

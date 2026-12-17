@@ -328,6 +328,9 @@ press("View history")
 press("Restore changes…")
 wait("Restore earlier values?", role=ax.ROLE_DIALOG)
 press("Preview restore")
+# The field count must be heard before Cancel. Reading the entire journal
+# entry here can delay the first focused control by more than 20 seconds.
+announcement("Restore 2 fields on 1 route")
 confirm("Restore changes", "Restore complete")
 press("View history")
 press("Close")

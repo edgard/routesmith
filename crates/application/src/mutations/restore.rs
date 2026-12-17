@@ -45,9 +45,11 @@ fn preview(s: &Snapshot, plan: &Plan, unselected: usize, permanent: usize) -> St
             row.title, row.id, row.field, row.after
         ));
     }
+    let field = if count == 1 { "field" } else { "fields" };
+    let total = touched.len();
+    let route = if total == 1 { "route" } else { "routes" };
     format!(
-        "Restore {count} fields on {} routes from run {} for account {}?\n{} skipped · {unselected} unselected · {permanent} permanent removals excluded. No AI requests.\n\n{}",
-        touched.len(),
+        "Restore {count} {field} on {total} {route}?\nRun {} · Account {}\n{} skipped · {unselected} unselected · {permanent} permanent removals excluded. No AI requests.\n\n{}",
         plan.run.parent.as_deref().unwrap_or_default(),
         s.account,
         plan.skipped.len(),
