@@ -1,0 +1,266 @@
+use super::*;
+use crate::{Desktop, Scope};
+
+#[derive(Default)]
+struct Fixture {
+    calls: Vec<[bool; 3]>,
+    deferred: [bool; 3],
+    fail: bool,
+}
+impl Source for Fixture {
+    fn fetch(
+        &mut self,
+        _: &Route,
+        due: [bool; 3],
+        run: &mut Run,
+        _: &dyn Fn() -> bool,
+    ) -> Result<Response> {
+        self.calls.push(due);
+        if due[0] {
+            run.requests += 1;
+            run.input_tokens += 50;
+            run.cost = Some(0.01);
+        }
+        if self.fail {
+            return Err("Required service unavailable.".into());
+        }
+        Ok(Response {
+            deferred: self.deferred,
+            suggestion: Suggestion {
+                title: Some("New proposal".into()),
+                description: Some("Grounded description".into()),
+                ..Default::default()
+            },
+        })
+    }
+}
+fn library() -> (Desktop, Snapshot) {
+    let app = Desktop::open().unwrap();
+    app.connect(None, String::new(), String::new()).unwrap();
+    let s = app.snapshot().unwrap().unwrap();
+    app.refresh(
+        &Scope {
+            account: s.account,
+            version: s.version,
+        },
+        |_| {},
+    )
+    .unwrap();
+    let mut s = app.snapshot().unwrap().unwrap();
+    s.inventory.routes.truncate(1);
+    s.pairs.clear();
+    (app, s)
+}
+fn run(store: &Store, s: &Snapshot, source: &mut Fixture, usage: &mut Run) -> Result<Vec<Route>> {
+    let writer = store.writer()?;
+    let mut context = Context {
+        store,
+        writer: &writer,
+        s,
+        pending: &BTreeSet::new(),
+        stop: &|| false,
+        progress: &|_| {},
+    };
+    context.analyze(usage, source)
+}
+fn clock(s: &Snapshot, n: i64) -> Run {
+    Run {
+        source: "Daily".into(),
+        at: s.inventory.refreshed.unwrap() + n,
+        ..Default::default()
+    }
+}
+fn observe_now(store: &Store, s: &Snapshot) {
+    let writer = store.writer().unwrap();
+    writer
+        .write(&s.account, Record::Downloads, &s.inventory)
+        .unwrap();
+    observe(store, &writer, &s.account).unwrap();
+}
+#[test]
+fn field_clocks_are_independent_and_warm_analysis_performs_no_writes_or_fetches() {
+    let (app, mut s) = library();
+    let store = &app.store;
+    let mut source = Fixture::default();
+    s.preferences.stops = false;
+    run(store, &s, &mut source, &mut clock(&s, 0)).unwrap();
+    assert_eq!(source.calls, [[false, true, false]]);
+    s.preferences.stops = true;
+    run(store, &s, &mut source, &mut clock(&s, 1)).unwrap();
+    assert_eq!(source.calls[1], [false, false, true]);
+    let cache = || {
+        store
+            .read::<serde_json::Value>(&s.account, Record::Evidence)
+            .unwrap()
+    };
+    let assessment = || {
+        store
+            .read::<serde_json::Value>(&s.account, Record::Assessment)
+            .unwrap()
+    };
+    let before = (cache(), assessment());
+    run(store, &s, &mut source, &mut clock(&s, MONTH - 1)).unwrap();
+    assert_eq!(source.calls.len(), 2);
+    assert_eq!(before, (cache(), assessment()));
+    s.preferences.descriptions = false;
+    run(store, &s, &mut source, &mut clock(&s, MONTH)).unwrap();
+    assert_eq!(source.calls.len(), 2);
+    s.preferences.descriptions = true;
+    run(store, &s, &mut source, &mut clock(&s, MONTH)).unwrap();
+    assert_eq!(source.calls[2], [false, true, false]);
+    run(store, &s, &mut source, &mut clock(&s, MONTH + 1)).unwrap();
+    assert_eq!(source.calls[3], [false, false, true]);
+}
+#[test]
+fn deferred_and_failed_requests_keep_actual_usage_and_only_retry_unchecked_fields() {
+    let (app, s) = library();
+    let mut fixture = Fixture {
+        deferred: [true, false, true],
+        ..Default::default()
+    };
+    let analyze = |n| Run {
+        source: "Analysis".into(),
+        ..clock(&s, n)
+    };
+    let mut first = analyze(0);
+    let original = app
+        .store
+        .read::<serde_json::Value>(&s.account, Record::Assessment)
+        .unwrap();
+    assert!(
+        run(&app.store, &s, &mut fixture, &mut first)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        (
+            first.proposed,
+            first.deferred,
+            first.checked,
+            first.requests
+        ),
+        (1, 1, 1, 1)
+    );
+    assert_eq!(first.gaps["1000"].len(), 2);
+    fixture.fail = true;
+    let mut failed = analyze(1);
+    assert!(run(&app.store, &s, &mut fixture, &mut failed).is_err());
+    assert_eq!(fixture.calls[1], [true, false, true]);
+    assert_eq!(
+        (
+            failed.deferred,
+            failed.requests,
+            failed.input_tokens,
+            failed.cost
+        ),
+        (1, 1, 50, Some(0.01))
+    );
+    fixture.fail = false;
+    fixture.deferred = [false; 3];
+    let mut retried = analyze(2);
+    run(&app.store, &s, &mut fixture, &mut retried).unwrap();
+    assert_eq!(fixture.calls[2], [true, false, true]);
+    assert_eq!(retried.deferred, 0);
+    assert_eq!(
+        original,
+        app.store.read(&s.account, Record::Assessment).unwrap()
+    );
+}
+#[test]
+fn the_first_observation_allows_review_but_only_an_initial_blank_can_be_filled_automatically() {
+    let (app, mut s) = library();
+    let store = &app.store;
+    let seen = || {
+        store
+            .read::<Seen>("990001", Record::Assessment)
+            .unwrap()
+            .unwrap()
+            .remove("1000")
+            .unwrap()
+    };
+    let rider = seen().title;
+    assert!(rider.eligible(false) && !rider.eligible(true));
+    s.inventory.routes[0].title.clear();
+    observe_now(store, &s);
+    assert_eq!(seen().title.owner, Ownership::Manual);
+    assert!(!seen().title.eligible(false));
+    s.inventory.routes[0].sport = "Hiking".into();
+    observe_now(store, &s);
+    assert!(seen().title.eligible(true));
+    let mut fixture = Fixture {
+        fail: true,
+        ..Default::default()
+    };
+    let mut usage = clock(&s, 0);
+    assert!(run(store, &s, &mut fixture, &mut usage).is_err());
+    assert_eq!(fixture.calls, [[true, true, true]]);
+    fixture.fail = false;
+    let changed = run(store, &s, &mut fixture, &mut clock(&s, 1)).unwrap();
+    assert_eq!(changed[0].title, "New proposal");
+    s.inventory.routes[0].description = changed[0].description.clone();
+    s.inventory.routes[0].stops[0].name = "Rider edited this".into();
+    observe_now(store, &s);
+    assert!(seen().manual_description && seen().manual_stops);
+    s.inventory.routes[0].description.clear();
+    observe_now(store, &s);
+    assert!(seen().manual_description);
+    s.inventory.routes[0].segments[0][1].lat += 0.1;
+    observe_now(store, &s);
+    assert!(!seen().manual_description && !seen().manual_stops);
+}
+#[test]
+fn skipped_stops_block_dependent_notes_and_retained_names_cannot_collide() {
+    let (_app, mut s) = library();
+    let r = &s.inventory.routes[0];
+    let point = &r.segments[0][12];
+    let stop = evidence::attachment(r, point, "Mill").unwrap();
+    let mut q = Suggestion {
+        description: Some("Pass the Mill on the way home.".into()),
+        title: Some("RIDE".into()),
+        stop: Some("Mill".into()),
+        waypoint: Some(stop),
+        ..Default::default()
+    };
+    without_missing(&mut q, r, &BTreeSet::from(["ride".into()]));
+    assert!(q.title.is_none());
+    s.suggestions.insert("1000".into(), q);
+    assert!(selected(&s, "1000", &["description".into()], false).is_err());
+    assert!(selected(&s, "1000", &["description".into(), "stops".into()], false).is_ok());
+}
+
+#[test]
+fn unavailable_track_does_not_reset_the_riders_protection() {
+    let (app, mut s) = library();
+    s.inventory.routes[0].title.clear();
+    s.inventory.routes[0].stops.clear();
+    observe_now(&app.store, &s);
+    let points = std::mem::take(&mut s.inventory.routes[0].segments);
+    observe_now(&app.store, &s);
+    let mut fixture = Fixture::default();
+    let mut daily = clock(&s, 1);
+    assert!(
+        run(&app.store, &s, &mut fixture, &mut daily)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(fixture.calls.is_empty());
+    assert_eq!(daily.deferred, 1);
+    s.inventory.routes[0].segments = points;
+    observe_now(&app.store, &s);
+    let saved = app
+        .store
+        .read::<Seen>(&s.account, Record::Assessment)
+        .unwrap()
+        .unwrap();
+    assert!(saved["1000"].manual_stops);
+    assert_eq!(saved["1000"].title.owner, Ownership::Manual);
+    let (status, _) = current(
+        &app.store,
+        &s.account,
+        &s.inventory,
+        &s.preferences,
+        &s.organization,
+    )
+    .unwrap();
+    assert_eq!(status["1000"].protection.as_deref(), Some("Manual title"));
+}

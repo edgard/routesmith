@@ -1,0 +1,11 @@
+[package]
+name = "routesmith-domain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+unicode-normalization = "0.1"
+[dev-dependencies]
+serde_json.workspace = true
