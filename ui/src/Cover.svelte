@@ -110,6 +110,11 @@
   header:not(.print) .summary {
     color: var(--mist);
   }
+  @media (max-width: 1199px) {
+    :global(.mac-overlay main) header {
+      padding-block: 33px 6px;
+    }
+  }
   @media (max-width: 900px) {
     .summary {
       max-width: 88%;

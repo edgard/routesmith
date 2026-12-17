@@ -42,7 +42,7 @@
 </script>
 
 <nav aria-label="Routesmith">
-  <div class="brand">
+  <div class="brand" data-tauri-drag-region={'__ROUTESMITH_OVERLAY__' in window ? 'deep' : undefined}>
     <img src={mark} width="41" alt="" /><span>Routesmith</span><button aria-label="Close menu" onclick={close}
       ><X size={20} /></button
     >
@@ -117,6 +117,10 @@
   .brand img {
     flex: none;
     margin-inline: 5.5px;
+  }
+  :global(.mac-overlay) .brand {
+    padding-block: 34px 14px;
+    user-select: none;
   }
   .brand {
     display: flex;

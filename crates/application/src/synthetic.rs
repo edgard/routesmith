@@ -100,6 +100,7 @@ pub fn inventory() -> Vec<Route> {
                 lon: track[24].lon,
             }],
             segments: vec![track],
+            elevation_fingerprint: None,
         });
     }
     routes

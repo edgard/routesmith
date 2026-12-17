@@ -41,6 +41,16 @@ impl Highlight {
 
 pub(super) fn reference(item: &Value) -> Result<Option<String>> {
     let mut ids = BTreeSet::new();
+    if let Some(value) = item["reference"].as_str() {
+        if let Some(key) = value.strip_prefix("hlp:") {
+            if !valid_id(key) || item.get("referenceKey").is_some_and(|kind| kind != "hlp") {
+                return Err(INCOMPLETE.into());
+            }
+            ids.insert(key.into());
+        } else if item["referenceKey"] == "hlp" {
+            return Err(INCOMPLETE.into());
+        }
+    }
     if matches!(
         item["reference"]["type"].as_str(),
         Some("highlight" | "highlight_point")
@@ -80,8 +90,24 @@ fn meters(a: &Point, b: &Point) -> f64 {
     12_742_017.6 * h.sqrt().asin()
 }
 
+pub(super) fn same_visit(location: &Value, sample: &Value) -> bool {
+    let point = |v: &Value| -> Option<Point> {
+        Some(Point {
+            lat: v["lat"].as_f64().filter(|n| n.abs() <= 90.)?,
+            lon: v["lng"].as_f64().filter(|n| n.abs() <= 180.)?,
+            ele: None,
+        })
+    };
+    point(location)
+        .zip(point(sample))
+        .is_some_and(|(a, b)| meters(&a, &b) <= 10.)
+}
+
 fn candidate(row: &Value, route: &Route, now: i64) -> Result<Option<Highlight>> {
     if row["type"] != "highlight_point"
+        || ["flagged", "poor_quality"]
+            .iter()
+            .any(|key| row.get(key).is_some_and(|v| v != false))
         || !row["sport"]
             .as_str()
             .is_some_and(|code| sport(code) == route.sport && route.sport != "Unknown")
@@ -286,6 +312,8 @@ mod tests {
         assert!(fetch(&drift, &s, &r, 1).is_err());
         for (k, v) in [
             ("quality", json!(79)),
+            ("flagged", json!(true)),
+            ("poor_quality", json!(true)),
             ("sport", json!("racebike")),
             ("type", json!("highlight_segment")),
             ("expires_at", json!("1970-01-01T00:00:00Z")),

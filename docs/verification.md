@@ -2,11 +2,13 @@
 
 ## Local results
 
-The test accounts use generated tracks, disposable storage and controlled service responses. The first-launch checks use empty profiles. Only an isolated Ubuntu test user registered a real timer. No live Komoot account, paid request, permanent remote deletion or user notification was involved.
+The desktop tests use generated tracks, disposable storage and controlled responses. First-launch checks use empty profiles. A separate [local, read-only Komoot preflight](komoot-verification.md) confirmed ownership, itinerary, track, a title-only request built in memory and unchanged inventory and tour details after a second read. No live edit, deletion or paid request was sent. The tested route had a pending update and its timeline could not be matched one-to-one with the planner path. Stop saves correctly remained unavailable.
+
+The GPX export and planner returned the same coordinates in the same order with different height profiles. The adapter now binds both profiles, including missing values, to the verified route. It preserves planner elevations when available, fills absent values only from GPX and checks both independent series on reread. No coordinate or elevation tolerance is applied.
 
 | Target | Checked locally | Still to check |
 | --- | --- | --- |
-| macOS 27.3 on Apple silicon | Mounted and verified the DMG. Installed into a fresh temporary profile, observed a visible window, removed the copy and retained a private marker. The desktop and worker contain arm64 and x86_64 slices. The native WebView passed all 12 layouts and the nine-step workflow. | VoiceOver walkthrough. The session was locked during accessibility testing and the external probe could not inspect the window's controls. |
+| macOS 27.3 on Apple silicon | Mounted and verified the DMG. Installed into a fresh temporary profile, observed a visible window, removed the copy and retained a private marker. The desktop and worker contain arm64 and x86_64 slices. The native WebView passed all 12 layouts and the nine-step workflow. The macOS accessibility API opened the offline library, entered Full Auto and Review and verified the Title checkbox updated the Apply count. | VoiceOver walkthrough. |
 | macOS on Intel | Checked both x86_64 slices inside the same DMG. | Clean launch, worker and native interaction on an Intel Mac. |
 | Ubuntu 24.04 x86-64 | Ran the AMD64 binaries under emulation with WebKitGTK, Xvfb and a private session bus. Installed the Debian package with apt, observed the new user’s window, ran worker cleanup and removed the package. User files survived. The native WebView passed all 12 layouts and the nine-step workflow. Verified a real timer, locked-vault failure and selected Orca announcements in separate isolated sessions. | Full screen reader walkthrough on the remaining screens and a normal signed-in desktop session. |
 | Windows 11 x64 | Cross-compiled the desktop, worker and test executables using the GNU target. Extracted the current-user NSIS installer. Checked its x64 WebView2 loader and worker byte for byte and verified the desktop executable differs only in the three-byte NSIS marker. PowerShell on macOS passed 35 mock task definitions. | Native installation, WebView2, Task Scheduler, accessibility and removal. The hosted Windows Server runner also needs a Windows 11 client check before release. |
@@ -14,6 +16,10 @@ The test accounts use generated tracks, disposable storage and controlled servic
 These installers are unsigned test builds with connected writes disabled. The local Preview app uses an ad hoc Mac signature and a disposable provider. There is no signing identity, notarization or published release here.
 
 The Mac worker confirmed that the empty profile had no registered daily job. The installed Linux worker correctly returned a failure when the user session bus was absent. The identical packaged worker confirmed the absence of both service and timer on a private systemd user session. These checks created neither a schedule nor a profile.
+
+### Native window checks
+
+On macOS check that the native traffic lights sit on the green Welcome background and above the Library logo. Drag the background, the top strip and the brand. Check the drawer close button, window zoom, full screen and map gestures. The native layout test measures the overlay separately from the map and header at both text scales. On Windows 11 check caption contrast, snap layouts, system menu and a switch to high contrast while focused. On Linux verify the GTK header follows the desktop button order, theme and high contrast settings. Keep native controls and keyboard shortcuts available throughout.
 
 ### Ubuntu timer and locked vault
 
@@ -33,7 +39,7 @@ Run `bash scripts/ci/linux-speech.sh target/debug/routesmith-desktop` on a dispo
 
 The [verification branch](https://github.com/edgard/routesmith/tree/codex-desktop-verification) runs the same nine-step offline workflow and 12 layout cases in WebKit on macOS, WebView2 on Windows Server 2025 x64 and WebKitGTK on Ubuntu 24.04 x86-64. In each desktop job, expand **Smoke test bundled frontend in the native WebView** to check the individual sizes, units and text scales. A pass requires the compact drawer, aligned covers and maps, keyboard focus, scrolling, focus return and cancellation of deletion with the draft intact.
 
-The hosted Windows result covers the WebView2 layout engine. Windows 11 installation, Task Scheduler and NVDA still need a Windows 11 session. UI Automation checks the accessibility tree and control behavior. Only a screen reader walkthrough can confirm how the complete workflow sounds.
+The hosted Mac and Windows jobs also exercise installation, stale ownership, rescheduling and removal of isolated scheduler registrations. The tests use future times and inert executables. They never invoke a live worker or change the rider's schedule. A hosted Windows Server run exercises WebView2 and Task Scheduler. Windows 11 installation, Task Scheduler and NVDA still need a Windows 11 session. UI Automation checks the accessibility tree and control behavior. Only a screen reader walkthrough can confirm how the complete workflow sounds.
 
 ## Portable verification
 
@@ -42,7 +48,7 @@ The local `target/verification` folder contains the test ZIPs, rendered layouts 
 | Test environment | Entry point | Automated coverage |
 | --- | --- | --- |
 | Intel or Apple silicon Mac, macOS 14 or newer | `Verify.command` | Temporary install, stable window, worker check, removal, retained files, native WebKit workflow and layouts |
-| Fresh disposable Windows 11 x64 user with WebView2, unelevated Windows PowerShell | `.\Verify.ps1 -DisposableWindows11` | Current-user setup, WebView2 launch, uninstall, retained files, UI Automation and native layout checks |
+| Fresh disposable Windows 11 x64 user with WebView2, unelevated Windows PowerShell | `.\Verify.ps1 -DisposableWindows11` | Current-user setup, WebView2 launch, uninstall, retained files, temporary Task Scheduler registration, UI Automation and native layout checks |
 
 Use an interactive display that can show 1440 × 940 logical pixels. Run the Windows checks before opening the preview. The installer check refuses an existing profile and leaves test files to verify retention. Both runners print a report location and require explicit confirmation of nine workflow steps and 12 completed layouts. Keep these reports private. Follow the enclosed screen reader walkthrough separately. An automated pass does not certify screen reader output, live service behavior or a connected build.
 
@@ -78,6 +84,8 @@ Run `node scripts/ci/package.mjs` on each target after installing prerequisites.
 
 The [package workflow](../.github/workflows/package.yml) runs alongside the checks on pushes to `codex-desktop-verification`. Those builds always disable connected writes. Their unsigned installers pass to fresh hosted machines for clean installation and removal tests and expire after one day. Manual runs require the checks to pass first, default to read-only builds and keep installers for seven days. Neither path publishes a release. Check both workflows for the same commit before using an artifact.
 
+[GitHub requires the manual workflow on the default branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). The verification branch can test read-only artifacts independently.
+
 Only after each target has passed the acceptance steps, including verification of the Komoot request and readback contract in a controlled account, record the full tested Git revision in the corresponding repository variable. Use `ROUTESMITH_MACOS_ACCEPTED_SHA` after both Macs pass, `ROUTESMITH_WINDOWS_ACCEPTED_SHA` for Windows and `ROUTESMITH_LINUX_ACCEPTED_SHA` for Ubuntu. Request a connected build of that revision through the manual workflow. The packaging script checks the clean checkout and all three records. Missing, stale or mismatched records block the build. Default installers discard these values. Runtime environment variables cannot grant permission.
 
 The regression suites cover fresh worker processes, all category and grant combinations, revoked consent during handoff, unapproved pairs, stale registrations, interrupted restores and verification before History is finalized. If the result is uncertain, the worker preserves the earlier evidence and fails before a new automatic refresh. For a failed release, retire the job and use the [recovery procedure](recovery.md). Removing an installed binary leaves the account journal in place.
@@ -90,10 +98,10 @@ On an Apple M4 with 16 GiB RAM, macOS 27.3 and Chrome 159.0.8154.108 at 1440 × 
 
 | View | 95th percentile | JS heap |
 | --- | ---: | ---: |
-| List | 18.4 ms | 28.5 MiB |
-| Grid | 17.9 ms | 29.0 MiB |
-| Map | 51.9 ms | 48.6 MiB |
+| List | 17.4 ms | 28.6 MiB |
+| Grid | 17.6 ms | 29.0 MiB |
+| Map | 68.4 ms | 48.6 MiB |
 
-The initial library used 27.0 MiB. Refresh through the test host, including structured clone, index rebuild and repaint, took 95 ms and left 27.4 MiB in use. These figures exclude network latency and provider downloads. Longer tracks and different hardware will change the result.
+The initial library used 27.0 MiB. Refresh through the test host, including structured clone, index rebuild and repaint, took 108 ms and left 27.4 MiB in use. These figures exclude network latency and provider downloads. Longer tracks and different hardware will change the result.
 
 Run `npm run build` then `ROUTESMITH_BENCH=1 npm run test:ui -- performance.spec.ts` in a POSIX shell. On PowerShell set `$env:ROUTESMITH_BENCH = '1'` before the test command. The dedicated benchmark enforces a 200 ms threshold per view.

@@ -34,6 +34,8 @@ const files = [
     : [
         'scripts/ci/windows-webview.ps1',
         'scripts/ci/windows-accessibility.ps1',
+        'scripts/ci/windows-scheduler.ps1',
+        'scripts/ci/task.ps1',
         'scripts/ci/install-smoke.ps1',
         'preview/routesmith-desktop.exe',
         'preview/WebView2Loader.dll',
@@ -43,7 +45,8 @@ const files = [
 ].sort()
 const staged = (file) => join(folder, file)
 for (const path of files.filter((path) => path.startsWith('scripts/'))) {
-  copyFileSync(join(root, path), staged(path))
+  const source = path === 'scripts/ci/task.ps1' ? 'crates/application/src/schedule/native/task.ps1' : path
+  copyFileSync(join(root, source), staged(path))
 }
 copyFileSync(
   join(root, 'scripts/ci', mac ? 'mac-verification.command' : 'windows-verification.ps1'),
@@ -68,9 +71,9 @@ Use a fresh disposable Windows 11 x64 desktop with WebView2 installed. Compare t
 
     .\\Verify.ps1 -DisposableWindows11
 
-This installs and removes Routesmith for that user and leaves test markers in the private data directory. It checks UI Automation in the offline preview and runs the workflow in WebView2. It prints the report location in the temporary directory. Discard the test profile afterward.
+The script installs and removes Routesmith for this user, leaving test markers in the private data directory. It creates a temporary task in a uniquely named Task Scheduler folder, checks the next run time, disables and reschedules the task, then removes the task and folder. It never starts the task or the Routesmith worker for a sync. If the check fails, record the error without elevating privileges. The script also checks UI Automation in the offline preview and runs the workflow in WebView2. It prints the report location in the temporary directory.
 
-After the automated checks, open preview\\routesmith-desktop.exe and use NVDA with the offline library.`
+After the automated checks, open preview\\routesmith-desktop.exe and use NVDA with the offline library. In the disposable profile, apply a contrast theme under Settings > Accessibility > Contrast themes. Return to the preview and verify that the title bar follows the system colors and that the title and window controls remain legible. Switch the contrast theme back to None and check that the green title bar returns. Record the results and discard the test profile afterward.`
 const walkthrough = readFileSync(join(root, 'docs/verification.md'), 'utf8')
   .split('\n')
   .filter((line) => /^[1-3]\. /.test(line))
@@ -79,7 +82,7 @@ writeFileSync(
   staged('README.md'),
   `# Routesmith desktop verification
 
-Use a test display with at least 1440 × 940 logical pixels. These builds are unsigned for distribution. If platform protection blocks a binary or script, stop and record the result. Do not disable system protections. None of the checks requires credentials or a daily job. Leave the test windows open until the report confirms completion.
+Use a test display with at least 1440 × 940 logical pixels. These builds are unsigned for distribution. If platform protection blocks a binary or script, stop and record the result. Do not disable system protections. No account credentials or scheduled sync are required. Leave the test windows open until the report confirms completion.
 ${instructions}
 
 ## Manual screen reader checks

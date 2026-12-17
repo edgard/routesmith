@@ -341,7 +341,26 @@
   </Modal>
 {/if}
 
+<div class="window-drag" data-tauri-drag-region aria-hidden="true"></div>
+
 <style>
+  .window-drag {
+    display: none;
+  }
+  :global(.mac-overlay) .window-drag {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    height: 24px;
+    z-index: 6;
+    user-select: none;
+  }
+  /* Map gestures belong to the map. The whole brand remains a drag handle. */
+  @media (min-width: 1200px) {
+    :global(.mac-overlay:has(.map-panel)) .window-drag {
+      width: var(--rail);
+    }
+  }
   .loading {
     display: grid;
     place-items: center;

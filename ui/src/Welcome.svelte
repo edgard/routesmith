@@ -24,7 +24,7 @@
   }
 </script>
 
-<div class="welcome">
+<div class="welcome" data-tauri-drag-region={'__ROUTESMITH_OVERLAY__' in window ? 'true' : undefined}>
   <article>
     <Cover print eyebrow="Welcome   /   Library" title="Routesmith" summary="Your planned rides, together." />
     <section>
@@ -107,6 +107,9 @@
     padding: 24px;
     overflow: auto;
     background: radial-gradient(ellipse at 86% 20%, #105447, transparent 65%), var(--pine);
+  }
+  :global(.mac-overlay) .welcome {
+    padding-block: 40px;
   }
   article {
     width: min(672px, 100%);

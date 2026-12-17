@@ -14,6 +14,8 @@ use tauri::{Emitter, State, Window};
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
+    #[cfg(target_os = "windows")]
+    SystemContrastChanged {},
     Open {},
     Stamp {},
     Progress {},
@@ -150,6 +152,8 @@ async fn request(
     let app = state.inner().clone()?;
     tauri::async_runtime::spawn_blocking(move || {
         match action {
+            #[cfg(target_os = "windows")]
+            Request::SystemContrastChanged {} => frame::tint(&window),
             Request::Open {} => {
                 return Ok(Reply::Open {
                     snapshot: app.snapshot()?.map(Box::new),
@@ -297,16 +301,48 @@ async fn request(
     .map_err(|_| "Desktop operation interrupted. Reopen the library.".to_string())?
 }
 
+mod frame;
 #[cfg(feature = "smoke")]
 mod smoke;
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    frame::set_application_name();
     let builder = tauri::Builder::default().manage(Desktop::open().map(Arc::new));
+    #[cfg(target_os = "macos")]
+    let builder = builder.append_invoke_initialization_script(
+        ";Object.defineProperty(window, '__ROUTESMITH_OVERLAY__', {value: true});",
+    );
+    // A switch to high contrast need not change the light/dark theme.
+    // Ask Windows for the current system colors again, accepting no values
+    // from the page itself.
+    #[cfg(target_os = "windows")]
+    let builder = builder.append_invoke_initialization_script(
+        ";window.matchMedia('(forced-colors: active)').addEventListener('change', () => {
+            window.__TAURI_INTERNALS__.invoke('request', {action: {type: 'systemContrastChanged'}});
+        });",
+    );
     #[cfg(not(feature = "smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![request]);
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
+    frame::configure(&mut context);
     #[cfg(feature = "smoke")]
     let (builder, context) = smoke::attach(builder, context);
+    let builder = builder.setup(|app| {
+        frame::install(app)?;
+        #[cfg(feature = "smoke")]
+        smoke::watchdog(app);
+        Ok(())
+    });
+    #[cfg(target_os = "windows")]
+    let builder = builder.on_window_event(|window, event| {
+        if matches!(
+            event,
+            tauri::WindowEvent::ThemeChanged(_) | tauri::WindowEvent::Focused(true)
+        ) {
+            frame::tint(window);
+        }
+    });
     builder.run(context).expect("Desktop startup failed")
 }
 

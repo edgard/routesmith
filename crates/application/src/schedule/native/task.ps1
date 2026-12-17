@@ -43,7 +43,62 @@ function Test-RoutesmithDailySchedule($Registered, [DateTime]$When) {
     return $anchor.Date -le $When.Date -and $anchor.TimeOfDay -eq $When.TimeOfDay
 }
 
-# Dot-sourcing exports only the definition helpers. The native adapter runs
+# Only the caller supplies the COM folder and task name. The desktop entry
+# point below always targets the current user's fixed name in the root.
+function Invoke-RoutesmithTaskRegistration($scheduler, $folder, $name, $sid, $request) {
+    $marker = 'Routesmith Desktop daily sync ' + $request.revision
+    $when = [DateTime]::Today.AddMinutes([double]$request.minute)
+    $registered = $null
+    try {
+        $registered = $folder.GetTask($name)
+    } catch {
+        # HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) is the only proven absence.
+        if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
+    }
+
+    if ($request.operation -eq 'install') {
+        if ($registered -or !$request.worker -or !$request.revision) { throw 'Registration conflict' }
+        $definition = $scheduler.NewTask(0)
+        $definition.RegistrationInfo.Description = $marker
+        $definition.Principal.UserId = $sid
+        $definition.Principal.LogonType = 3 # TASK_LOGON_INTERACTIVE_TOKEN
+        $definition.Principal.RunLevel = 0
+        $trigger = $definition.Triggers.Create(2) # TASK_TRIGGER_DAILY
+        Set-RoutesmithDailySchedule $definition.Settings $trigger $when
+        $action = $definition.Actions.Create(0) # TASK_ACTION_EXEC
+        $action.Path = $request.worker
+        $action.Arguments = $request.revision
+        # TASK_CREATE refuses a colliding registration. No password or elevation.
+        $registered = $folder.RegisterTaskDefinition($name,$definition,2,$sid,$null,3)
+    }
+    if (!$registered) {
+        return 'Absent'
+    }
+
+    $definition = $registered.Definition
+    $owner = $definition.Principal.UserId
+    if ($owner -and $owner -notlike 'S-1-*') {
+        $account = [System.Security.Principal.NTAccount]::new($owner)
+        $owner = $account.Translate([System.Security.Principal.SecurityIdentifier]).Value
+    }
+    if ($owner -ne $sid -or !$request.revision -or $definition.RegistrationInfo.Description -cne $marker -or
+        $definition.Actions.Count -ne 1 -or $definition.Actions.Item(1).Type -ne 0 -or
+        $definition.Actions.Item(1).Path -ne $request.worker -or
+        $definition.Actions.Item(1).Arguments -cne $request.revision) {
+        throw 'Unowned task'
+    }
+    if ($request.operation -eq 'remove') {
+        $folder.DeleteTask($name,0)
+        return 'Absent'
+    }
+    if (Test-RoutesmithDailySchedule $registered $when) {
+        'Active'
+    } else {
+        'Inactive'
+    }
+}
+
+# Dot-sourcing exports only the helpers. The native adapter runs
 # the script with -Command and supplies the request through standard input.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
@@ -65,58 +120,6 @@ if ($request.operation -eq 'notify') {
 
 $scheduler = New-Object -ComObject 'Schedule.Service'
 $scheduler.Connect()
-$root = $scheduler.GetFolder('\')
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $name = 'RoutesmithDesktop-Daily-' + $sid
-$marker = 'Routesmith Desktop daily sync ' + $request.revision
-$when = [DateTime]::Today.AddMinutes([double]$request.minute)
-$registered = $null
-try {
-    $registered = $root.GetTask($name)
-} catch {
-    # HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) is the only proven absence.
-    if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
-}
-
-if ($request.operation -eq 'install') {
-    if ($registered -or !$request.worker -or !$request.revision) { throw 'Registration conflict' }
-    $definition = $scheduler.NewTask(0)
-    $definition.RegistrationInfo.Description = $marker
-    $definition.Principal.UserId = $sid
-    $definition.Principal.LogonType = 3 # TASK_LOGON_INTERACTIVE_TOKEN
-    $definition.Principal.RunLevel = 0
-    $trigger = $definition.Triggers.Create(2) # TASK_TRIGGER_DAILY
-    Set-RoutesmithDailySchedule $definition.Settings $trigger $when
-    $action = $definition.Actions.Create(0) # TASK_ACTION_EXEC
-    $action.Path = $request.worker
-    $action.Arguments = $request.revision
-    # TASK_CREATE refuses a colliding registration. No password or elevation.
-    $registered = $root.RegisterTaskDefinition($name,$definition,2,$sid,$null,3)
-}
-if (!$registered) {
-    'Absent'
-    exit 0
-}
-
-$definition = $registered.Definition
-$owner = $definition.Principal.UserId
-if ($owner -and $owner -notlike 'S-1-*') {
-    $account = [System.Security.Principal.NTAccount]::new($owner)
-    $owner = $account.Translate([System.Security.Principal.SecurityIdentifier]).Value
-}
-if ($owner -ne $sid -or !$request.revision -or $definition.RegistrationInfo.Description -cne $marker -or
-    $definition.Actions.Count -ne 1 -or $definition.Actions.Item(1).Type -ne 0 -or
-    $definition.Actions.Item(1).Path -ne $request.worker -or
-    $definition.Actions.Item(1).Arguments -cne $request.revision) {
-    throw 'Unowned task'
-}
-if ($request.operation -eq 'remove') {
-    $root.DeleteTask($name,0)
-    'Absent'
-    exit 0
-}
-if (Test-RoutesmithDailySchedule $registered $when) {
-    'Active'
-} else {
-    'Inactive'
-}
+Invoke-RoutesmithTaskRegistration $scheduler ($scheduler.GetFolder('\')) $name $sid $request

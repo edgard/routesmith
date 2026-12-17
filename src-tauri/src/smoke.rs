@@ -45,12 +45,24 @@ fn smoke_result(app: AppHandle, step: u32, cases: u32, failure: String) {
     app.exit(if passed { 0 } else { 1 })
 }
 
+pub fn watchdog(app: &tauri::App) {
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(if acceptance() { 480 } else { 180 }));
+        eprintln!("Offline WebView smoke test timed out");
+        handle.exit(2)
+    });
+}
+
 pub fn attach(builder: Builder<Wry>, mut context: Context<Wry>) -> (Builder<Wry>, Context<Wry>) {
     if acceptance() {
         for window in &mut context.config_mut().app.windows {
             // Keep title bar heights outside measured viewports, and prevent
             // macOS from suspending in-flight timers on an unattended runner.
-            window.decorations = false;
+            // The Mac overlay is part of the actual measured client area.
+            if !cfg!(target_os = "macos") {
+                window.decorations = false;
+            }
             window.background_throttling = Some(BackgroundThrottlingPolicy::Disabled);
         }
     }
@@ -61,15 +73,6 @@ pub fn attach(builder: Builder<Wry>, mut context: Context<Wry>) -> (Builder<Wry>
             smoke_case,
             smoke_result
         ])
-        .setup(|app| {
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(if acceptance() { 480 } else { 180 }));
-                eprintln!("Offline WebView smoke test timed out");
-                handle.exit(2)
-            });
-            Ok(())
-        })
         .on_page_load(|view, payload| {
             if view.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
                 let suite = if acceptance() {

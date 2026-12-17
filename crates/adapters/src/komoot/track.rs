@@ -6,9 +6,11 @@ use super::{
     url, valid_id,
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 pub(super) struct Evidence {
     pub segments: Vec<Vec<Point>>,
+    pub elevation_fingerprint: Option<[u8; 32]>,
     pub stops: Vec<Stop>,
     pub description: Option<String>,
 }
@@ -16,7 +18,11 @@ pub(super) struct Evidence {
 #[derive(Deserialize)]
 enum Export {
     #[serde(rename = "gpx")]
-    Gpx { trk: Vec<Track> },
+    Gpx {
+        trk: Vec<Track>,
+        #[serde(default)]
+        rte: Vec<serde::de::IgnoredAny>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -42,9 +48,10 @@ fn parse(file: impl std::io::BufRead) -> Option<Vec<Track>> {
     let mut reader = quick_xml::NsReader::from_reader(file);
     reader.config_mut().trim_text(true);
     let mut xml = quick_xml::de::Deserializer::buffering(reader);
-    let Export::Gpx { trk } = Export::deserialize(&mut xml).ok()?;
-    // A second document or trailing partial track must not be silently lost.
-    xml.is_empty().then_some(trk)
+    let Export::Gpx { trk, rte } = Export::deserialize(&mut xml).ok()?;
+    // One track can have several segments. Never concatenate independent
+    // tracks or silently discard parallel route geometry.
+    (xml.is_empty() && trk.len() == 1 && rte.is_empty()).then_some(trk)
 }
 
 /// Verify Routesmith's newly staged output before making it visible to the
@@ -75,8 +82,14 @@ fn position(value: &Value) -> Result<(f64, f64), String> {
     lat.zip(lon).ok_or_else(|| UNVERIFIED.into())
 }
 
-fn match_export(items: &[Value], bytes: &[u8]) -> Result<Vec<Vec<Point>>, String> {
+struct MatchedTrack {
+    segments: Vec<Vec<Point>>,
+    elevation_fingerprint: [u8; 32],
+}
+
+fn match_export(items: &[Value], bytes: &[u8]) -> Result<MatchedTrack, String> {
     let trk = parse(bytes).ok_or(UNVERIFIED)?;
+    let mut heights = Sha256::new();
     let mut source = items.iter();
     let mut segments = Vec::new();
     for track in trk {
@@ -92,9 +105,16 @@ fn match_export(items: &[Value], bytes: &[u8]) -> Result<Vec<Vec<Point>>, String
                 if sample.lat != lat
                     || sample.lon != lon
                     || sample.ele.is_some_and(|e| !e.is_finite())
-                    || ele.zip(sample.ele).is_some_and(|(a, b)| a != b)
                 {
                     return Err(UNVERIFIED.into());
+                }
+                // Match every horizontal sample exactly. Keep the planner's
+                // height when present, as a PUT must preserve its coordinates.
+                // Commit to each source separately so even a change confined
+                // to the GPX profile or a missing sample invalidates readback.
+                for height in [ele, sample.ele] {
+                    heights.update([u8::from(height.is_some())]);
+                    heights.update(height.unwrap_or_default().to_be_bytes());
                 }
                 points.push(Point {
                     lat,
@@ -111,7 +131,10 @@ fn match_export(items: &[Value], bytes: &[u8]) -> Result<Vec<Vec<Point>>, String
     if source.next().is_some() || segments.is_empty() {
         return Err(UNVERIFIED.into());
     }
-    Ok(segments)
+    Ok(MatchedTrack {
+        segments,
+        elevation_fingerprint: heights.finalize().into(),
+    })
 }
 
 pub(super) fn detail(
@@ -127,7 +150,48 @@ pub(super) fn mutation_detail(
     session: &Session,
     expected: &Route,
 ) -> Result<Option<Value>, String> {
-    fetch_detail(reader, session, expected, "coordinates,timeline")
+    let Some(doc) = fetch_detail(
+        reader,
+        session,
+        expected,
+        "coordinates,way_types,surfaces,directions,timeline",
+    )?
+    else {
+        return Ok(None);
+    };
+    // The full document must agree with the route even for a text-only
+    // change where a valid planner split is neither required nor attempted.
+    let items = doc["_embedded"]["coordinates"]["items"]
+        .as_array()
+        .ok_or(UNVERIFIED)?;
+    let mut samples = expected.segments.iter().flatten();
+    for row in items {
+        let sample = samples.next().ok_or(UNVERIFIED)?;
+        if position(row)? != (sample.lat, sample.lon)
+            || !row["alt"].is_null() && Some(row["alt"].as_f64().ok_or(UNVERIFIED)?) != sample.ele
+        {
+            return Err(UNVERIFIED.into());
+        }
+    }
+    if samples.next().is_some() {
+        return Err(UNVERIFIED.into());
+    }
+    Ok(Some(doc))
+}
+
+pub(super) fn complete_page(section: &Value, items: &[Value]) -> Result<(), String> {
+    if section
+        .get("_links")
+        .is_some_and(|links| !links.is_object() || links.get("next").is_some())
+        || section.get("page").is_some_and(|page| {
+            page["number"] != 0
+                || page["totalPages"] != 1
+                || page["totalElements"].as_u64() != Some(items.len() as u64)
+        })
+    {
+        return Err(UNVERIFIED.into());
+    }
+    Ok(())
 }
 
 fn fetch_detail(
@@ -141,11 +205,17 @@ fn fetch_detail(
     }
     let mut endpoint = url(&["v007", "tours", &expected.id]);
     endpoint.query_pairs_mut().append_pair("_embedded", embed);
+    if embed.split(',').any(|kind| kind == "directions") {
+        endpoint.query_pairs_mut().append_pair("directions", "v2");
+    }
     let Some(bytes) = reader.get(Resource::Detail, endpoint, &session.account, &session.token)?
     else {
         return Ok(None);
     };
     let data: Value = serde_json::from_slice(&bytes).map_err(|_| INCOMPLETE)?;
+    if let Some(section) = data.pointer("/_embedded/coordinates") {
+        complete_page(section, section["items"].as_array().ok_or(UNVERIFIED)?)?;
+    }
     let observed = route(&data, &session.account)?.ok_or(CHANGED)?;
     if observed.id != expected.id
         || observed.revision != expected.revision
@@ -177,16 +247,41 @@ pub fn itinerary(data: &Value) -> Result<Vec<Stop>, String> {
         .iter()
         .map(|item| {
             let (lat, lon) = position(&item["location"])?;
+            let highlight = super::highlights::reference(item)?;
+            let mut linked_name = None;
+            if let Some(id) = &highlight
+                && let Some(events) = data
+                    .pointer("/_embedded/timeline/_embedded/items")
+                    .and_then(Value::as_array)
+            {
+                let mut matching = events
+                    .iter()
+                    .filter(|event| event["index"] == item["index"]);
+                if let Some(event) = matching.next() {
+                    let point = &event["_embedded"]["reference"];
+                    if matching.next().is_some()
+                        || event["type"] != "highlight"
+                        || super::id(&point["id"])? != *id
+                        || point["type"] != "highlight_point"
+                    {
+                        return Err(UNVERIFIED.into());
+                    }
+                    linked_name = point["base_name"]
+                        .as_str()
+                        .or_else(|| point["name"].as_str());
+                }
+            }
             let name = item["name"]
                 .as_str()
                 .or_else(|| item["reference"]["name"].as_str())
                 .or_else(|| item["location"]["name"].as_str())
+                .or(linked_name)
                 .unwrap_or_default();
             Ok(Stop {
                 name: name.into(),
                 lat,
                 lon,
-                highlight: super::highlights::reference(item)?,
+                highlight,
             })
         })
         .collect()
@@ -201,6 +296,7 @@ fn read(
     let stops = itinerary(data)?;
     let mut evidence = Evidence {
         segments: Vec::new(),
+        elevation_fingerprint: None,
         stops,
         description: data["description"].as_str().map(str::to_owned),
     };
@@ -216,7 +312,9 @@ fn read(
         .ok_or(UNVERIFIED)?;
     let endpoint = url(&["v007", "tours", &format!("{id}.gpx")]);
     if let Some(bytes) = reader.get(Resource::Gpx, endpoint, &session.account, &session.token)? {
-        evidence.segments = match_export(coordinates, &bytes)?;
+        let track = match_export(coordinates, &bytes)?;
+        evidence.segments = track.segments;
+        evidence.elevation_fingerprint = Some(track.elevation_fingerprint);
     }
     Ok(evidence)
 }
@@ -226,9 +324,25 @@ pub(super) fn inspect(
     session: &Session,
     expected: &Route,
 ) -> Result<Option<Evidence>, String> {
-    detail(reader, session, expected)?
-        .map(|data| read(reader, session, &data, &expected.id))
-        .transpose()
+    let Some(mut data) = detail(reader, session, expected)? else {
+        return Ok(None);
+    };
+    // Linked point labels can live only on the timeline. Request it just
+    // for tours using that representation, never by visiting a supplied URL.
+    if data.pointer("/_embedded/timeline").is_none()
+        && data["path"].as_array().is_some_and(|path| {
+            path.iter().any(|row| {
+                row["reference"]
+                    .as_str()
+                    .is_some_and(|v| v.starts_with("hlp:"))
+                    && row["name"].is_null()
+            })
+        })
+    {
+        data =
+            fetch_detail(reader, session, expected, "coordinates,timeline")?.ok_or(UNVERIFIED)?;
+    }
+    read(reader, session, &data, &expected.id).map(Some)
 }
 
 pub(super) fn verify(
@@ -248,6 +362,7 @@ pub(super) fn verify(
     // Contradictory samples under a reused revision cannot establish a match.
     let after = detail(reader, session, expected)?.ok_or(CHANGED)?;
     if checked.segments != expected.segments
+        || checked.elevation_fingerprint != expected.elevation_fingerprint
         || before.pointer("/_embedded/coordinates/items")
             != after.pointer("/_embedded/coordinates/items")
     {

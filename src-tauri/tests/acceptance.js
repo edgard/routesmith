@@ -9,6 +9,31 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
   }
   const near = (value, expected, name) =>
     check(Math.abs(value - expected) < 1, name + ': expected ' + expected + ', got ' + value)
+  // Check the host's document-start injection independently of the rendered
+  // class. Other platforms keep their title bars outside the WebView.
+  const mac = navigator.platform.startsWith('Mac')
+  check(
+    mac ? window.__ROUTESMITH_OVERLAY__ === true : !('__ROUTESMITH_OVERLAY__' in window),
+    'Unexpected native title bar marker on ' + navigator.platform,
+  )
+  check(document.documentElement.classList.contains('mac-overlay') === mac, 'Overlay class mismatch')
+  const drag = find('.window-drag[data-tauri-drag-region]')
+  function checkDrag(width) {
+    if (!mac) {
+      check(!drag || !drag.getClientRects().length, 'Hidden drag area intercepts native window')
+      return
+    }
+    visible(drag, 'Window drag strip')
+    const area = rect(drag)
+    near(area.x, 0, 'Window drag strip left')
+    near(area.y, 0, 'Window drag strip top')
+    near(area.height, 24, 'Window drag strip height')
+    near(area.width, width, 'Window drag strip width')
+  }
+  function clearTitleBar(element, name, minimum = 24) {
+    visible(element, name)
+    if (mac) check(rect(element).top >= minimum, name + ' overlaps the native title bar')
+  }
   function visible(element, name) {
     const { left, top, right, bottom, width, height } = rect(element)
     check(
@@ -62,6 +87,9 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
       const drawer = await waitFor(() => find('dialog[open].drawer'))
       near(rect(drawer).width, 304, 'Navigation drawer')
     }
+    const brand = find('nav .brand')
+    check(brand.getAttribute('data-tauri-drag-region') === (mac ? 'deep' : null), 'Brand drag region')
+    clearTitleBar(brand.querySelector('img'), 'Navigation logo', 32)
     await activate(name)
     await waitFor(() => !find('dialog[open]'))
   }
@@ -119,6 +147,8 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
     const checkMap = (name) => {
       const area = surface(find('main .map-panel'), name)
       near(area.height, map, name + ' height')
+      checkDrag(rail || width)
+      if (!rail) clearTitleBar(button('Menu'), 'Map menu')
       visible(find('main .footer'), name + ' actions')
     }
 
@@ -132,6 +162,8 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
       }, title)
       await waitFor(() => document.fonts.status === 'loaded', 'locally bundled fonts')
       const area = surface(heading.parentElement, title)
+      checkDrag(width)
+      if (!rail) clearTitleBar(find('main header .kicker'), title + ' compact cover', 32)
       near(area.top, 0, title + ' top')
       headerHeight ??= area.height
       near(area.height, headerHeight, title + ' height')
@@ -173,10 +205,23 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
     }
     await activate('Map')
     checkMap('Map')
-    if (!rail) check(rect(button('Menu')).right < rect(button('List')).left, 'Menu covers view switch')
+    const views = label('Library view')
+    clearTitleBar(views, 'Map view switch')
+    if (!rail) check(rect(button('Menu')).right < rect(views).left, 'Menu covers view switch')
     await activate('List')
+    if (mac) {
+      const origin = 'View River meadows Road cycling · Tyniec'
+      await activate(origin, label)
+      await activate('Compare on map', modal)
+      const back = await waitFor(() => button('Back to List'))
+      checkMap('Reference comparison')
+      clearTitleBar(back, 'Return to List', rail ? 24 : 32)
+      await activate('Back to List')
+      await waitFor(() => document.activeElement === label(origin), 'List focus')
+    }
     await activate('Review 8 routes')
     checkMap('Review')
+    clearTitleBar(button('Back'), 'Review back', rail ? 24 : 32)
     const slider = label('Inspect distance along route')
     focus(slider, 'Elevation profile')
     key('Home')
@@ -209,6 +254,7 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
 
     await navigate('Duplicates 1')
     checkMap('Duplicates')
+    clearTitleBar(find('main .map-panel .badge'), 'Duplicate pair indicator', rail ? 24 : 32)
     const remove = await activate('Review deletion…')
     await waitFor(() => modal('Delete older copy'))
     check(document.activeElement === modal('Cancel'), 'Irreversible confirmation did not focus Cancel')

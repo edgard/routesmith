@@ -6,6 +6,11 @@ use routesmith_adapters::komoot::transport::{Receipt, Request};
 fn request(provider: &Provider, j: &mut Journal, account: &str, id: &str) -> Result<Request> {
     let op = j.ops.get(id).ok_or(STALE)?;
     let before = provider.inspect(&op.before)?;
+    // Group preflight can see more planner metadata than the inventory.
+    // Never replace that evidence on a reused provider revision.
+    if op.planner_before.is_some() && op.planner_before != before.planner {
+        return Err(STALE.into());
+    }
     let request = match &op.intent {
         Intent::Edit {
             desired,
@@ -18,7 +23,11 @@ fn request(provider: &Provider, j: &mut Journal, account: &str, id: &str) -> Res
                 .as_ref()
                 .and_then(|source| j.ops.get(source))
                 .and_then(|op| op.planner_before.as_ref());
-            Request::edit(account, &before, desired, original)?
+            match provider {
+                #[cfg(feature = "synthetic")]
+                Provider::Offline(_) => Request::fixture_edit(account, &before, desired, original)?,
+                Provider::Connected(_) => Request::edit(account, &before, desired, original)?,
+            }
         }
         Intent::Remove { keeper } => Request::remove(account, &before, &provider.inspect(keeper)?)?,
     };

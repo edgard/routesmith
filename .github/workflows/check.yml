@@ -46,7 +46,7 @@ jobs:
         run: |
           foreach ($script in @('crates/application/src/schedule/native/task.ps1', 'scripts/ci/windows-webview.ps1',
               'scripts/ci/install-smoke.ps1', 'scripts/ci/windows-accessibility.ps1',
-              'scripts/ci/windows-verification.ps1')) {
+              'scripts/ci/windows-verification.ps1', 'scripts/ci/windows-scheduler.ps1')) {
             $tokens = $null
             $issues = $null
             $scriptPath = Resolve-Path $script
@@ -80,6 +80,19 @@ jobs:
           npm run test:ui
           cargo test --frozen --workspace --features synthetic
           cargo test --frozen --workspace
+      - name: Verify native daily task registration in an isolated folder
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: powershell
+        timeout-minutes: 3
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: ./scripts/ci/windows-scheduler.ps1
+      - name: Verify a temporary LaunchAgent in the runner's login session
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
+        timeout-minutes: 8
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: cargo test --frozen -p routesmith-application --lib schedule::native::launchd::platform::hosted_launch_agent -- --ignored --exact --nocapture
       # Exercise the enabled transport solely against injected fixtures. No
       # production entry point is ever launched with acceptance variables.
       - name: Verify the enabled transport and edit lifecycle with test doubles

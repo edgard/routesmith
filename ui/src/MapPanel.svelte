@@ -630,6 +630,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  :global(.mac-overlay) .large .controls {
+    top: 36px;
+  }
+  @media (max-width: 1199px) {
+    :global(.mac-overlay) .controls {
+      top: 36px;
+    }
+  }
   .modes {
     top: 24px;
     right: 24px;

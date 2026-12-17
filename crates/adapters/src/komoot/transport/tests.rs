@@ -45,14 +45,28 @@ fn evidence(id: &str) -> Evidence {
         .enumerate()
         .map(|(i, p)| json!({"t":1000*i,"lat":p.lat,"lng":p.lon,"alt":p.ele}))
         .collect();
-    let document = json!({"id":id,"type":"tour_planned","status":"private","changed_at":"one","name":"Valley","description":"Keep this",
-    "unrelated":{"name":"keep","count":42},"_embedded":{"coordinates":{"items":coordinates}},
+    let document = json!({"id":id.parse::<u64>().unwrap(),"type":"tour_planned","status":"private","changed_at":"one","name":"Valley","description":"Keep this",
+    "sport":"hike", "distance":0,"elevation_up":0,"potential_route_update":false,
+    "_links":{"self":{"href":"/private"}},
+    "summary":{"name":"keep","count":42},"_embedded":{
+        "creator":{"username":"42"},
+        "coordinates":{"items":coordinates},
+        "surfaces":{"items":[{"element":"trail","from":0,"to":4}]},
+        "way_types":{"items":[]},
+        "directions":{"items":[{"type":"follow","index":1}]},
+        "timeline":{"page":{"number":0,"totalPages":1,"totalElements":3},"_embedded":{"items":[
+            {"index":0,"type":"point","_embedded":{"reference":{"location":{"lat":-14.,"lng":-4.}}}},
+            {"index":1,"type":"highlight","_embedded":{"reference":{"type":"highlight_point","id":742,"name":"Lake","mid_point":{"lat":-13.,"lng":-4.}}}},
+            {"index":4,"type":"point","_embedded":{"reference":{"location":{"lat":-10.,"lng":-4.}}}}
+        ]}}
+    },
     "segments":planner.segments(),"path":[
         {"index":0,"location":{"lat":-14.,"lng":-4.}},
         {"index":1,"name":"Lake","location":{"lat":-13.,"lng":-4.},
-            "_links":{"highlight":{"href":"/v007/highlights/742"}},"metadata":{"provider":"original"}},
+            "reference":"hlp:742","referenceKey":"hlp","metadata":{"provider":"original"}},
         {"index":4,"location":{"lat":-10.,"lng":-4.}}
     ]});
+    let planner = document::capture(&document, &route, "42").unwrap();
     Evidence {
         export: route.segments.clone(),
         route,
@@ -61,20 +75,19 @@ fn evidence(id: &str) -> Evidence {
     }
 }
 
-fn expected_url(method: &Method) -> &'static str {
-    if *method == Method::PATCH {
-        "https://www.komoot.com/api/v007/tours/7?hl=en"
-    } else {
-        "https://api.komoot.de/v007/tours/7"
-    }
-}
+const TOUR_URL: &str = "https://api.komoot.de/v007/tours/7";
 
 fn wire(request: &Request, method: Method) -> Option<Value> {
     let client = write_client().unwrap();
     let account = Session::from_token("42", "fixture".into()).unwrap();
     let req = request.build(&client, &account).unwrap();
     assert_eq!(*req.method(), method);
-    assert_eq!(req.url().as_str(), expected_url(&method));
+    assert_eq!(req.url().as_str(), TOUR_URL);
+    assert_eq!(
+        req.headers()[reqwest::header::ACCEPT],
+        "application/hal+json"
+    );
+    assert!(req.headers()[reqwest::header::AUTHORIZATION].is_sensitive());
     assert!(
         request
             .build(
@@ -217,7 +230,7 @@ fn compiled_dispatch_only_uses_the_controlled_sender_and_never_retries() {
             // uncertain receipt and must never make this fixture pass.
             let request = captured.try_recv().unwrap();
             assert_eq!(request.method(), method);
-            assert_eq!(request.url().as_str(), expected_url(&method));
+            assert_eq!(request.url().as_str(), TOUR_URL);
             assert!(request.headers()[reqwest::header::AUTHORIZATION].is_sensitive());
             assert_eq!(
                 request
@@ -319,19 +332,60 @@ fn planner_body_retains_link_metadata_and_checks_exact_independent_readback() {
     let body = wire(&req, Method::PUT).unwrap();
     let items = &body["path"];
     assert_eq!(items[1], original.document["path"][1]);
-    assert_eq!(items[2]["reference"]["id"], "903");
-    assert_eq!(body["unrelated"], original.document["unrelated"]);
+    assert_eq!(items[2]["reference"], "hlp:903");
+    assert_eq!(items[2]["referenceKey"], "hlp");
+    assert!(items[2].get("name").is_none());
+    assert_eq!(items[2]["location"]["alt"], 20.);
+    assert_eq!(body["summary"], original.document["summary"]);
     assert_eq!(body["status"], original.document["status"]);
-    assert!(body.get("replan").is_none() && body.get("publish").is_none());
+    assert_eq!(body["id"], 7);
+    for key in [
+        "replan",
+        "publish",
+        "_links",
+        "changed_at",
+        "potential_route_update",
+    ] {
+        assert!(body.get(key).is_none());
+    }
+    assert_eq!(body["_embedded"].as_object().unwrap().len(), 4);
+    for key in ["coordinates", "way_types", "directions", "surfaces"] {
+        assert_eq!(body["_embedded"][key], original.document["_embedded"][key]);
+    }
+    let mut document = original.document.clone();
+    document["path"] = body["path"].clone();
+    document["segments"] = body["segments"].clone();
+    document["changed_at"] = json!("two");
+    let timeline = &mut document["_embedded"]["timeline"];
+    timeline["page"]["totalElements"] = json!(4);
+    timeline["_embedded"]["items"].as_array_mut().unwrap().insert(2,json!({
+        "index":2,"type":"highlight","_embedded":{"reference":{
+            "type":"highlight_point","id":903,"name":"Peak","mid_point":{"lat":-12.,"lng":-4.}
+        }}
+    }));
+    let mut actual = desired.clone();
+    actual.revision = "two".into();
+    assert_eq!(crate::komoot::itinerary(&document).unwrap(), desired.stops);
     let mut saved = Evidence {
-        route: desired.clone(),
-        document: body,
-        planner: req.expected_planner().cloned(),
+        planner: Some(document::capture(&document, &actual, "42").unwrap()),
+        route: actual,
+        document,
         export: original.export.clone(),
     };
-    saved.route.revision = "two".into();
     let check = req.readback();
     check.verify(&saved, &desired).unwrap();
+    let mut restored = original.route.clone();
+    restored.revision.clone_from(&saved.route.revision);
+    let undo = Request::edit("42", &saved, &restored, original.planner.as_ref()).unwrap();
+    let restored_body = wire(&undo, Method::PUT).unwrap();
+    assert_eq!(restored_body["path"], original.document["path"]);
+    assert_eq!(restored_body["segments"], original.document["segments"]);
+    let mut drift = saved.document.clone();
+    drift["_embedded"]["directions"]["items"][0]["type"] = json!("turn");
+    let expected = saved.planner.clone();
+    saved.planner = Some(document::capture(&drift, &saved.route, "42").unwrap());
+    assert!(check.verify(&saved, &desired).is_err());
+    saved.planner = expected;
     saved.export[0][0].ele = None;
     assert!(check.verify(&saved, &desired).is_err());
     saved.export = original.export.clone();
@@ -339,4 +393,88 @@ fn planner_body_retains_link_metadata_and_checks_exact_independent_readback() {
     assert!(check.verify(&saved, &desired).is_err());
     original.document["path"][1]["reference"] = json!({"type":"highlight","id":"987"});
     assert!(Request::edit("42", &original, &desired, None).is_err());
+}
+
+#[test]
+fn connected_replacement_refuses_incomplete_unknown_or_conflicting_fields() {
+    let source = evidence("7");
+    assert!(source.has_complete_planner());
+    let mut partial = evidence("7");
+    partial.planner = Planner::from_document(&partial.document, &partial.route).ok();
+    assert!(partial.planner.is_some());
+    assert!(!partial.has_complete_planner());
+    let mut desired = source.route.clone();
+    desired.stops.push(Stop {
+        name: "Lookout".into(),
+        lat: -12.,
+        lon: -4.,
+        highlight: None,
+    });
+    let edit = Request::edit("42", &source, &desired, None).unwrap();
+    let body = wire(&edit, Method::PUT).unwrap();
+    assert_eq!(
+        body["path"][2],
+        json!({
+            "name":"Lookout", "reference":"cnw:1", "referenceKey":"cnw", "category":27,
+            "index":2, "location":{"lat":-12.,"lng":-4.,"alt":20.}
+        })
+    );
+    assert!(Request::edit("8", &source, &desired, None).is_err());
+    for (field, invalid) in [
+        ("/id", json!("7")),
+        ("/potential_route_update", json!(true)),
+        ("/path/1/referenceKey", json!("cnw")),
+        ("/_embedded/creator/username", json!(43)),
+        ("/_embedded/timeline/page/totalElements", json!(1)),
+        (
+            "/_embedded/timeline/_embedded/items/1/_embedded/reference/id",
+            json!(55),
+        ),
+        (
+            "/_embedded/timeline/_embedded/items/1/_embedded/reference/mid_point/lat",
+            json!(-13.1),
+        ),
+        ("/_embedded/timeline/_embedded/items/1/index", json!(2)),
+        ("/_embedded/surfaces/items", json!([{}])),
+        ("/_embedded/coordinates/items/0/t", json!(1)),
+    ] {
+        let mut bad = evidence("7");
+        *bad.document.pointer_mut(field).unwrap() = invalid;
+        assert!(
+            document::capture(&bad.document, &bad.route, "42").is_err(),
+            "{field}"
+        );
+        assert!(
+            Request::edit("42", &bad, &desired, None).is_err(),
+            "{field}"
+        );
+    }
+    for key in [
+        "coordinates",
+        "surfaces",
+        "directions",
+        "way_types",
+        "timeline",
+    ] {
+        let mut bad = evidence("7");
+        bad.document["_embedded"][key]["_links"] = json!({"next":{"href":"/more"}});
+        assert!(Request::edit("42", &bad, &desired, None).is_err());
+        bad.document["_embedded"]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+        assert!(Request::edit("42", &bad, &desired, None).is_err());
+    }
+    let mut undocumented = evidence("7");
+    undocumented.document["new_field"] = json!(false);
+    assert!(Request::edit("42", &undocumented, &desired, None).is_err());
+    let mut edited_before_send = evidence("7");
+    edited_before_send.document["summary"]["new_field"] = json!(true);
+    assert!(Request::edit("42", &edited_before_send, &desired, None).is_err());
+
+    let mut text = source.route.clone();
+    text.title = "Hill".into();
+    let local = Request::fixture_edit("42", &source, &text, None).unwrap();
+    let account = Session::from_token("42", "fixture".into()).unwrap();
+    assert!(local.build(&write_client().unwrap(), &account).is_err());
 }

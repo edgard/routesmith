@@ -18,7 +18,8 @@ $required = @(
     'Verify.ps1', 'README.md', $installer, $preview, $smoke,
     'preview/WebView2Loader.dll', 'smoke/WebView2Loader.dll',
     'scripts/ci/install-smoke.ps1', 'scripts/ci/windows-webview.ps1',
-    'scripts/ci/windows-accessibility.ps1'
+    'scripts/ci/windows-accessibility.ps1', 'scripts/ci/windows-scheduler.ps1',
+    'scripts/ci/task.ps1'
 )
 
 function Confirm-RoutesmithKit {
@@ -128,7 +129,7 @@ Write-Host "Verification report: $report"
 $phase = 'Installation and removal'
 try {
     Write-RoutesmithVerification "All $($required.Count) files match SHA256SUMS."
-    Write-RoutesmithVerification 'A manual NVDA walkthrough is still required to verify spoken feedback.'
+    Write-RoutesmithVerification 'The NVDA and high-contrast title bar checks require a manual walkthrough.'
     Write-RoutesmithVerification 'Checking current-user setup, WebView2 launch, removal and retained data.'
     $setupParameters = @{
         DisposableWindows11 = $true
@@ -136,6 +137,17 @@ try {
         ExpectedSha256 = $digests[$installer]
     }
     & (Join-Path $root 'scripts/ci/install-smoke.ps1') @setupParameters 6>&1 |
+        ForEach-Object { Write-RoutesmithVerification ([string]$_) }
+
+    # Install-smoke verifies that the profile started clean and that the
+    # installer left no registration. Only then create a temporary test task.
+    $phase = 'Task Scheduler'
+    Write-RoutesmithVerification 'Checking a temporary task without running its action.'
+    $schedulerParameters = @{
+        DisposableWindows11 = $true
+        TaskSha256 = $digests['scripts/ci/task.ps1']
+    }
+    & (Join-Path $root 'scripts/ci/windows-scheduler.ps1') @schedulerParameters 6>&1 |
         ForEach-Object { Write-RoutesmithVerification ([string]$_) }
 
     $phase = 'Windows UI Automation'
@@ -150,7 +162,7 @@ try {
     $phase = 'Native WebView'
     Write-RoutesmithVerification 'Checking the offline workflow and 12 native WebView layouts.'
     Invoke-RoutesmithNativeChecks
-    Write-RoutesmithVerification 'Automated checks passed. Complete the manual NVDA check separately.'
+    Write-RoutesmithVerification 'Automated checks passed. Complete the manual NVDA and high-contrast title bar checks.'
 } catch {
     Write-RoutesmithVerification "FAILED during $phase. $($_.Exception.Message)"
     throw

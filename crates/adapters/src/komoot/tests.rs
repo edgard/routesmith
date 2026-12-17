@@ -501,10 +501,11 @@ fn wrong_owner_wrong_revision_or_mismatched_download_invalidates_refresh() {
     }
     for bad in [
         GPX.replace("-15.2", "-15.200001"),
-        GPX.replace("342", "343"),
         GPX.replace("342", "NaN"),
         GPX.replace("trkseg", "route"),
         GPX.replace("gpx", "unknown"),
+        GPX.replace("</gpx>", "<rte><rtept lat=\"0\" lon=\"0\"/></rte></gpx>"),
+        GPX.replace("</trkseg>\n    <trkseg>", "</trkseg></trk><trk><trkseg>"),
         format!("{GPX}<gpx/>"),
         GPX.replace("<trkpt lat=\"-15.4\" lon=\"-78.3\"/>", ""),
         "".to_owned(),
@@ -519,4 +520,117 @@ fn wrong_owner_wrong_revision_or_mismatched_download_invalidates_refresh() {
             UNVERIFIED
         );
     }
+}
+
+#[test]
+fn independent_elevation_profiles_must_each_remain_stable_even_on_a_reused_revision() {
+    let start = page(0, 1, &[tour(7)]);
+    let gpx = GPX.replace("342", "339.75");
+    let fake = Fake::new([
+        response(start.clone()),
+        response(detail(7)),
+        Some(gpx.clone().into_bytes()),
+        response(start),
+    ]);
+    let route = discover(&fake, &session(), |_, _| {}).unwrap().remove(0);
+    assert_eq!(route.segments[0][0].ele, Some(342.0));
+    let verify = |doc: Value, file: &str| {
+        let fake = Fake::new([response(doc.clone()), Some(file.into()), response(doc)]);
+        track::verify(&fake, &session(), &route)
+    };
+    assert_eq!(verify(detail(7), &gpx).unwrap(), route.segments);
+    for changed in [
+        gpx.replace("339.75", "339.7501"),
+        gpx.replace("<ele>339.75</ele>", ""),
+        GPX.to_owned(),
+    ] {
+        assert_eq!(verify(detail(7), &changed).unwrap_err(), CHANGED);
+    }
+    let mut changed = detail(7);
+    // The displayed value stays 144, but its source changed.
+    changed["_embedded"]["coordinates"]["items"][2]["alt"] = json!(144);
+    assert_eq!(verify(changed, &gpx).unwrap_err(), CHANGED);
+}
+
+#[test]
+fn coordinate_pages_must_cover_the_whole_track_even_when_the_gpx_agrees() {
+    let route = route(&tour(7), ACCOUNT).unwrap().unwrap();
+    let mut complete = detail(7);
+    complete["_embedded"]["coordinates"]["page"] =
+        json!({"number":0,"totalPages":1,"totalElements":4});
+    for (field, bad) in [
+        ("number", json!(1)),
+        ("totalElements", json!(5)),
+        ("totalPages", json!(2)),
+        ("number", json!(null)),
+    ] {
+        let mut partial = complete.clone();
+        partial["_embedded"]["coordinates"]["page"][field] = bad;
+        let fake = Fake::new([response(partial), Some(GPX.into())]);
+        assert!(track::inspect(&fake, &session(), &route).is_err());
+        assert_eq!(fake.calls.borrow().len(), 1);
+    }
+    let mut next = complete.clone();
+    next["_embedded"]["coordinates"]["_links"] = json!({"next":{"href":"/more"}});
+    let fake = Fake::new([response(next), Some(GPX.into())]);
+    assert!(track::inspect(&fake, &session(), &route).is_err());
+    let fake = Fake::new([response(complete), Some(GPX.into())]);
+    assert!(track::inspect(&fake, &session(), &route).unwrap().is_some());
+}
+
+#[test]
+fn readback_requires_an_independent_not_found_before_counting_disappearance() {
+    let listing = page(0, 0, &[]);
+    let trial = |middle| {
+        let reader = Fake::new([response(listing.clone()), middle, response(listing.clone())]);
+        let result = discover_with(&reader, &session(), &[], Some(&["7", "7"]), |_, _| {});
+        assert_eq!(reader.calls.borrow()[1].path(), "/v007/tours/7");
+        result
+    };
+    assert!(trial(response(detail(7))).is_err());
+    assert!(trial(None).unwrap().is_empty());
+    let reader = Fake::inventory([listing.clone(), listing]);
+    assert!(discover_with(&reader, &session(), &[], Some(&["7"]), |_, _| {}).is_err());
+    assert!(
+        response_body(Resource::Absence, StatusCode::NOT_FOUND, std::io::empty())
+            .unwrap()
+            .is_none()
+    );
+    for status in [
+        StatusCode::UNAUTHORIZED,
+        StatusCode::FORBIDDEN,
+        StatusCode::GONE,
+        StatusCode::TEMPORARY_REDIRECT,
+        StatusCode::SERVICE_UNAVAILABLE,
+    ] {
+        assert!(response_body(Resource::Absence, status, std::io::empty()).is_err());
+    }
+}
+
+#[test]
+fn mutation_detail_requests_all_sections_and_rejects_reused_revision_geometry_drift() {
+    let source = Fake::new([
+        response(page(0, 1, &[tour(7)])),
+        response(detail(7)),
+        Some(GPX.into()),
+        response(page(0, 1, &[tour(7)])),
+    ]);
+    let current = discover(&source, &session(), |_, _| {}).unwrap();
+    let reader = Fake::inventory([detail(7)]);
+    assert!(
+        track::mutation_detail(&reader, &session(), &current[0])
+            .unwrap()
+            .is_some()
+    );
+    let calls = reader.calls.borrow();
+    assert_eq!(calls[0].path(), "/v007/tours/7");
+    let query: HashMap<_, _> = calls[0].query_pairs().collect();
+    assert_eq!(
+        query["_embedded"],
+        "coordinates,way_types,surfaces,directions,timeline"
+    );
+    assert_eq!(query["directions"], "v2");
+    let mut changed = detail(7);
+    changed["_embedded"]["coordinates"]["items"][3]["lat"] = json!(0);
+    assert!(track::mutation_detail(&Fake::inventory([changed]), &session(), &current[0]).is_err());
 }

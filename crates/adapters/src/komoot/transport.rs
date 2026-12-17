@@ -13,6 +13,7 @@ use std::{
     thread::JoinHandle,
     time::Duration,
 };
+mod document;
 #[cfg(test)]
 mod tests;
 
@@ -68,6 +69,14 @@ pub struct Evidence {
 }
 
 impl Evidence {
+    /// Indicates a complete verified source shape only. An actual insertion
+    /// must still pass the unique sample, leg and fresh reference checks.
+    pub fn has_complete_planner(&self) -> bool {
+        self.planner
+            .as_ref()
+            .is_some_and(|p| p.attributes.contains_key("editable_sha256"))
+    }
+
     pub fn check(&self, expected: &Route) -> Result<()> {
         if self.route != *expected || !super::valid_id(&expected.id) || expected.revision.is_empty()
         {
@@ -81,6 +90,9 @@ impl Evidence {
         let document = super::track::mutation_detail(&reader, session, route)?.ok_or(UNVERIFIED)?;
         if super::route(&document, &session.account)?
             .is_none_or(|r| r.description != route.description)
+            || document
+                .get("description")
+                .is_some_and(|v| !v.is_null() && !v.is_string())
             || document["path"]
                 .as_array()
                 .is_none_or(|path| path.len() != route.stops.len() + 2)
@@ -91,7 +103,9 @@ impl Evidence {
         let export = super::track::verify(&reader, session, route)?;
         // Text updates and independent GPX checks do not need to modify
         // planner legs. A stop edit always requires a fully decoded document.
-        let planner = Planner::from_document(&document, route).ok();
+        let planner = document::capture(&document, route, &session.account)
+            .or_else(|_| Planner::from_document(&document, route))
+            .ok();
         let result = Self {
             route: route.clone(),
             document,
@@ -211,6 +225,7 @@ pub struct Request {
     method: Method,
     body: Option<Value>,
     expected: Option<Planner>,
+    fixture: bool,
 }
 pub struct Readback {
     id: String,
@@ -278,6 +293,39 @@ impl Request {
         desired: &Route,
         inverse: Option<&Planner>,
     ) -> Result<Self> {
+        if before.route.stops != desired.stops {
+            before.check(&before.route)?;
+            let (body, expected) = document::replacement(account, before, desired, inverse)?;
+            return Ok(Self {
+                account: account.into(),
+                id: desired.id.clone(),
+                method: Method::PUT,
+                body: Some(body),
+                expected: Some(expected),
+                fixture: false,
+            });
+        }
+        Self::narrow_or_fixture(account, before, desired, inverse, false)
+    }
+
+    /// The local provider owns synthetic planner documents. They are never
+    /// accepted by the HTTP transport, even in a verified build.
+    pub fn fixture_edit(
+        account: &str,
+        before: &Evidence,
+        desired: &Route,
+        inverse: Option<&Planner>,
+    ) -> Result<Self> {
+        Self::narrow_or_fixture(account, before, desired, inverse, true)
+    }
+
+    fn narrow_or_fixture(
+        account: &str,
+        before: &Evidence,
+        desired: &Route,
+        inverse: Option<&Planner>,
+        fixture: bool,
+    ) -> Result<Self> {
         before.check(&before.route)?;
         let change = planner::prepare(&before.route, desired, before.planner.as_ref(), inverse)?;
         let (method, body, expected) = match change {
@@ -293,11 +341,12 @@ impl Request {
                 // it locally so readback and crash recovery can detect drift.
                 (Method::PATCH, patch, before.planner.clone())
             }
-            Update::Planner(plan) => (
+            Update::Planner(plan) if fixture => (
                 Method::PUT,
                 full_document(before, desired, &plan)?,
                 Some(plan),
             ),
+            Update::Planner(_) => return Err(UNVERIFIED.into()),
         };
         Ok(Self {
             account: account.into(),
@@ -305,6 +354,7 @@ impl Request {
             method,
             body: Some(body),
             expected,
+            fixture,
         })
     }
 
@@ -327,6 +377,7 @@ impl Request {
             method: Method::DELETE,
             body: None,
             expected: None,
+            fixture: false,
         })
     }
 
@@ -348,28 +399,14 @@ impl Request {
     }
 
     fn build(&self, client: &reqwest::Client, session: &Session) -> Result<reqwest::Request> {
-        if session.account != self.account || !super::valid_id(&self.id) {
+        if self.fixture || session.account != self.account || !super::valid_id(&self.id) {
             return Err(CHANGED.into());
         }
-        // The web tour editor exposes the partial-update resource under
-        // Komoot's web API. Never follow a server-supplied link or redirect.
-        let endpoint = if self.method == Method::PATCH {
-            let mut web =
-                url::Url::parse("https://www.komoot.com").expect("fixed HTTPS web origin");
-            web.path_segments_mut()
-                .expect("HTTPS path")
-                .extend(["api", "v007", "tours", &self.id]);
-            web.query_pairs_mut().append_pair("hl", "en");
-            web
-        } else {
-            super::url(&["v007", "tours", &self.id])
-        };
+        // Credentials stay on the same origin as the verified tour reads.
+        let endpoint = super::url(&["v007", "tours", &self.id]);
         let mut builder = client
             .request(self.method.clone(), endpoint)
-            .header(
-                reqwest::header::ACCEPT,
-                "application/hal+json, application/json",
-            )
+            .header(reqwest::header::ACCEPT, "application/hal+json")
             .basic_auth(&session.account, Some(&session.token));
         if let Some(body) = &self.body {
             builder = builder.json(body);

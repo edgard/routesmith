@@ -60,7 +60,7 @@ window=$(timeout 45 xdotool search --sync --onlyvisible --name '^Routesmith$' | 
 xdotool windowfocus "$window"
 parec --device=routesmith.monitor --raw --format=s16le --rate=22050 --channels=1 > speech.pcm &
 recorder=$!
-/usr/bin/python3 "$2" "$window" "$HOME/protocol.log" | tee controls.log
+ROUTESMITH_TEST_DISPLAY="$DISPLAY" /usr/bin/python3 "$2" "$window" "$HOME/protocol.log" | tee controls.log
 kill -0 "$reader" "$speech" "$app"
 kill "$recorder"
 wait "$recorder" || true

@@ -13,6 +13,8 @@ use std::{
 };
 use url::Url;
 
+#[cfg(test)]
+mod controlled;
 mod highlights;
 pub mod planner;
 pub use highlights::{Highlight, fetch_highlights};
@@ -60,6 +62,8 @@ enum Resource {
     Login,
     Inventory,
     Detail,
+    /// Only a direct 404 can corroborate an ID missing from readback.
+    Absence,
     Gpx,
     Highlights,
 }
@@ -126,6 +130,7 @@ fn response_body(
 ) -> Result<Option<Vec<u8>>, String> {
     match status {
         StatusCode::OK => {}
+        StatusCode::NOT_FOUND if resource == Resource::Absence => return Ok(None),
         StatusCode::FORBIDDEN if matches!(resource, Resource::Detail | Resource::Gpx) => {
             // A route may be visible but its region locked for track access.
             return Ok(None);
@@ -142,6 +147,7 @@ fn response_body(
         Resource::Login => 256 * 1024,
         Resource::Inventory => 16 * 1024 * 1024,
         Resource::Highlights => 512 * 1024,
+        Resource::Absence => return Err(CHANGED.into()),
         Resource::Detail | Resource::Gpx => 64 * 1024 * 1024,
     };
     let mut bytes = Vec::new();
@@ -501,6 +507,7 @@ fn discover_with(
             item = (*previous).clone();
         } else if let Some(evidence) = track::inspect(reader, session, &item)? {
             item.segments = evidence.segments;
+            item.elevation_fingerprint = evidence.elevation_fingerprint;
             item.stops = evidence.stops;
             if let Some(description) = evidence.description {
                 item.description = description;
@@ -508,6 +515,28 @@ fn discover_with(
         }
         routes.push(item);
         report(routes.len(), inventory.len());
+    }
+    if let Some(ids) = readback.filter(|ids| !ids.is_empty()) {
+        // A missing list entry could be an ownership or visibility change.
+        // Probe the exact ID before the second complete inventory traversal.
+        let mut checked: HashSet<_> = routes.iter().map(|r| r.id.as_str()).collect();
+        for &id in ids {
+            if !valid_id(id) {
+                return Err(CHANGED.into());
+            }
+            if checked.insert(id)
+                && reader
+                    .get(
+                        Resource::Absence,
+                        url(&["v007", "tours", id]),
+                        &session.account,
+                        &session.token,
+                    )?
+                    .is_some()
+            {
+                return Err(CHANGED.into());
+            }
+        }
     }
     // The server does not promise a snapshot across pages. Do not publish a
     // mixture of revisions, or infer a removal from an interrupted traversal.

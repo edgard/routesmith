@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# These are test-only dependencies. Run the keyboard driver on an isolated
-# display and bus. Do not start Orca or send keystrokes to a user's desktop.
-exec xvfb-run -a -s '-screen 0 1600x1080x24' dbus-run-session -- bash -euc '
+# Keep Orca, its settings and the keyboard driver on a disposable display,
+# runtime directory and AT-SPI bus. In particular, never inherit AT_SPI_BUS_ADDRESS.
+app=$(realpath "${1:?Pass the synthetic Routesmith executable}")
+driver=$(realpath "$(dirname "$0")/linux-accessibility.py")
+work=$(mktemp -d /tmp/routesmith-atspi.XXXXXXXX)
+exec env -i HOME="$work" XDG_RUNTIME_DIR="$work" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+  WEBKIT_DISABLE_COMPOSITING_MODE=1 JSC_useJIT=false \
+  xvfb-run -a -s '-screen 0 1600x1080x24' dbus-run-session -- bash -euc '
   orca --disable speech --disable braille &
   reader=$!
   "$1" &
@@ -20,6 +25,6 @@ exec xvfb-run -a -s '-screen 0 1600x1080x24' dbus-run-session -- bash -euc '
   trap cleanup EXIT
   window=$(timeout 45 xdotool search --sync --onlyvisible --name "^Routesmith$" | head -1)
   xdotool windowfocus "$window"
-  /usr/bin/python3 "$2" "$window"
+  ROUTESMITH_TEST_DISPLAY="$DISPLAY" /usr/bin/python3 "$2" "$window"
   kill -0 "$reader"
-' bash "$1" "$(dirname "$0")/linux-accessibility.py"
+' bash "$app" "$driver"

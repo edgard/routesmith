@@ -15,6 +15,10 @@ pub struct Route {
     pub ascent: f64,
     pub description: String,
     pub segments: Vec<Vec<Point>>,
+    /// Commits to both independent height series, including gaps. A provider
+    /// can report different elevations in its planner and its GPX export.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elevation_fingerprint: Option<[u8; 32]>,
     pub stops: Vec<Stop>,
 }
 

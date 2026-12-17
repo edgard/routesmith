@@ -34,7 +34,7 @@ With all three categories off, Full Auto checks the library without paid editing
 
 Daily sync is off initially. Its default time is 08:00 local. Save the settings and verify the actual next run. The private worker can run with the app closed while you are signed in. Missed times are skipped. A locked vault, stale registration or changed service profile can prevent a run. Recheck Automation after moving or updating the app or changing services. Switching between read-only and connected builds requires confirming the registration again. Notifications use status and aggregate counts only. The details stay in History.
 
-**Connected builds** require verification of the same revision on every release target before remote saves and deletion are enabled. Local builds without that verification still support browsing, organization, export, read-only analysis and checks. The installer workflow is described in the [verification record](docs/verification.md).
+**Connected builds** require verification of the same revision on every release target before remote saves and deletion are enabled. Local builds without that verification still support browsing, organization, export, read-only analysis and checks. See the [Komoot verification guide](docs/komoot-verification.md) for the read-only preflight and required controlled trials, and the [verification record](docs/verification.md) for installer checks.
 
 ## Services, privacy and cost
 

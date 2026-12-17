@@ -21,7 +21,65 @@ test('fresh profile discloses the read-only refresh before asking for credential
   await expect(page.getByLabel('Password')).toBeVisible()
   await btn(page, 'Cancel').click()
   await expect(page.getByLabel('Password')).toHaveCount(0)
+  await expect(page.locator('.window-drag')).toBeHidden()
+  await expect(page.locator('.welcome')).not.toHaveAttribute('data-tauri-drag-region')
 })
+
+for (const scale of [100, 150]) {
+  test(`the Mac overlay clears the brand, drawer, map and compact cover at ${scale}% text`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => Object.defineProperty(window, '__ROUTESMITH_OVERLAY__', { value: true }))
+    await start(page)
+    await page.addStyleTag({ content: `html {font-size:${scale}%}` })
+    const drag = page.locator('.window-drag')
+    await expect(page.locator('html')).toHaveClass(/mac-overlay/)
+    await expect(drag).toHaveAttribute('data-tauri-drag-region')
+    for (const [width, height, rail] of [
+      [1440, 940, 320],
+      [1280, 800, 264],
+      [1024, 720, 0],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const compact = !rail
+      expect(await drag.boundingBox()).toEqual({ x: 0, y: 0, width, height: 24 })
+      if (compact) await btn(page, 'Menu').click()
+      const brand = page.getByRole('navigation').locator('.brand')
+      await expect(brand).toHaveAttribute('data-tauri-drag-region', 'deep')
+      const logo = brand.locator('img')
+      await expect(logo).toBeVisible()
+      expect((await logo.boundingBox())!.y).toBeGreaterThanOrEqual(32)
+      if (compact) {
+        await btn(page, 'Close menu').click()
+        expect((await page.locator('main header .kicker').boundingBox())!.y).toBeGreaterThanOrEqual(32)
+      }
+      await btn(page, 'Map').click()
+      const views = page.getByRole('group', { name: 'Library view', exact: true })
+      await expect(views).toBeVisible()
+      const strip = (await drag.boundingBox())!
+      expect(strip).toEqual({ x: 0, y: 0, width: rail || width, height: 24 })
+      const switcher = (await views.boundingBox())!
+      expect(switcher.y).toBeGreaterThanOrEqual(strip.height)
+      if (compact) {
+        const menu = (await btn(page, 'Menu').boundingBox())!
+        expect(menu.y).toBeGreaterThanOrEqual(strip.height)
+        expect(menu.x + menu.width).toBeLessThan(switcher.x)
+      }
+      await btn(page, 'List').click()
+
+      // The top-left action appears only when comparing a specific reference.
+      await btn(page, 'View River meadows Road cycling · Tyniec').click()
+      await btn(page, 'Compare on map').click()
+      const back = btn(page, 'Back to List')
+      await expect(back).toBeVisible()
+      const action = (await back.boundingBox())!
+      expect(action.y).toBeGreaterThanOrEqual(compact ? 32 : strip.height)
+      expect(action.x).toBeGreaterThanOrEqual(rail)
+      await back.click()
+      await expect(btn(page, 'View River meadows Road cycling · Tyniec')).toBeFocused()
+    }
+  })
+}
 
 test('reference geometry and navigation share the same shell', async ({ page }) => {
   await start(page)

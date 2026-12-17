@@ -14,6 +14,7 @@
       {
         "label": "main",
         "title": "Routesmith",
+        "backgroundColor": "#04352e",
         "width": 1440,
         "height": 940,
         "minWidth": 760,
@@ -34,6 +35,15 @@
             "core:event:allow-unlisten",
             "core:window:allow-close",
             "core:window:allow-destroy"
+          ]
+        },
+        {
+          "identifier": "mac-window-drag",
+          "platforms": ["macOS"],
+          "windows": ["main"],
+          "permissions": [
+            "core:window:allow-start-dragging",
+            "core:window:allow-internal-toggle-maximize"
           ]
         }
       ]
