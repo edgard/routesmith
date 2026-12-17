@@ -41,6 +41,16 @@ The [verification branch](https://github.com/edgard/routesmith/tree/codex-deskto
 
 The hosted Mac and Windows jobs also exercise installation, stale ownership, rescheduling and removal of isolated scheduler registrations. The tests use future times and inert executables. They never invoke a live worker or change the rider's schedule. A hosted Windows Server run exercises WebView2 and Task Scheduler. Windows 11 installation, Task Scheduler and NVDA still need a Windows 11 session. UI Automation checks the accessibility tree and control behavior. Only a screen reader walkthrough can confirm how the complete workflow sounds.
 
+### Screen reader evidence
+
+The offline preview accepts `ROUTESMITH_READER_TEXT=150` to enlarge text and exercise the app's reduced-motion rules in the WebView alone. The driver requires a computed-style check before crediting this mode. This option is absent from the connected desktop.
+
+- The [Mac driver](../scripts/ci/mac-accessibility.swift) exercises focus and activation through WebKit accessibility, cancels a removal, applies two changes in the synthetic account and restores them in History. Its `--tree` mode leaves VoiceOver alone. The hosted VoiceOver pass requires existing keyboard and accessibility permissions on a fresh runner. It checks expected words with [Copy Last Phrase](https://support.apple.com/en-sg/guide/voiceover/vo2725/10/mac/27) and prints only predefined labels. An unavailable permission is reported separately and leaves VoiceOver verification outstanding.
+- The [Windows driver](../scripts/ci/windows-speech.ps1) uses a temporary portable NVDA copy on the verification branch. It checks fresh speech sequences generated from the offline WebView2 controls before synthesis. No microphone or audio output is required. Only expected control names appear in the report.
+- The [Ubuntu driver](../scripts/ci/linux-accessibility.py) uses AT-SPI and keyboard input on a private display. The speech pass runs with enlarged text. It checks spoken responses and audio activity, with no microphone or speaker access.
+
+These are specific interaction checks. Record any untested size, unit combination or spoken path separately during the manual walkthrough below.
+
 ## Portable verification
 
 The local `target/verification` folder contains the test ZIPs, rendered layouts and a separate `SHA256SUMS` file for the installers and archives. Keep the checksum from the build machine separate from any ZIP you transfer. Verify it before extraction. No development tools, personal accounts or provider credentials are needed on the test machine.

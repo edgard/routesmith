@@ -79,7 +79,11 @@ pub fn attach(builder: Builder<Wry>, mut context: Context<Wry>) -> (Builder<Wry>
         .on_page_load(|view, payload| {
             if view.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
                 let suite = if acceptance() {
-                    include_str!("../tests/acceptance.js")
+                    concat!(
+                        include_str!("../tests/display.js"),
+                        "\n",
+                        include_str!("../tests/acceptance.js")
+                    )
                 } else {
                     ""
                 };

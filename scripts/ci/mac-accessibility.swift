@@ -1,0 +1,228 @@
+// Exercise the WebKit accessibility tree of a fresh offline preview. Only a
+// disposable hosted runner may activate VoiceOver or use its Copy Last Phrase
+// shortcut. Never read or log other applications' text or clipboard contents.
+import AppKit
+import ApplicationServices
+
+struct Failure: Error {
+    let reason: String
+    init(_ reason: String) { self.reason = reason }
+}
+
+func read(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+    return value
+}
+
+func poll(_ seconds: TimeInterval, _ ready: () -> Bool) -> Bool {
+    let until = Date().addingTimeInterval(seconds)
+    repeat {
+        if ready() { return true }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+    } while Date() < until
+    return false
+}
+
+func find(_ element: AXUIElement, _ name: String, depth: Int = 0) -> AXUIElement? {
+    if depth > 30 { return nil }
+    let role = read(element, "AXRole") as? String ?? ""
+    if ["AXButton", "AXCheckBox", "AXRadioButton", "AXTab"].contains(role),
+       read(element, "AXEnabled") as? Bool != false {
+        for key in ["AXTitle", "AXDescription"] {
+            if let value = read(element, key) as? String,
+               value.trimmingCharacters(in: .whitespacesAndNewlines) == name { return element }
+        }
+    }
+    for child in read(element, "AXChildren") as? [AXUIElement] ?? [] {
+        if let match = find(child, name, depth: depth + 1) { return match }
+    }
+    return nil
+}
+
+func inWindows(_ root: AXUIElement, _ name: String) -> AXUIElement? {
+    for window in read(root, "AXWindows") as? [AXUIElement] ?? [] {
+        if let match = find(window, name) { return match }
+    }
+    return nil
+}
+
+let hosted: Bool = {
+    let env = ProcessInfo.processInfo.environment
+    return env["GITHUB_ACTIONS"] == "true" && env["RUNNER_OS"] == "macOS"
+        && env["ROUTESMITH_SMOKE_HOST"] == "github-hosted"
+        && env["GITHUB_REF"] == "refs/heads/codex-desktop-verification"
+        && env["GITHUB_EVENT_NAME"] == "push" && NSUserName() == "runner"
+}()
+
+// Only fixed VoiceOver shortcuts. No other global input is sent.
+func shortcut(_ key: CGKeyCode, _ flags: CGEventFlags) throws {
+    guard hosted, CGPreflightPostEventAccess() else { throw Failure("No hosted key access") }
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
+        else { throw Failure("Could not create VoiceOver key") }
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
+    }
+}
+
+func voiceOver() -> Bool { NSWorkspace.shared.isVoiceOverEnabled }
+
+func startReader() throws {
+    guard hosted, !voiceOver() else { throw Failure("Expected a fresh hosted desktop") }
+    try shortcut(96, [.maskCommand]) // Command-F5.
+    let ready = poll(15) {
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.VoiceOver") {
+            let root = AXUIElementCreateApplication(app.processIdentifier)
+            if let start = inWindows(root, "Use VoiceOver") {
+                AXUIElementPerformAction(start, kAXPressAction as CFString)
+                return false
+            }
+        }
+        return voiceOver()
+    }
+    guard ready else { throw Failure("No VoiceOver session started on this Mac") }
+}
+
+func confirmPhrase(_ app: NSRunningApplication, _ expected: String) throws {
+    guard hosted, app.isActive, voiceOver() else { throw Failure("Lost the hosted preview or VoiceOver") }
+    // Ask VoiceOver to describe the keyboard focus, then use Apple's
+    // VO-Shift-C command. Never inspect a value from a previous clipboard.
+    try shortcut(118, [.maskControl, .maskAlternate]) // VO-F4.
+    Thread.sleep(forTimeInterval: 1.2)
+    guard app.isActive, voiceOver() else { throw Failure("Lost focus before the speech check") }
+    let board = NSPasteboard.general
+    let reset = board.clearContents()
+    defer { board.clearContents() }
+    try shortcut(8, [.maskControl, .maskAlternate, .maskShift])
+    guard poll(3, { board.changeCount != reset }), app.isActive, voiceOver(),
+          board.string(forType: .string)?.localizedCaseInsensitiveContains(expected) == true
+    else { throw Failure("VoiceOver did not confirm " + expected) }
+    print("VoiceOver confirmed " + expected)
+}
+
+func exercise(_ executable: URL, speech: Bool) throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let child = Process()
+    child.executableURL = executable
+    child.environment = [
+        "HOME": dir.path, "CFFIXED_USER_HOME": dir.path, "TMPDIR": dir.path + "/",
+        "LANG": "en_US.UTF-8", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
+        "NO_PROXY": "localhost,127.0.0.1", "ROUTESMITH_READER_TEXT": "150",
+    ]
+    try child.run()
+    defer {
+        if child.isRunning { child.terminate() }
+        child.waitUntilExit()
+    }
+    let root = AXUIElementCreateApplication(child.processIdentifier)
+    var application: NSRunningApplication?
+    guard poll(20, {
+        application = NSRunningApplication(processIdentifier: child.processIdentifier)
+        return application != nil && inWindows(root, "Open offline library") != nil
+    }), let app = application else { throw Failure("No offline WebKit preview appeared") }
+
+    var started = false
+    defer {
+        if started && voiceOver() { try? shortcut(96, [.maskCommand]) }
+    }
+    if speech {
+        started = true
+        try startReader()
+    }
+    app.activate(options: [.activateAllWindows])
+    if speech && !poll(8, { app.isActive }) { throw Failure("Offline app not active") }
+    func control(_ name: String) throws -> AXUIElement {
+        var match: AXUIElement?
+        guard poll(10, {
+            match = inWindows(root, name)
+            return match != nil
+        }), let found = match else { throw Failure("Missing accessible control " + name) }
+        return found
+    }
+    func press(_ name: String, spoken: String? = nil) throws {
+        let button = try control(name)
+        if let expected = spoken {
+            guard AXUIElementSetAttributeValue(button, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success,
+                  poll(5, { read(button, "AXFocused") as? Bool == true }) else {
+                throw Failure("Could not focus " + name)
+            }
+            if speech { try confirmPhrase(app, expected) }
+        }
+        guard AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+        else { throw Failure("Failed to activate " + name) }
+        print("Activated " + name)
+        Thread.sleep(forTimeInterval: 0.3)
+    }
+    func navigate(_ name: String) throws {
+        if inWindows(root, "Menu") != nil { try press("Menu") }
+        try press(name, spoken: name)
+    }
+    try press("Open offline library")
+    _ = try control("View River meadows Road cycling · Tyniec")
+    try press("Grid", spoken: "Grid")
+    try press("Map", spoken: "Map")
+    try press("Show only River meadows")
+    try press("Show all")
+    try press("List", spoken: "List")
+    try navigate("Settings")
+    try press("Automation", spoken: "Automation")
+    try press("How it works")
+    try press("Done")
+    try navigate("Full Auto")
+    _ = try control("Run Full Auto")
+    try navigate("Library")
+    try press("Analyze routes…", spoken: "Analyze routes")
+    try press("Preview suggestions")
+    try press("Review 8 routes")
+    _ = try control("Apply 3 edits")
+    try press("Title", spoken: "Title")
+    _ = try control("Apply 2 edits")
+    try press("Compare copies")
+    try press("Keep both for now")
+    try navigate("Duplicates 1")
+    try press("Review deletion…")
+    _ = try control("Delete older copy")
+    guard read(try control("Cancel"), "AXFocused") as? Bool == true else {
+        throw Failure("Destructive confirmation did not focus Cancel")
+    }
+    try press("Cancel", spoken: "Cancel")
+    try press("Back")
+    try press("Apply 2 edits", spoken: "Apply")
+    _ = try control("Cancel")
+    try press("Apply 2 edits")
+    try press("View history")
+    try press("Restore changes…", spoken: "Restore changes")
+    try press("Preview restore")
+    try press("Restore changes")
+    try press("View history")
+    try press("Close")
+    print("Verified native WebKit navigation, draft, safe cancellation, offline save and restore")
+}
+
+do {
+    let args = CommandLine.arguments
+    if hosted && args == [args[0], "--preflight"] {
+        guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), !voiceOver() else {
+            print("This runner lacks a fresh session with permitted accessibility and keyboard access.")
+            exit(78)
+        }
+        print("Hosted runner permits the VoiceOver walkthrough.")
+        exit(0)
+    }
+    let speech = args.count == 3 && args[1] == "--hosted-voiceover"
+    guard args.count == 3, (speech && hosted) || args[1] == "--tree",
+          URL(fileURLWithPath: args[2]).lastPathComponent == "routesmith-desktop"
+    else { throw Failure("Expected a synthetic preview and an explicit verification mode") }
+    guard AXIsProcessTrusted(), !speech || (CGPreflightPostEventAccess() && !voiceOver()) else {
+        print("Unavailable macOS Accessibility or hosted keyboard permission. No settings changed.")
+        exit(78)
+    }
+    try exercise(URL(fileURLWithPath: args[2]), speech: speech)
+} catch {
+    print("Mac accessibility check failed: " + String(describing: error))
+    exit(1)
+}

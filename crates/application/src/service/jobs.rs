@@ -248,7 +248,26 @@ impl Desktop {
 
 fn save_summary(store: &Store, writer: &Writer<'_>, account: &str, run: Run) -> Result<Run> {
     let mut history: Vec<Run> = store.read(account, Record::Summary)?.unwrap_or_default();
-    history.retain(|h| h.id != run.id);
+    if let Some(saved) = history.iter_mut().find(|h| h.id == run.id) {
+        // Dispatch published the opening or verified batch before a later
+        // error. The private journal can be newer. Keep all recovery rows,
+        // counts and usage, and do not touch the journal or expire anything.
+        if saved.status == "unresolved" {
+            saved.message = format!(
+                "{} Check status in History before making further changes.",
+                run.message
+            );
+        } else {
+            saved.status = "failed".into();
+            saved.message = format!(
+                "{} Local records could not be fully updated. Refresh the library. {}",
+                saved.message, run.message
+            );
+        }
+        let saved = saved.clone();
+        writer.write(account, Record::Summary, &history)?;
+        return Ok(saved);
+    }
     history.insert(0, run.clone());
     mutations::retain(store, writer, account, &mut history, run.at)?;
     writer.write(account, Record::Summary, &history)?;
@@ -300,7 +319,7 @@ impl Job<'_> {
                 },
             )?;
         }
-        analysis::observe(store, writer, &launch.account)?;
+        let pending = analysis::observe(store, writer, &launch.account)?;
         let fresh = self.app.snapshot()?.ok_or(STALE)?;
         if fresh.account != launch.account || fresh.preferences != *prefs {
             return Err(STALE.into());
@@ -325,6 +344,7 @@ impl Job<'_> {
                 store,
                 writer,
                 &fresh,
+                &pending,
                 usage,
                 || self.stopped(),
                 |done| self.update("Analysis", done, active),
@@ -351,7 +371,7 @@ impl Job<'_> {
             usage.status = "unchanged".into();
             return Ok(None);
         }
-        let (plan, _) = mutations::prepare(store, &rechecked, &usage.source, changes, removals)?;
+        let plan = mutations::prepare_automatic(store, &rechecked, usage, changes, removals)?;
         self.dispatch(writer, &rechecked, plan, usage).map(Some)
     }
 }

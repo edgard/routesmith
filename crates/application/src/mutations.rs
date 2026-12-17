@@ -56,6 +56,7 @@ pub struct OwnershipIndex {
     titles: BTreeMap<String, Title>,
     paused_fields: BTreeMap<String, String>,
     evidence: BTreeMap<String, Vec<FieldEvidence>>,
+    pub(crate) pending: BTreeSet<String>,
 }
 
 struct FieldEvidence {
@@ -67,7 +68,12 @@ struct FieldEvidence {
 pub fn ownership_index(store: &Store, account: &str) -> Result<OwnershipIndex> {
     let j = Journal::load(store, account)?;
     let mut evidence = BTreeMap::<String, Vec<FieldEvidence>>::new();
+    let mut pending = BTreeSet::new();
     for op in j.ops.into_values() {
+        if op.state == State::Pending {
+            pending.insert(op.before.id);
+            continue;
+        }
         if op.state != State::Applied || !matches!(op.intent, Intent::Edit { .. }) {
             continue;
         }
@@ -91,6 +97,7 @@ pub fn ownership_index(store: &Store, account: &str) -> Result<OwnershipIndex> {
         titles: j.titles,
         paused_fields: j.paused_fields,
         evidence,
+        pending,
     })
 }
 
@@ -297,7 +304,33 @@ pub fn prepare(
     if !matches!(source, "Review" | "Duplicates" | "Full Auto" | "Daily") {
         return Err(STALE.into());
     }
-    let mut plan = begin(store, s, source)?;
+    prepare_plan(begin(store, s, source)?, s, desired, removals)
+}
+
+/// Bind every operation to the existing automatic launch before preparing
+/// any journal entries. A later error must refer to this same History row.
+pub(crate) fn prepare_automatic(
+    store: &Store,
+    s: &Snapshot,
+    usage: &Run,
+    desired: Vec<Route>,
+    removals: Vec<Pair>,
+) -> Result<Plan> {
+    let mut plan = begin(store, s, &usage.source)?;
+    if !plan.automatic || usage.id.is_empty() {
+        return Err(STALE.into());
+    }
+    plan.run.id.clone_from(&usage.id);
+    plan.run.at = usage.at;
+    prepare_plan(plan, s, desired, removals).map(|(plan, _)| plan)
+}
+
+fn prepare_plan(
+    mut plan: Plan,
+    s: &Snapshot,
+    desired: Vec<Route>,
+    removals: Vec<Pair>,
+) -> Result<(Plan, String)> {
     plan.journal.ensure_ready(&s.account)?;
     if !plan.automatic && (removals.len() > 1 || !removals.is_empty() && !desired.is_empty()) {
         return Err("Confirm one permanent removal separately from reversible edits.".into());

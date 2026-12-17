@@ -207,9 +207,13 @@ pub(crate) fn current(
     Ok((out, checked))
 }
 
-pub(crate) fn observe(store: &Store, writer: &Writer<'_>, account: &str) -> Result<()> {
+pub(crate) fn observe(
+    store: &Store,
+    writer: &Writer<'_>,
+    account: &str,
+) -> Result<BTreeSet<String>> {
     let Some(inventory) = store.read::<Inventory>(account, Record::Downloads)? else {
-        return Ok(());
+        return Ok(BTreeSet::new());
     };
     let mut observations: Seen = store.read(account, Record::Assessment)?.unwrap_or_default();
     let mut cache: Cached = store.read(account, Record::Evidence)?.unwrap_or_default();
@@ -217,6 +221,11 @@ pub(crate) fn observe(store: &Store, writer: &Writer<'_>, account: &str) -> Resu
     let mut stale = false;
     let owners = mutations::ownership_index(store, account)?;
     for r in &inventory.routes {
+        // A refresh may already see a write whose readback was interrupted.
+        // Keep the previous ownership and evidence until History verifies it.
+        if owners.pending.contains(&r.id) {
+            continue;
+        }
         // A locked export is missing evidence, not a change of track.
         // Leave the last trusted ownership and pause information intact.
         if !usable(r) {
@@ -295,14 +304,14 @@ pub(crate) fn observe(store: &Store, writer: &Writer<'_>, account: &str) -> Resu
         .map(|r| r.id.as_str())
         .collect::<BTreeSet<_>>();
     let n = cache.len();
-    cache.retain(|id, _| ids.contains(id.as_str()));
+    cache.retain(|id, _| ids.contains(id.as_str()) || owners.pending.contains(id));
     if dirty {
         writer.write(account, Record::Assessment, &observations)?;
     }
     if stale || n != cache.len() {
         writer.write(account, Record::Evidence, &cache)?;
     }
-    Ok(())
+    Ok(owners.pending)
 }
 
 pub(crate) fn selected(
@@ -387,6 +396,7 @@ pub(crate) fn evaluate(
     store: &Store,
     writer: &Writer<'_>,
     s: &Snapshot,
+    pending: &BTreeSet<String>,
     usage: &mut Run,
     stop: impl Fn() -> bool,
     progress: impl Fn(usize),
@@ -399,6 +409,7 @@ pub(crate) fn evaluate(
         store,
         writer,
         s,
+        pending,
         stop: &stop,
         progress: &progress,
     };
@@ -408,6 +419,7 @@ struct Context<'a> {
     store: &'a Store,
     writer: &'a Writer<'a>,
     s: &'a Snapshot,
+    pending: &'a BTreeSet<String>,
     stop: &'a dyn Fn() -> bool,
     progress: &'a dyn Fn(usize),
 }
@@ -445,11 +457,15 @@ impl Context<'_> {
             if (self.stop)() {
                 break;
             }
-            if !usable(r) {
-                run.gaps.insert(
-                    r.id.clone(),
-                    vec!["The recorded track is unavailable. Refresh before retrying.".into()],
-                );
+            let deferred = if self.pending.contains(&r.id) {
+                Some("Check status in History before analyzing this route.")
+            } else if !usable(r) {
+                Some("The recorded track is unavailable. Refresh before retrying.")
+            } else {
+                None
+            };
+            if let Some(reason) = deferred {
+                run.gaps.insert(r.id.clone(), vec![reason.into()]);
                 run.deferred = run.gaps.len();
                 run.checked += 1;
                 (self.progress)(run.checked);

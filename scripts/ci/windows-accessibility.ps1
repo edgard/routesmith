@@ -1,6 +1,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Build')]
 param(
     [Parameter(ParameterSetName = 'Build')][switch]$BuildFromSource,
+    [Parameter(ParameterSetName = 'Build')][switch]$Nvda,
     [Parameter(ParameterSetName = 'Preview')][string]$PreviewPath,
     [Parameter(ParameterSetName = 'Preview')][string]$PreviewSha256
 )
@@ -9,6 +10,10 @@ param(
 # or changes to Narrator or desktop preferences.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($Nvda -and ($MyInvocation.ScriptName -ine (Join-Path $PSScriptRoot 'windows-speech.ps1') -or
+    $env:ROUTESMITH_SMOKE_HOST -cne 'github-hosted' -or $env:GITHUB_ACTIONS -cne 'true')) {
+    throw 'The NVDA check requires the disposable hosted speech runner.'
+}
 . "$PSScriptRoot\windows-webview.ps1"
 if ($PSCmdlet.ParameterSetName -eq 'Preview') {
     Assert-RoutesmithWindows11
@@ -190,8 +195,18 @@ foreach ($key in @($launch.EnvironmentVariables.Keys)) {
 }
 $launch.EnvironmentVariables['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = '--force-renderer-accessibility --disable-background-networking'
 $launch.EnvironmentVariables['WEBVIEW2_USER_DATA_FOLDER'] = Join-Path ([IO.Path]::GetTempPath()) ("routesmith-uia-" + [guid]::NewGuid())
+if ($Nvda) {
+    foreach ($key in @('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')) {
+        $launch.EnvironmentVariables[$key] = 'http://127.0.0.1:9'
+    }
+    $launch.EnvironmentVariables['NO_PROXY'] = '127.0.0.1,localhost,::1'
+}
 $app = [System.Diagnostics.Process]::Start($launch)
 try {
+    if ($Nvda) {
+        Invoke-RoutesmithSpeechCheck
+        return
+    }
     Invoke-RoutesmithButton 'Open offline library'
     $null = Wait-RoutesmithControl 'Refresh'
     $null = Wait-RoutesmithControl 'Select River meadows' -Role ([System.Windows.Automation.ControlType]::CheckBox)

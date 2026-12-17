@@ -22,7 +22,9 @@ if speech:
 
     Atspi.set_timeout(15000, 15000)
 desktop = ax.Registry.getDesktop(0)
-controls = (ax.ROLE_PUSH_BUTTON, ax.ROLE_TOGGLE_BUTTON, ax.ROLE_CHECK_BOX, ax.ROLE_SLIDER)
+controls = (ax.ROLE_PUSH_BUTTON, ax.ROLE_TOGGLE_BUTTON, ax.ROLE_CHECK_BOX, ax.ROLE_SLIDER, ax.ROLE_COMBO_BOX)
+surfaces = (ax.ROLE_DOCUMENT_WEB, ax.ROLE_DIALOG)
+first_route = "View River meadows Road cycling · Tyniec"
 
 
 def walk(node, in_document=False):
@@ -31,7 +33,7 @@ def walk(node, in_document=False):
         # share a name. Only WebKit document controls are test targets.
         role = node.getRole()
         in_document = in_document or role == ax.ROLE_DOCUMENT_WEB
-        if in_document and role in controls:
+        if in_document and role in controls + surfaces:
             yield node
         for child in node:
             if child:
@@ -42,7 +44,7 @@ def walk(node, in_document=False):
         return
 
 
-def wait(name, *, focused=False, pressed=None):
+def wait(name, *, focused=False, pressed=None, role=None):
     deadline = time.monotonic() + 30
     names = []
     reason = "absent"
@@ -52,8 +54,11 @@ def wait(name, *, focused=False, pressed=None):
             try:
                 label = node.name or ""
                 names.append(label[:60])
-                if label != name:
+                if label != name or (role is not None and node.getRole() != role):
                     continue
+                if role in surfaces:
+                    print(node.getRoleName(), label, flush=True)
+                    return node
                 state = node.getState()
                 if not state.contains(ax.STATE_ENABLED):
                     reason = "disabled"
@@ -146,6 +151,44 @@ def key(name):
     subprocess.run(["xdotool", "key", name], check=True)
 
 
+def viewport(width, height):
+    """Resize the private GTK window by the WebKit content delta, excluding decorations."""
+    check_window()
+    document = wait("Routesmith", role=ax.ROLE_DOCUMENT_WEB).queryComponent()
+    actual = tuple(document.getSize())
+    if actual != (width, height):
+        geometry = subprocess.check_output(
+            ["xdotool", "getwindowgeometry", "--shell", window], text=True
+        )
+        outer = dict(re.findall(r"^(WIDTH|HEIGHT)=(\d+)$", geometry, re.M))
+        target_width = int(outer["WIDTH"]) + width - actual[0]
+        target_height = int(outer["HEIGHT"]) + height - actual[1]
+        if not (width <= target_width <= 1600 and height <= target_height <= 1080):
+            raise RuntimeError(f"Unexpected WebKit viewport {actual}, GTK geometry {outer}")
+        subprocess.run(["xdotool", "windowsize", window, str(target_width), str(target_height)], check=True)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            time.sleep(0.1)
+            actual = tuple(document.getSize())
+            if actual == (width, height):
+                break
+        else:
+            raise RuntimeError(f"Expected {width} x {height} content, got {actual}")
+    check_window()
+    print(f"Verified WebKit viewport {width} x {height}", flush=True)
+
+
+def verify_units(distance, ascent):
+    # WebKit includes the distance and elevation in the accessible name of
+    # each route's list item, independently of the visible Settings choice.
+    row = wait(first_route).parent
+    if row.getRole() != ax.ROLE_LIST_ITEM or not re.search(
+        rf"\b{distance}\b.*\b{ascent}\b", row.name
+    ):
+        raise RuntimeError(f"Expected {distance} and {ascent} in the route row, got {row.name!r}")
+    print("Verified route units:", row.name, flush=True)
+
+
 def expect_focus(name):
     wait(name, focused=True)
     announcement(name + " push button")
@@ -160,6 +203,8 @@ def press(name, key_name="Return"):
         announcement(name)
     elif control.getRole() == ax.ROLE_CHECK_BOX:
         announcement(name + " check box checked")
+    elif control.getRole() == ax.ROLE_COMBO_BOX:
+        announcement(name)
     else:
         announcement(name + " push button")
     key(key_name)
@@ -171,10 +216,21 @@ def dismiss(first, origin):
     expect_focus(origin)
 
 
+def confirm(action, outcome):
+    # Both the launch action and the approval use the same label. Advance
+    # inside the dialog from the initially focused safe action.
+    expect_focus("Cancel")
+    key("Tab")
+    expect_focus(action)
+    key("Return")
+    wait(outcome, role=ax.ROLE_DIALOG)
+
+
 if not wait("Open offline library").queryAction().doAction(0):
     raise RuntimeError("Failed to open the offline library")
-wait("View River meadows Road cycling · Tyniec")
 wait("List", pressed=True)
+viewport(1440, 940)
+verify_units("km", "m")
 capture_library()
 press("Grid")
 wait("Grid", pressed=True)
@@ -188,6 +244,7 @@ wait("Show only River meadows")
 press("List")
 wait("List", pressed=True)
 
+viewport(1280, 800)
 press("Settings")
 press("Automation")
 press("How it works")
@@ -222,10 +279,45 @@ dismiss("Cancel", "Review deletion…")
 press("Back")
 wait("Apply 2 edits")
 
+# The disposable provider saves just the description and stop. Require both
+# verified outcomes from the real History path before returning to Library.
+press("Apply 2 edits")
+confirm("Apply 2 edits", "Changes verified")
+press("View history")
+press("Restore changes…")
+wait("Restore earlier values?", role=ax.ROLE_DIALOG)
+press("Preview restore")
+confirm("Restore changes", "Restore complete")
+press("View history")
+press("Close")
+press("Back to library")
+wait(first_route)
+
 press("History")
 press("Run details")
 press("Close")
 expect_focus("Run details")
 press("Back to library")
-wait("View River meadows Road cycling · Tyniec")
-print("Verified Library views, Settings, Full Auto, Review, comparison cancellation and History.")
+wait(first_route)
+
+viewport(1024, 720)
+press("Menu")
+wait("Close menu")
+key("Escape")
+expect_focus("Menu")
+key("Return")
+press("Settings")
+# Use the native select's type-ahead for Miles & feet. End may be bound
+# to scrolling or the screen reader instead of choosing the last option.
+press("Distance and elevation", "m")
+press("Save changes")
+press("Connections")
+press("Back to library")
+verify_units("mi", "ft")
+press("Map")
+wait("Map", pressed=True)
+wait("Show only River meadows")
+press("List")
+wait("List", pressed=True)
+verify_units("mi", "ft")
+print("Verified Library, Settings, Full Auto, Review, comparison cancellation, save, restore and History.")

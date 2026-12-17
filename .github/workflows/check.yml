@@ -26,6 +26,25 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
+      - name: Check existing VoiceOver automation access on the disposable Mac
+        id: voiceover
+        if: >-
+          runner.os == 'macOS' && runner.environment == 'github-hosted' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/codex-desktop-verification'
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: |
+          xcrun swiftc scripts/ci/mac-accessibility.swift -o "$RUNNER_TEMP/mac-accessibility"
+          status=0
+          "$RUNNER_TEMP/mac-accessibility" --preflight || status=$?
+          if [[ $status == 78 ]]; then
+            echo '::warning::VoiceOver unavailable on this runner. Manual verification remains open.'
+            echo 'VoiceOver unavailable. No privacy settings were changed. Verify this Mac manually.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ $status == 0 ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            exit "$status"
+          fi
       - name: Install Linux webview and Secret Service dependencies
         if: runner.os == 'Linux'
         run: |
@@ -46,7 +65,8 @@ jobs:
         run: |
           foreach ($script in @('crates/application/src/schedule/native/task.ps1', 'scripts/ci/windows-webview.ps1',
               'scripts/ci/install-smoke.ps1', 'scripts/ci/windows-accessibility.ps1',
-              'scripts/ci/windows-verification.ps1', 'scripts/ci/windows-scheduler.ps1')) {
+              'scripts/ci/windows-verification.ps1', 'scripts/ci/windows-scheduler.ps1',
+              'scripts/ci/windows-speech.ps1')) {
             $tokens = $null
             $issues = $null
             $scriptPath = Resolve-Path $script
@@ -125,6 +145,15 @@ jobs:
         run: |
           cargo build --frozen -p routesmith-desktop --features synthetic,custom-protocol
           bash scripts/ci/linux-accessibility.sh target/debug/routesmith-desktop
+      - name: Check VoiceOver phrases in the offline Mac preview
+        if: steps.voiceover.outputs.ready == 'true'
+        timeout-minutes: 5
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: |
+          cargo build --frozen -p routesmith-desktop --features synthetic,custom-protocol
+          "$RUNNER_TEMP/mac-accessibility" --hosted-voiceover target/debug/routesmith-desktop 2>&1 | tee "$RUNNER_TEMP/mac-preview.log"
+          grep -Fx 'Verified enlarged preview text and reduced motion' "$RUNNER_TEMP/mac-preview.log"
       - name: Confirm screen reader announcements and focus return in a private audio session
         if: runner.os == 'Linux'
         timeout-minutes: 8
@@ -139,6 +168,15 @@ jobs:
           HTTPS_PROXY: http://127.0.0.1:9
           NO_PROXY: localhost,127.0.0.1,::1
         run: ./scripts/ci/windows-accessibility.ps1
+      - name: Confirm NVDA speech sequences on the offline Windows preview
+        if: >-
+          runner.os == 'Windows' && runner.environment == 'github-hosted' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/codex-desktop-verification'
+        shell: powershell
+        timeout-minutes: 8
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: ./scripts/ci/windows-speech.ps1
       - name: Keep the generated library window for visual inspection
         if: >-
           !cancelled() && runner.environment == 'github-hosted' &&

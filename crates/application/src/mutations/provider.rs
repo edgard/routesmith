@@ -13,7 +13,9 @@ use routesmith_domain::Point;
 #[cfg(feature = "synthetic")]
 use serde_json::json;
 
-pub(super) enum Provider {
+// Readback can list and inspect tours even in an unapproved build. Only
+// the separately gated dispatcher can prepare or submit a mutation.
+pub(super) enum Readback {
     Connected(komoot::Session),
     #[cfg(feature = "synthetic")]
     Offline(Sandbox),
@@ -41,19 +43,28 @@ impl Ticket {
     }
 }
 
-impl Provider {
+impl Readback {
     pub fn open(store: &Store, s: &Snapshot) -> Result<Self> {
-        if store.read_account()?.as_ref() != Some(&s.account) {
+        Self::load(store, &s.account, s.synthetic, vault::load_session)
+    }
+
+    fn load(
+        store: &Store,
+        account: &str,
+        synthetic: bool,
+        session: impl FnOnce(&str) -> Result<komoot::Session>,
+    ) -> Result<Self> {
+        if store.read_account()?.as_deref() != Some(account) {
             return Err(STALE.into());
         }
         #[cfg(feature = "synthetic")]
-        if s.synthetic && s.account == crate::synthetic::ID {
-            return Ok(Self::Offline(Sandbox::new(fixture(store, &s.account)?)));
+        if synthetic && account == crate::synthetic::ID {
+            return Ok(Self::Offline(Sandbox::new(fixture(store, account)?)));
         }
-        if cfg!(feature = "synthetic") || s.synthetic || !transport::CONNECTED_ACCEPTED {
+        if cfg!(feature = "synthetic") || synthetic {
             return Err(LOCKED.into());
         }
-        Ok(Self::Connected(vault::load_session(&s.account)?))
+        Ok(Self::Connected(session(account)?))
     }
 
     pub fn routes(&self, prior: &[Route], readback: &[&str]) -> Result<Vec<Route>> {
@@ -97,20 +108,35 @@ impl Provider {
         }
         Ok(())
     }
+}
+
+pub(super) struct Dispatcher(Readback);
+
+impl Dispatcher {
+    pub fn open(store: &Store, s: &Snapshot) -> Result<Self> {
+        if !s.synthetic && (!s.connected || !transport::CONNECTED_ACCEPTED) {
+            return Err(LOCKED.into());
+        }
+        Readback::open(store, s).map(Self)
+    }
+
+    pub fn reader(&self) -> &Readback {
+        &self.0
+    }
 
     pub fn stage(&self, req: Request) -> Result<Submission> {
-        match self {
-            Self::Connected(session) => req.prepare(session).map(Submission::Remote),
+        match &self.0 {
+            Readback::Connected(session) => req.prepare(session).map(Submission::Remote),
             #[cfg(feature = "synthetic")]
-            Self::Offline(_) => Ok(Submission::Local(req)),
+            Readback::Offline(_) => Ok(Submission::Local(req)),
         }
     }
 
     pub fn submit(&mut self, request: Submission) -> Result<Ticket> {
-        match (self, request) {
-            (Self::Connected(_), Submission::Remote(req)) => req.submit().map(Ticket::Remote),
+        match (&mut self.0, request) {
+            (Readback::Connected(_), Submission::Remote(req)) => req.submit().map(Ticket::Remote),
             #[cfg(feature = "synthetic")]
-            (Self::Offline(sandbox), Submission::Local(req)) => Ok(Ticket::Local(
+            (Readback::Offline(sandbox), Submission::Local(req)) => Ok(Ticket::Local(
                 sandbox.submit(req).unwrap_or(Receipt::Rejected),
             )),
             #[cfg(feature = "synthetic")]
@@ -120,7 +146,7 @@ impl Provider {
 
     pub fn checkpoint(&self, j: &mut Journal, writer: &Writer<'_>) -> Result<()> {
         #[cfg(feature = "synthetic")]
-        if let Self::Offline(sandbox) = self {
+        if let Readback::Offline(sandbox) = &self.0 {
             j.provider = Some(sandbox.routes.clone());
             return j.persist(writer);
         }
@@ -265,4 +291,47 @@ fn fixture_planner(r: &Route) -> Result<planner::Planner> {
         timeline,
         attributes: Default::default(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readback_requires_the_matching_account_but_no_write_grant() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::at(temp.path().join("data"), temp.path().join("cache")).unwrap();
+        let writer = store.writer().unwrap();
+        writer.bootstrap("42").unwrap();
+        writer.set_account(Some("42")).unwrap();
+        assert_eq!(
+            Readback::load(&store, "43", false, |_| panic!(
+                "unexpected access to the vault"
+            ))
+            .err()
+            .as_deref(),
+            Some(STALE)
+        );
+        assert_eq!(
+            Readback::load(&store, "42", true, |_| panic!(
+                "unexpected access to the vault"
+            ))
+            .err()
+            .as_deref(),
+            Some(LOCKED)
+        );
+        // Inject a failed lookup rather than reading a developer's Keychain.
+        // On an unsigned read-only build the readback must reach the vault,
+        // whereas synthetic builds must never try to read a real session.
+        let result = Readback::load(&store, "42", false, |account| {
+            assert_eq!(account, "42");
+            Err("mock session unavailable".into())
+        });
+        let expected = if cfg!(feature = "synthetic") {
+            LOCKED
+        } else {
+            "mock session unavailable"
+        };
+        assert_eq!(result.err().as_deref(), Some(expected));
+    }
 }

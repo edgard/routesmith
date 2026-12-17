@@ -305,6 +305,14 @@ mod frame;
 #[cfg(feature = "smoke")]
 mod smoke;
 
+// In the disposable preview the screen reader drives the app. No automated
+// smoke clicks, timing changes or OS-wide accessibility preferences.
+#[cfg(all(feature = "synthetic", not(feature = "smoke")))]
+#[tauri::command]
+fn reader_display_ready() {
+    eprintln!("Verified enlarged preview text and reduced motion");
+}
+
 fn main() {
     #[cfg(target_os = "macos")]
     frame::set_application_name();
@@ -324,6 +332,35 @@ fn main() {
     );
     #[cfg(not(feature = "smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![request]);
+    #[cfg(all(feature = "synthetic", not(feature = "smoke")))]
+    let builder = if std::env::var("ROUTESMITH_READER_TEXT").as_deref() == Ok("150") {
+        builder
+            .invoke_handler(tauri::generate_handler![request, reader_display_ready])
+            .on_page_load(|view, payload| {
+                if view.label() == "main"
+                    && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                {
+                    view.eval(concat!(
+                        include_str!("../tests/display.js"),
+                        r#"
+                        ;(() => {
+                          const root = document.documentElement
+                          const initial = parseFloat(getComputedStyle(root).fontSize)
+                          root.style.fontSize = '150%'
+                          window.reducePreviewMotion()
+                          const scaled = parseFloat(getComputedStyle(root).fontSize)
+                          if (initial > 0 && Math.abs(scaled - 1.5 * initial) < 0.1) {
+                            window.__TAURI_INTERNALS__.invoke('reader_display_ready')
+                          }
+                        })()
+                        "#
+                    ))
+                    .expect("Configure offline screen reader display");
+                }
+            })
+    } else {
+        builder
+    };
     let mut context = tauri::generate_context!();
     frame::configure(&mut context);
     #[cfg(feature = "smoke")]

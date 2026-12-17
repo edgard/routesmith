@@ -43,6 +43,159 @@ fn archive(app: &Desktop, id: &str, value: bool) {
     .unwrap()
 }
 
+// Interrupt a specific durable write in the disposable account. Keep the
+// previous checkpoint intact, just as a failed SQLite transaction would.
+fn interrupt_write(s: &Snapshot, database: &str, condition: &str) -> rusqlite::Connection {
+    let path = std::fs::read_dir(&s.data)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.to_string_lossy()
+                .ends_with(&format!(".{database}.sqlite"))
+        })
+        .unwrap();
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(&format!(
+        "CREATE TRIGGER interrupt BEFORE UPDATE ON records WHEN {condition}
+         BEGIN SELECT RAISE(ABORT, 'simulated local write failure'); END;"
+    ))
+    .unwrap();
+    db
+}
+
+#[test]
+fn interrupted_auto_batch_retains_one_recoverable_run_before_and_after_dispatch() -> Test {
+    for daily in [false, true] {
+        for boundary in ["Pending", "Applied"] {
+            let (app, s) = setup();
+            let storage = store(&s);
+            let db = interrupt_write(
+                &s,
+                "journal",
+                &format!(r#"instr(CAST(NEW.data AS TEXT), '"{boundary}"') > 0"#),
+            );
+            if daily {
+                assert!(
+                    scheduled_auto(&storage, &storage.writer()?, &s.account, &s.preferences)
+                        .is_err()
+                );
+            } else {
+                let result = app.auto(&scope(&s), |_| {})?;
+                assert_eq!(result.status, "unresolved");
+                assert!(result.message.contains("Check status"));
+            }
+            db.execute_batch("DROP TRIGGER interrupt")?;
+            let interrupted = state(&app);
+            assert_eq!(interrupted.history.len(), 1);
+            let run = &interrupted.history[0];
+            assert_eq!(run.status, "unresolved");
+            assert_eq!(run.source, if daily { "Daily" } else { "Full Auto" });
+            assert!(!run.changes.is_empty());
+            assert!(run.message.contains("Check status"));
+            let resolved = app.resolve(&scope(&interrupted), &run.id, false)?;
+            assert_eq!(resolved.id, run.id);
+            assert_eq!(resolved.updated, usize::from(boundary == "Applied"));
+            assert_eq!(state(&app).history.len(), 1);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn refresh_before_status_check_preserves_ownership_for_save_and_restore() -> Test {
+    let (app, s) = setup();
+    let storage = store(&s);
+    let id = "1000";
+    let assessment = || {
+        storage
+            .read::<serde_json::Value>(&s.account, Record::Assessment)
+            .unwrap()
+            .unwrap()[id]
+            .clone()
+    };
+    app.analyze(&scope(&s), |_| {})?;
+    let mut source = String::new();
+    for restoring in [false, true] {
+        let prior = state(&app);
+        let original = assessment();
+        let fields = vec!["title".into(), "description".into(), "stops".into()];
+        let preview = if restoring {
+            app.prepare_restore(scope(&prior), &source, vec![id.into()], fields, false)?
+        } else {
+            app.prepare_edit(scope(&prior), id, fields, false)?
+        };
+        let db = interrupt_write(
+            &s,
+            "journal",
+            r#"instr(CAST(OLD.data AS TEXT), '"Pending"') > 0 AND
+            instr(CAST(NEW.data AS TEXT), '"Pending"') = 0"#,
+        );
+        assert!(app.confirm(&scope(&prior), &preview.token, None).is_err());
+        db.execute_batch("DROP TRIGGER interrupt")?;
+        let reopened = app.reopen();
+        let interrupted = state(&reopened);
+        let run = &interrupted.history[0];
+        assert_eq!(run.status, "unresolved");
+        reopened.refresh(&scope(&interrupted), false, |_| {})?;
+        let refreshed = state(&reopened);
+        let changed = &refreshed.inventory.routes[0];
+        assert_ne!(changed.title, prior.inventory.routes[0].title);
+        assert_ne!(changed.description, prior.inventory.routes[0].description);
+        assert_ne!(changed.stops, prior.inventory.routes[0].stops);
+        assert_eq!(assessment(), original);
+        let analysis = reopened.analyze(&scope(&refreshed), |_| {})?;
+        assert!(analysis.gaps[id][0].contains("Check status"));
+        assert_eq!(assessment(), original);
+        let checked = reopened.resolve(&scope(&state(&reopened)), &run.id, false)?;
+        assert_eq!(checked.updated, 1);
+        source = checked.id;
+        let observed = assessment();
+        assert_eq!(observed["title"]["value"], changed.title);
+        assert_eq!(
+            observed["title"]["owner"],
+            if restoring { "Restored" } else { "Managed" }
+        );
+        assert_eq!(observed["manual_description"], false);
+        assert_eq!(observed["manual_stops"], false);
+        assert_eq!(observed["paused"], restoring);
+    }
+    Ok(())
+}
+
+#[test]
+fn auto_observation_failure_keeps_verified_changes_and_restore_in_one_run() -> Test {
+    for daily in [false, true] {
+        let (app, s) = setup();
+        let db = interrupt_write(&s, "assessment", "1");
+        let storage = store(&s);
+        if daily {
+            assert!(
+                scheduled_auto(&storage, &storage.writer()?, &s.account, &s.preferences).is_err()
+            );
+        } else {
+            let result = app.auto(&scope(&s), |_| {})?;
+            assert!(result.updated > 0);
+            assert!(result.message.contains("Refresh"));
+        }
+        db.execute_batch("DROP TRIGGER interrupt")?;
+        let after = state(&app);
+        assert_eq!(after.history.len(), 1);
+        let run = &after.history[0];
+        assert_eq!(run.source, if daily { "Daily" } else { "Full Auto" });
+        assert_eq!(run.status, "failed");
+        assert!(run.updated > 0);
+        assert!(run.message.contains("Refresh"));
+        assert!(
+            run.changes
+                .iter()
+                .any(|c| c.status == "applied" && c.restorable)
+        );
+        app.refresh(&scope(&after), false, |_| {})?;
+        assert_eq!(state(&app).history.len(), 1);
+    }
+    Ok(())
+}
+
 #[test]
 fn foreground_and_daily_share_all_category_and_permission_combinations() -> Test {
     for mask in 0..8 {

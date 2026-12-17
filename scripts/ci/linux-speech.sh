@@ -54,10 +54,23 @@ orca --enable speech --disable braille --debug-file "$HOME/orca.log" >orca-conso
 reader=$!
 sleep 2
 kill -0 "$reader" "$speech"
-"$1" &
+# Only the disposable preview honors this hook. The ordinary AT-SPI pass
+# keeps standard text. Require the preview's computed-style confirmation.
+ROUTESMITH_READER_TEXT=150 "$1" 2> "$HOME/preview.log" &
 app=$!
 window=$(timeout 45 xdotool search --sync --onlyvisible --name '^Routesmith$' | head -1)
 xdotool windowfocus "$window"
+marker='Verified enlarged preview text and reduced motion'
+for _ in {1..150}; do
+  if grep -Fq "$marker" "$HOME/preview.log"; then break; fi
+  kill -0 "$app"
+  sleep .1
+done
+if ! grep -Fx "$marker" "$HOME/preview.log"; then
+  echo 'The offline WebView did not confirm 150% text and reduced motion.' >&2
+  tail -n 10 "$HOME/preview.log" >&2
+  exit 1
+fi
 parec --device=routesmith.monitor --raw --format=s16le --rate=22050 --channels=1 > speech.pcm &
 recorder=$!
 ROUTESMITH_TEST_DISPLAY="$DISPLAY" /usr/bin/python3 "$2" "$window" "$HOME/protocol.log" | tee controls.log

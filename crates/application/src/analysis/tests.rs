@@ -58,6 +58,7 @@ fn run(store: &Store, s: &Snapshot, source: &mut Fixture, usage: &mut Run) -> Re
         store,
         writer: &writer,
         s,
+        pending: &BTreeSet::new(),
         stop: &|| false,
         progress: &|_| {},
     };

@@ -47,6 +47,16 @@ The system MUST record each mutation durably before sending it, link actual veri
 - **WHEN** fresh evidence confirms the prior change
 - **THEN** history credits the original run exactly once and exposes eligible undo without another save
 
+#### Scenario: Check an existing request in a read-only build
+- **WHEN** the same signed-in rider opens an unresolved run in a build without connected write approval
+- **THEN** Check status SHALL permit independent readback and reconciliation of the original request without preparing, resending or authorizing any remote change
+- **AND** Refresh and Analyze SHALL preserve prior field ownership and analysis evidence on affected routes until the operation is resolved
+
+#### Scenario: Local recording fails after starting an automatic run
+- **WHEN** a Full Auto or Daily operation fails after registering its batch or after verifying a change
+- **THEN** History SHALL keep the original run, outstanding evidence, verified changes and restore eligibility, counting its requests and estimated cost once
+- **AND** the app SHALL distinguish an unresolved remote operation from a local failure after verification
+
 #### Scenario: Evidence remains ambiguous
 - **WHEN** readback cannot establish the expected or original state
 - **THEN** the record remains unresolved, affected work stays blocked and the app explains how to check again

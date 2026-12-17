@@ -99,23 +99,7 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
     field.dispatchEvent(new Event('change', { bubbles: true }))
   }
 
-  // Exercise the shipped reduced-motion rule without changing OS settings.
-  // Only the condition changes, the declarations come from the compiled CSS.
-  const motion = Array.from(document.styleSheets)
-    .flatMap((sheet) => Array.from(sheet.cssRules))
-    .find((rule) => rule.conditionText?.includes('prefers-reduced-motion: reduce'))
-  check(motion, 'Missing reduced-motion stylesheet')
-  const original = motion.media.mediaText
-  motion.media.mediaText = 'all'
-  const probe = document.createElement('span')
-  probe.style.cssText = 'animation: probe 5s; transition: opacity 1s; scroll-behavior: smooth'
-  document.body.appendChild(probe)
-  const style = getComputedStyle(probe)
-  check(
-    style.animationName === 'none' && style.transitionDuration === '0s' && style.scrollBehavior === 'auto',
-    'Reduced motion must suppress animations and transitions',
-  )
-  probe.remove()
+  const restoreMotion = window.reducePreviewMotion()
 
   async function services() {
     await activate('Connections')
@@ -319,7 +303,7 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
       }
     }
   }
-  motion.media.mediaText = original
+  restoreMotion()
   document.documentElement.style.removeProperty('font-size')
   return cases
 }

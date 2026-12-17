@@ -1,9 +1,9 @@
 use super::*;
 use crate::maintenance::Observation;
-use provider::Provider;
+use provider::{Dispatcher, Readback};
 use routesmith_adapters::komoot::transport::{Receipt, Request};
 
-fn request(provider: &Provider, j: &mut Journal, account: &str, id: &str) -> Result<Request> {
+fn request(provider: &Readback, j: &mut Journal, account: &str, id: &str) -> Result<Request> {
     let op = j.ops.get(id).ok_or(STALE)?;
     let before = provider.inspect(&op.before)?;
     // Group preflight can see more planner metadata than the inventory.
@@ -25,8 +25,8 @@ fn request(provider: &Provider, j: &mut Journal, account: &str, id: &str) -> Res
                 .and_then(|op| op.planner_before.as_ref());
             match provider {
                 #[cfg(feature = "synthetic")]
-                Provider::Offline(_) => Request::fixture_edit(account, &before, desired, original)?,
-                Provider::Connected(_) => Request::edit(account, &before, desired, original)?,
+                Readback::Offline(_) => Request::fixture_edit(account, &before, desired, original)?,
+                Readback::Connected(_) => Request::edit(account, &before, desired, original)?,
             }
         }
         Intent::Remove { keeper } => Request::remove(account, &before, &provider.inspect(keeper)?)?,
@@ -37,7 +37,7 @@ fn request(provider: &Provider, j: &mut Journal, account: &str, id: &str) -> Res
     Ok(request)
 }
 
-fn verify(provider: &Provider, op: &Operation, observed: &[Route]) -> Result<()> {
+fn verify(provider: &Readback, op: &Operation, observed: &[Route]) -> Result<()> {
     match &op.intent {
         Intent::Edit { .. } => {
             let actual = current(observed, &op.before.id).ok_or(STALE)?;
@@ -132,8 +132,8 @@ pub fn execute_with_events(
     if binding(s, &live)? != plan.binding {
         return Err(STALE.into());
     }
-    let mut provider = Provider::open(store, s)?;
-    let mut verified = provider.routes(&s.inventory.routes, &[])?;
+    let mut dispatcher = Dispatcher::open(store, s)?;
+    let mut verified = dispatcher.reader().routes(&s.inventory.routes, &[])?;
     if verified != s.inventory.routes {
         return Err(STALE.into());
     }
@@ -146,7 +146,7 @@ pub fn execute_with_events(
     // Validate the entire candidate set before even the first deletion. A
     // missing provider or an invalid split cannot cause a partial launch.
     for id in &plan.ids {
-        request(&provider, &mut plan.journal, &s.account, id)?;
+        request(dispatcher.reader(), &mut plan.journal, &s.account, id)?;
     }
     let mut pending = std::mem::take(&mut plan.ids);
     let total = pending.len();
@@ -172,7 +172,7 @@ pub fn execute_with_events(
             stop(&mut plan, s, &pending)?;
             break;
         }
-        let fresh = provider.routes(&verified, &[])?;
+        let fresh = dispatcher.reader().routes(&verified, &[])?;
         if fresh != verified || store.read_account()?.as_ref() != Some(&s.account) {
             stop(&mut plan, s, &pending)?;
             reasons.push(STALE.to_owned());
@@ -209,8 +209,8 @@ pub fn execute_with_events(
             confirmed,
             total,
         );
-        let req = request(&provider, &mut plan.journal, &s.account, &id)?;
-        let prepared = provider.stage(req);
+        let req = request(dispatcher.reader(), &mut plan.journal, &s.account, &id)?;
+        let prepared = dispatcher.stage(req);
         if canceled() {
             pending.insert(index, id);
             stop(&mut plan, s, &pending)?;
@@ -220,7 +220,7 @@ pub fn execute_with_events(
         // evidence (including both tours for a deletion) before handoff.
         plan.journal
             .dispatch(writer, &s.account, &id, &fresh, &s.organization)?;
-        let issue = || prepared.and_then(|request| provider.submit(request));
+        let issue = || prepared.and_then(|request| dispatcher.submit(request));
         let ticket = if deletion && plan.automatic {
             match writer.with_permission(&s.account, plan.revision, issue) {
                 Ok(ticket) => ticket,
@@ -254,7 +254,7 @@ pub fn execute_with_events(
                 continue;
             }
         };
-        provider.checkpoint(&mut plan.journal, writer)?;
+        dispatcher.checkpoint(&mut plan.journal, writer)?;
         if deletion {
             progress("Removal sent", confirmed, total);
         }
@@ -263,10 +263,13 @@ pub fn execute_with_events(
         // readback leaves the actual result unknown and the old cache intact.
         let op = &plan.journal.ops[&id];
         let readback: Vec<_> = affected(op).collect();
-        let observed = provider.routes(&verified, &readback).and_then(|rows| {
-            verify(&provider, op, &rows)?;
-            Ok(rows)
-        });
+        let observed = dispatcher
+            .reader()
+            .routes(&verified, &readback)
+            .and_then(|rows| {
+                verify(dispatcher.reader(), op, &rows)?;
+                Ok(rows)
+            });
         let event = match (&observed, receipt) {
             (_, Receipt::Rejected) => Observation::Rejected,
             (Err(_), _) | (_, Receipt::Uncertain) => Observation::TimedOut,
@@ -392,7 +395,7 @@ pub fn resolve(
         }
         summary.status = "stopped".into();
     } else {
-        let provider = Provider::open(store, s)?;
+        let provider = Readback::open(store, s)?;
         let affected_ids: Vec<_> = j
             .ops
             .values()
