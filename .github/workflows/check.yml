@@ -152,7 +152,17 @@ jobs:
           ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
         run: |
           cargo build --frozen -p routesmith-desktop --features synthetic,custom-protocol
-          "$RUNNER_TEMP/mac-accessibility" --hosted-voiceover target/debug/routesmith-desktop 2>&1 | tee "$RUNNER_TEMP/mac-preview.log"
+          status=0
+          "$RUNNER_TEMP/mac-accessibility" --hosted-voiceover target/debug/routesmith-desktop 2>&1 | tee "$RUNNER_TEMP/mac-preview.log" || status=$?
+          if [[ $status == 78 ]]; then
+            echo '::warning::This hosted Mac cannot launch VoiceOver. Only the accessibility tree will be tested.'
+            echo 'VoiceOver startup unavailable. The spoken walkthrough is outstanding.' >> "$GITHUB_STEP_SUMMARY"
+            "$RUNNER_TEMP/mac-accessibility" --tree target/debug/routesmith-desktop 2>&1 | tee "$RUNNER_TEMP/mac-preview.log"
+          elif [[ $status != 0 ]]; then
+            exit "$status"
+          else
+            grep -q '^VoiceOver confirmed ' "$RUNNER_TEMP/mac-preview.log"
+          fi
           grep -Fx 'Verified enlarged preview text and reduced motion' "$RUNNER_TEMP/mac-preview.log"
       - name: Confirm screen reader announcements and focus return in a private audio session
         if: runner.os == 'Linux'

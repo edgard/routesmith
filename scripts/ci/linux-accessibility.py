@@ -343,10 +343,13 @@ wait(first_route)
 
 viewport(1024, 720)
 press("Menu")
-wait("Close menu")
+# The drawer enters the tree before the focused item reaches Orca.
+# Dismissing on mere presence can merge both focus events into one.
+expect_focus("Close menu")
 key("Escape")
 expect_focus("Menu")
 key("Return")
+expect_focus("Close menu")
 press("Settings")
 choose_miles()
 press("Save changes")

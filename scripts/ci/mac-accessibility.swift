@@ -67,34 +67,57 @@ func shortcut(_ key: CGKeyCode, _ flags: CGEventFlags) throws {
 }
 
 func readers() -> [NSRunningApplication] {
-    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.VoiceOver")
+    NSWorkspace.shared.runningApplications.filter {
+        $0.bundleIdentifier == "com.apple.VoiceOver"
+            || $0.executableURL?.path == "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOver"
+    }
 }
 
 func voiceOver() -> Bool { NSWorkspace.shared.isVoiceOverEnabled || !readers().isEmpty }
 
+struct ReaderUnavailable: Error {}
+
 func startReader() throws {
     guard hosted, !voiceOver() else { throw Failure("Expected a fresh hosted desktop") }
-    // The virtual keyboard can swallow Command-F5. Launch the same system
-    // app directly on this disposable Mac, without changing preferences.
-    let url = URL(fileURLWithPath: "/System/Library/CoreServices/VoiceOver.app")
-    NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
-        if let error { print("VoiceOver launch error code", (error as NSError).code) }
+    // On macOS 15 the launcher can exit after handing off to the reader.
+    // Do not wait for the launcher to report isFinishedLaunching.
+    let starter = URL(fileURLWithPath: "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter")
+    if FileManager.default.isExecutableFile(atPath: starter.path) {
+        let process = Process()
+        process.executableURL = starter
+        try process.run()
+        print("Requested VoiceOver through its system starter.")
+    } else {
+        var error: NSDictionary?
+        let activate = NSAppleScript(source: """
+            with timeout of 10 seconds
+                tell application "VoiceOver" to activate
+            end timeout
+            """)
+        _ = activate?.executeAndReturnError(&error)
+        print("Requested VoiceOver activation. Error code", error?["NSAppleScriptErrorNumber"] ?? 0)
     }
     var started: Date?
     let ready = poll(30) {
-        for app in readers() where app.isFinishedLaunching {
+        let training = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.VoiceOverTraining")
+        for app in training + readers() {
             let root = AXUIElementCreateApplication(app.processIdentifier)
             if let start = inWindows(root, "Use VoiceOver") {
                 AXUIElementPerformAction(start, kAXPressAction as CFString)
                 started = nil
                 return false
             }
-            if started == nil { started = Date() }
-            if let started, Date().timeIntervalSince(started) >= 3 { return true }
         }
-        return false
+        guard voiceOver() else { started = nil; return false }
+        if started == nil { started = Date() }
+        return started.map { Date().timeIntervalSince($0) >= 3 } ?? false
     }
-    guard ready else { throw Failure("No VoiceOver session started on this Mac") }
+    guard ready else {
+        print("No stable VoiceOver session. Workspace enabled:", NSWorkspace.shared.isVoiceOverEnabled,
+              "reader processes:", readers().count)
+        throw ReaderUnavailable()
+    }
+    print("VoiceOver active. Requiring spoken labels in the preview.")
 }
 
 func confirmPhrase(_ app: NSRunningApplication, _ expected: String) throws {
@@ -266,6 +289,8 @@ func exercise(_ executable: URL, speech: Bool) throws {
 
 do {
     let args = CommandLine.arguments
+    // Deliver workspace notifications to this command-line test process.
+    if hosted { _ = NSApplication.shared }
     if hosted && args == [args[0], "--preflight"] {
         guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), !voiceOver() else {
             print("This runner lacks a fresh session with permitted accessibility and keyboard access.")
@@ -283,6 +308,8 @@ do {
         exit(78)
     }
     try exercise(URL(fileURLWithPath: args[2]), speech: speech)
+} catch is ReaderUnavailable {
+    exit(78)
 } catch {
     print("Mac accessibility check failed: " + String(describing: error))
     exit(1)
