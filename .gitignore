@@ -20,6 +20,8 @@
 /node_modules/
 /ui/node_modules/
 /src-tauri/gen/
+/scripts/ci/.build/
+/scripts/ci/.swiftpm/
 /test-results/
 /playwright-report/
 
