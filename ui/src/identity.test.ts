@@ -5,7 +5,11 @@ import { describe, expect, it } from 'vitest'
 describe('desktop mark', () => {
   const svg = readFileSync(new URL('../../src-tauri/icon.svg', import.meta.url))
   it.each([16, 24])('keeps the mark and a transparent corner at %i pixels', (width) => {
-    const rendered = new Resvg(svg, { fitTo: { mode: 'width', value: width } }).render()
+    // The mark contains only paths and shapes. Skip scanning the host's font library.
+    const rendered = new Resvg(svg, {
+      font: { loadSystemFonts: false },
+      fitTo: { mode: 'width', value: width },
+    }).render()
     expect(rendered.width).toEqual(width)
     expect(rendered.height).toEqual(width)
     const pixels = rendered.pixels
