@@ -29,6 +29,12 @@ The [speech check](../scripts/ci/linux-speech.sh) used Orca, Speech Dispatcher a
 
 Run `bash scripts/ci/linux-speech.sh target/debug/routesmith-desktop` on a disposable Ubuntu user after installing the [workflow dependencies](../.github/workflows/check.yml) and building with `cargo build --frozen -p routesmith-desktop --features synthetic,custom-protocol`. Only use the offline executable. The script prints the location of its private logs and audio. No microphone or speakers are loaded.
 
+## Hosted layout verification
+
+The [verification branch](https://github.com/edgard/routesmith/tree/codex-desktop-verification) runs the same nine-step offline workflow and 12 layout cases in WebKit on macOS, WebView2 on Windows Server 2025 x64 and WebKitGTK on Ubuntu 24.04 x86-64. In each desktop job, expand **Smoke test bundled frontend in the native WebView** to check the individual sizes, units and text scales. A pass requires the compact drawer, aligned covers and maps, keyboard focus, scrolling, focus return and cancellation of deletion with the draft intact.
+
+The hosted Windows result covers the WebView2 layout engine. Windows 11 installation, Task Scheduler and NVDA still need a Windows 11 session. UI Automation checks the accessibility tree and control behavior. Only a screen reader walkthrough can confirm how the complete workflow sounds.
+
 ## Portable verification
 
 The local `target/verification` folder contains the test ZIPs, rendered layouts and a separate `SHA256SUMS` file for the installers and archives. Keep the checksum from the build machine separate from any ZIP you transfer. Verify it before extraction. No development tools, personal accounts or provider credentials are needed on the test machine.

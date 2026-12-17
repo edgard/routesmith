@@ -20,6 +20,7 @@ fi
 
 scratch=$RUNNER_TEMP
 if $portable; then scratch=$(cd "${TMPDIR:-/tmp}" && pwd -P); fi
+if [[ $RUNNER_OS == Linux ]]; then scratch=/tmp; fi
 work=$(mktemp -d "$scratch/routesmith-smoke.XXXXXXXX")
 profile="$work/Fresh user"
 mkdir -p "$profile/Applications" "$profile/tmp"
@@ -112,9 +113,13 @@ case "$RUNNER_OS" in
     [[ -x $desktop && -x $worker && -f $entry ]]
     desktop-file-validate "$entry"
     grep -qx 'Exec=routesmith-desktop' "$entry"
-    "${launch[@]}" LANG=C.UTF-8 XDG_STATE_HOME="$profile/state" XDG_CACHE_HOME="$profile/cache" \
+    # Ubuntu 24.04's xvfb-run passes the temporary -auth path to Xvfb
+    # unquoted. Keep the profile with a space, but use the private parent
+    # for X11 and verify the display before starting the installed app.
+    "${launch[@]}" TMPDIR="$work" LANG=C.UTF-8 XDG_STATE_HOME="$profile/state" XDG_CACHE_HOME="$profile/cache" \
       XDG_CONFIG_HOME="$profile/config" XDG_RUNTIME_DIR="$work" LIBGL_ALWAYS_SOFTWARE=1 \
-      xvfb-run -a -s '-screen 0 1600x1080x24' dbus-run-session -- bash -euc '
+      xvfb-run -a -e /dev/stderr -s '-screen 0 1600x1080x24' dbus-run-session -- bash -euc '
+        xdotool getdisplaygeometry
         "$1" &
         pid=$!
         stop_desktop() {

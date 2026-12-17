@@ -5,8 +5,8 @@ param(
     [Parameter(ParameterSetName = 'Preview')][string]$PreviewSha256
 )
 
-# Exercise the native WebView2 accessibility provider without global input,
-# window activation, or changes to Narrator or desktop preferences.
+# Exercise the native WebView2 accessibility provider without global input
+# or changes to Narrator or desktop preferences.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\windows-webview.ps1"
@@ -39,6 +39,8 @@ Add-Type -AssemblyName UIAutomationTypes
 function Wait-RoutesmithControl {
     param([string[]]$Names, [System.Windows.Automation.ControlType]$Role = [System.Windows.Automation.ControlType]::Button)
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
+    $window = $null
+    $scrolled = $false
     do {
         $app.Refresh()
         if ($app.HasExited) { throw "Offline desktop exited with code $($app.ExitCode)." }
@@ -55,11 +57,21 @@ function Wait-RoutesmithControl {
                         [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $name)
                     ))
                     $element = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
-                    if ($element -and $element.Current.IsEnabled -and $element.Current.IsKeyboardFocusable -and
-                        -not $element.Current.IsOffscreen) {
-                        Write-Host "Found $($Role.ProgrammaticName) '$name'"
-                        return $element
+                    if (!$element -or !$element.Current.IsEnabled -or !$element.Current.IsKeyboardFocusable) {
+                        continue
                     }
+                    if ($element.Current.IsOffscreen) {
+                        # A compact desktop can put a control inside a scroll pane.
+                        # Require a fresh, visible match after scrolling it into view.
+                        $scroll = $null
+                        if (!$scrolled -and $element.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scroll)) {
+                            $scroll.ScrollIntoView()
+                            $scrolled = $true
+                        }
+                        continue
+                    }
+                    Write-Host "Found $($Role.ProgrammaticName) '$name'"
+                    return $element
                 }
             } catch [System.Windows.Automation.ElementNotAvailableException] {
                 # The document was replaced while reading the tree.
@@ -69,6 +81,16 @@ function Wait-RoutesmithControl {
         }
         Start-Sleep -Milliseconds 200
     } while ($timer.Elapsed.TotalSeconds -lt 30)
+    if ($window) {
+        # Restrict diagnostics to the offline fixture's controls in our HWND.
+        $type = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $Role)
+        $peers = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $type)
+        Write-Host "Offline window has $($peers.Count) controls of type $($Role.ProgrammaticName)."
+        foreach ($peer in $peers) {
+            $info = $peer.Current
+            Write-Host "'$($info.Name)' enabled=$($info.IsEnabled) focusable=$($info.IsKeyboardFocusable) offscreen=$($info.IsOffscreen)"
+        }
+    }
     throw "No ready $($Role.ProgrammaticName) named '$($Names -join ' or ')' in the offline desktop."
 }
 
@@ -78,9 +100,11 @@ function Invoke-RoutesmithButton {
     if ($Navigation) { $names += 'Menu' }
     $button = Wait-RoutesmithControl -Names $names
     if ($button.Current.Name -eq 'Menu') {
+        $button.SetFocus()
         $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         $button = Wait-RoutesmithControl -Names $Name
     }
+    $button.SetFocus()
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
@@ -98,6 +122,8 @@ $launch.EnvironmentVariables['WEBVIEW2_USER_DATA_FOLDER'] = Join-Path ([IO.Path]
 $app = [System.Diagnostics.Process]::Start($launch)
 try {
     Invoke-RoutesmithButton 'Open offline library'
+    $null = Wait-RoutesmithControl 'Refresh'
+    $null = Wait-RoutesmithControl 'Select River meadows' -Role ([System.Windows.Automation.ControlType]::CheckBox)
     $null = Wait-RoutesmithControl ("View River meadows Road cycling " + [char]0x00b7 + " Tyniec")
     Invoke-RoutesmithButton 'Full Auto' -Navigation
     $null = Wait-RoutesmithControl 'Run Full Auto'
