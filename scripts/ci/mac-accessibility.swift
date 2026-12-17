@@ -63,6 +63,7 @@ func shortcut(_ key: CGKeyCode, _ flags: CGEventFlags) throws {
         else { throw Failure("Could not create VoiceOver key") }
         event.flags = flags
         event.post(tap: .cghidEventTap)
+        if down { Thread.sleep(forTimeInterval: 0.08) }
     }
 }
 
@@ -110,7 +111,7 @@ func startReader() throws {
         }
         guard voiceOver() else { started = nil; return false }
         if started == nil { started = Date() }
-        return started.map { Date().timeIntervalSince($0) >= 3 } ?? false
+        return started.map { Date().timeIntervalSince($0) >= 6 } ?? false
     }
     guard ready else {
         print("No stable VoiceOver session. Workspace enabled:", NSWorkspace.shared.isVoiceOverEnabled,
@@ -120,48 +121,53 @@ func startReader() throws {
     print("VoiceOver active. Requiring spoken labels in the preview.")
 }
 
+// Keep Apple events out of the focused preview. An Automation prompt can
+// otherwise steal focus between reading the AX control and asking VoiceOver.
+let vo: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
+
+func copiedPhrase(_ app: NSRunningApplication, matches expected: String? = nil) throws -> Bool? {
+    guard hosted, app.isActive, voiceOver() else { return nil }
+    let board = NSPasteboard.general
+    let reset = board.clearContents()
+    defer { board.clearContents() }
+    try shortcut(8, [.maskControl, .maskAlternate, .maskShift]) // VO-Shift-C.
+    guard poll(2, { board.changeCount != reset }), app.isActive, voiceOver(),
+          let value = board.string(forType: .string), !value.isEmpty else { return nil }
+    return expected.map { value.localizedCaseInsensitiveContains($0) } ?? true
+}
+
+func checkReaderOutput(_ app: NSRunningApplication) throws {
+    // Check the channel with a window summary before any control tests.
+    // Never log its contents, or count this as an app announcement.
+    for _ in 0..<3 {
+        guard hosted, voiceOver(), app.isActive else { break }
+        try shortcut(120, vo) // VO-F2.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        if try copiedPhrase(app) == true {
+            print("Confirmed VoiceOver can report the hosted window.")
+            return
+        }
+    }
+    print("VoiceOver window summary unavailable. Reader active:", voiceOver(), "preview active:", app.isActive)
+    throw ReaderUnavailable()
+}
+
 func confirmPhrase(_ app: NSRunningApplication, _ expected: String) throws {
-    guard hosted, app.isActive, voiceOver() else { throw Failure("Lost the hosted preview or VoiceOver") }
-    // The hosted image may already permit VoiceOver's last phrase command.
-    // Only compare against the expected synthetic control. No raw phrases
-    // or AppleScript error text ever enter the logs.
-    let phrase = NSAppleScript(source: """
-        with timeout of 3 seconds
-            tell application "VoiceOver" to return content of last phrase
-        end timeout
-        """)
-    func matched() -> Bool {
-        guard app.isActive, voiceOver() else { return false }
-        var error: NSDictionary?
-        return phrase?.executeAndReturnError(&error).stringValue?
-            .localizedCaseInsensitiveContains(expected) == true
-    }
-    func copiedPhraseMatches() throws -> Bool {
-        // Fall back to Copy Last Phrase where AppleScript is unavailable.
-        // Never inspect a value from a previous clipboard.
-        guard app.isActive, voiceOver() else { throw Failure("Lost focus before the speech check") }
-        let board = NSPasteboard.general
-        let reset = board.clearContents()
-        defer { board.clearContents() }
-        try shortcut(8, [.maskControl, .maskAlternate, .maskShift])
-        guard poll(2, { board.changeCount != reset }), app.isActive, voiceOver() else { return false }
-        return board.string(forType: .string)?.localizedCaseInsensitiveContains(expected) == true
-    }
     // Report keyboard focus. If a freshly loaded document is still being
     // announced, move the VoiceOver cursor to that focus and ask again.
-    let vo: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
     for attempt in 0...1 {
-        guard app.isActive, voiceOver() else { throw Failure("Lost focus before the speech check") }
+        guard hosted, app.isActive, voiceOver() else { throw Failure("Lost the hosted preview or VoiceOver") }
         if attempt == 1 {
             try shortcut(118, vo.union(.maskShift)) // VO-Shift-F4.
-            Thread.sleep(forTimeInterval: 0.6)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         }
         try shortcut(118, vo) // VO-F4.
-        Thread.sleep(forTimeInterval: 1.2)
-        if try matched() || copiedPhraseMatches() {
+        RunLoop.current.run(until: Date().addingTimeInterval(1.2))
+        if try copiedPhrase(app, matches: expected) == true {
             print("VoiceOver confirmed " + expected)
             return
         }
+        print("VoiceOver did not match", expected, "reader active:", voiceOver(), "preview active:", app.isActive)
     }
     throw Failure("VoiceOver did not confirm " + expected)
 }
@@ -219,6 +225,7 @@ func exercise(_ executable: URL, speech: Bool) throws {
         AXUIElementSetAttributeValue(root, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         guard poll(6, { app.isActive }) else { throw Failure("Offline app not active") }
     }
+    if speech { try checkReaderOutput(app) }
     func control(_ name: String) throws -> AXUIElement {
         var match: AXUIElement?
         guard poll(10, {

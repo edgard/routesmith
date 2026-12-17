@@ -155,8 +155,8 @@ jobs:
           status=0
           "$RUNNER_TEMP/mac-accessibility" --hosted-voiceover target/debug/routesmith-desktop 2>&1 | tee "$RUNNER_TEMP/mac-preview.log" || status=$?
           if [[ $status == 78 ]]; then
-            echo '::warning::This hosted Mac cannot launch VoiceOver. Only the accessibility tree will be tested.'
-            echo 'VoiceOver startup unavailable. The spoken walkthrough is outstanding.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::warning::VoiceOver or its window summary is unavailable. Only the accessibility tree will be tested.'
+            echo 'VoiceOver preflight unavailable. The spoken walkthrough is outstanding.' >> "$GITHUB_STEP_SUMMARY"
             "$RUNNER_TEMP/mac-accessibility" --tree target/debug/routesmith-desktop 2>&1 | tee "$RUNNER_TEMP/mac-preview.log"
           elif [[ $status != 0 ]]; then
             exit "$status"
