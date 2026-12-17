@@ -1,7 +1,7 @@
 use super::*;
 use crate::komoot::planner::{Leg, Moment};
 
-fn evidence(id: &str) -> Evidence {
+pub(super) fn evidence(id: &str) -> Evidence {
     let route = Route {
         id: id.into(),
         revision: "one".into(),

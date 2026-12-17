@@ -13,7 +13,7 @@ fn select<'a>(inventory: &'a [Route], target: &str) -> Result<&'a Route, String>
         .ok_or_else(|| NO_TARGET.into())
 }
 
-fn inspect(session: &Session, summary: &Route) -> Result<Route, String> {
+pub(super) fn inspect(session: &Session, summary: &Route) -> Result<Route, String> {
     let detail = track::inspect(&client()?, session, summary)?
         .filter(|item| !item.segments.is_empty())
         .ok_or("Unable to confirm the private tour's track and GPX.")?;

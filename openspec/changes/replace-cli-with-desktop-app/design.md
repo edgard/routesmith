@@ -221,6 +221,8 @@ Under the writer lock check revision, enabled state, binding and current due slo
 
 Separate three cases. Preview uses generated data in disposable storage. The default application connects to an account for reads, local organization and exports, with remote changes disabled. A connected build needs independent platform approvals on the exact packaged revision and the [controlled Komoot trials](../../../docs/komoot-verification.md). A connected session alone grants no permission to mutate a tour. Never record a rider's identity, title, raw provider document, geometry or credentials in test reports.
 
+An ignored local adapter test can verify a temporary title and its inverse under explicit rider authorization. It is absent from both shipped binaries. Resolve any rider-authorized selection to one numeric account and one owned private planned route during read-only discovery. Keep a separate private trial journal, check both names for conflicts and hold the desktop writer lock. Each title-only request requires fresh evidence and a durable pending checkpoint. Require an independent readback with a new revision before restoring the original name. Reconcile uncertain outcomes with reads only. This trial cannot approve other fields, enable automatic changes or remove a route.
+
 Compare every coordinate and segment in order and fingerprint the planner and GPX height series independently, including missing values. Use planner elevations with GPX fallback. Block any drift on subsequent verification. A planner save also requires complete sections, matching timeline visits and no pending route update. A missing list entry after deletion requires direct confirmation for the same ID and verification of the keeper.
 
 ## Risks / Trade-offs

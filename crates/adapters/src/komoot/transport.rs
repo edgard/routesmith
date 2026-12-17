@@ -16,6 +16,8 @@ use std::{
 mod document;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trial;
 
 // Supplied by trusted packaging only. A missing, malformed or stale matrix
 // result fails closed. No process environment is consulted at runtime.

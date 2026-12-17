@@ -30,11 +30,44 @@ If the probe fails, preserve only the failing stage and sanitized error. Correct
 
 ## 3. Establish the write contract
 
-The [transport](../crates/adapters/src/komoot/transport.rs) targets `https://api.komoot.de/v007/tours/{id}` on the existing tour. The candidate shapes use the protocol observed in revision `95652c6` and its pinned `kompy` 0.2.0 dependency. The desktop has no dependency on that client or its data. [Komoot offers no public API](https://support.komoot.com/hc/en-us/articles/10805168381210-komoot-API-for-partners). A successful read establishes neither permission nor support for automated writes. Confirm access for this use before any trial. The current write contract remains unverified.
+### What carries over from the CLI
 
-Use only an explicitly authorized test mechanism restricted to the disposable account, exact tour IDs and selected operation. **Stop after the read-only probe if no such mechanism is available.** Never assign acceptance values to obtain a trial build. Do not retry an uncertain request, change its method or substitute another tour.
+The [CLI at 95652c6](https://github.com/edgard/routesmith/blob/95652c6/routesmith/komoot.py) used `kompy` 0.2.0 for renaming and deletion, and sent its own metadata requests. The [Rust transport](../crates/adapters/src/komoot/transport.rs) targets the same `https://api.komoot.de/v007/tours/{id}` endpoint using the signed-in account and its session. The desktop has no dependency on the Python client or its data. [Komoot offers no public API](https://support.komoot.com/hc/en-us/articles/10805168381210-komoot-API-for-partners). Treat the observed request shapes as unverified until tested with authorized access.
 
-The current test client can only read. If Komoot authorizes a live trial, the next engineering step is a separate local test client excluded from desktop and worker builds. Pin a numeric account and route, reject `active` and `first-private`, check private ownership and disabled scheduling, and hold the account writer lock through verification. Record the original state and pending operation durably before sending. Start with one title change. Check the result independently before authorizing a separate restore. Leave any uncertain result pending for reconciliation.
+| Change | CLI behavior | Desktop evidence still needed |
+| --- | --- | --- |
+| Name | One PATCH with `name` | New revision on the same ID, exact text and unchanged independent GPX, then the same checks after restoration |
+| Description | Separate PATCH with `description` | Verify standalone and combined text updates separately. A combined PATCH was not the CLI rename path. |
+| Waypoint | Full planner PUT | The [CLI](https://github.com/edgard/routesmith/blob/95652c6/routesmith/edits.py) anticipated a millisecond conversion on save. It also matched timeline events by coordinate index. The desktop requires exact timing and a verified event for every path row. Investigate differences on disposable fixtures before any planner change. |
+| Duplicate | DELETE on the older ID | Prove absence and preservation of the newer route independently. A rename trial grants no deletion authority. |
+
+### Run an isolated title trial
+
+The [manual Rust test](../crates/adapters/src/komoot/transport/trial.rs) is compiled only into the adapter unit-test binary. It refuses CI and write-enabled builds. The desktop and worker still require normal acceptance. Never assign acceptance values to obtain a trial build.
+
+Use a disposable private planned route whenever possible. Obtain the rider's permission for the temporary rename and its inverse. Quit the desktop without signing out, close other editors and disable scheduled sync and automatic deletion. Leave other sync tools idle. This test takes the desktop writer lock, checks the active account and keeps a separate private SQLite checkpoint under `title-trial` in the desktop data directory. The trial does not appear in desktop History.
+
+**The following command makes live changes.** Set `ROUTESMITH_QA_ROUTE` to an approved numeric tour ID. Only when the rider has explicitly authorized selection of any eligible private ride, use `choose-private` to pick the shortest suitable one. It excludes archived and favorite routes, unknown sports, and collisions with either name. If supplied, `ROUTESMITH_QA_ACCOUNT` must match the numeric active account. The selectors `active` and `first-private` belong only to the earlier GET-only probe.
+
+```sh
+ROUTESMITH_QA_TITLE=once ROUTESMITH_QA_ROUTE="$APPROVED_PRIVATE_TOUR_ID" \
+  cargo test --frozen -p routesmith-adapters --lib komoot::transport::trial::private_title -- --ignored --exact --nocapture
+```
+
+The first invocation can select, pin and verify the route, then append ` (QA)` and restore the original title using one session lookup. Each request can contain only `name`. Before either send the test reloads the exact target and verifies its account, revision, visibility, planner, metadata, GPX and name reservations. It saves pending intent before dispatch. Look for both **Renamed** and **Restored** with verified readbacks. Komoot may retain a later modification timestamp. A second `once` invocation cannot start another trial after a pin exists.
+
+Use the same test name with the following operations for staged execution or recovery. Remove the route selector for all operations except `pin` and `once`.
+
+| `ROUTESMITH_QA_TITLE` | Effect |
+| --- | --- |
+| `pin` | GET only. Save a private snapshot. Can replace an unsent pin or a completed restoration. |
+| `round-trip` | Submit the temporary name on the saved pin, then restore after independent verification. |
+| `check` | GET only. Reconcile the existing record. A matching late commit can be verified without another send. |
+| `restore` | Submit only the inverse after a verified rename. The exact renamed revision must still match. |
+
+If interrupted or uncertain, use **check** first. Never repeat a pending PATCH, change the target, delete the private record or assume an unchanged early read excludes a late commit. A rejected request cannot authorize another write. If the test still cannot verify the result, inspect the pinned ride through Komoot before deciding how to recover. Never share credentials, private snapshots or tour details.
+
+### Remaining trials
 
 | Trial, in order | Evidence required before proceeding |
 | --- | --- |
@@ -45,7 +78,7 @@ The current test client can only read. If Komoot authorizes a live trial, the ne
 
 The current planner supports a single continuous track, one reversible split, ordinary points, custom Info markers and matched point Highlights. Segment Highlights, other linked places, multi-segment tracks, incomplete timelines, ambiguous visits, unrecognized document fields and missing resources block a planner save. An unavailable or low-quality Highlight cannot be silently replaced with a custom point.
 
-Do not approve changed metadata or rerouting. Stop editing and use **History → Check status** after any uncertain result. An unchanged early read cannot exclude a late commit. See [recovery](recovery.md).
+Do not approve changed metadata or rerouting. For ordinary desktop operations, stop editing and use **History → Check status** after any uncertain result. An unchanged early read cannot exclude a late commit. See [recovery](recovery.md).
 
 ## 4. Record the decision
 
