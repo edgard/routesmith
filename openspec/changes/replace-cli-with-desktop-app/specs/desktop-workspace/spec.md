@@ -208,10 +208,14 @@ The app SHALL support keyboard navigation, visible focus, accessible names and s
 #### Scenario: Keyboard-only operation
 - **WHEN** the rider browses, compares edits, dismisses a dialog and opens history using only the keyboard
 - **THEN** focus remains visible, returns to the invoking control on dismissal and exposes action names, selected states and results to assistive technology
+- **AND** the current workspace and selected Library view are announced, including after a change of view
+- **AND** switching between List, Grid and Map keeps focus on the newly selected control, except when returning from comparison to a matching route
+- **AND** a change to the matching or selected route count is announced without moving focus
 
 #### Scenario: Keep decisions reachable at small sizes
 - **WHEN** a rider opens Review, History, Full Auto, Settings, map services or a destructive confirmation at 1024 × 720 or 150% text
 - **THEN** the account, decision and primary and secondary actions remain accessible, a long dialog scrolls within the available viewport and the focused field stays visible above its action bar
+- **AND** a destructive confirmation starts on Cancel, exposes its description and lets the keyboard reach and scroll overflowing details even if they contain no controls
 - **AND** opening and dismissing navigation or an overlay restores focus and does not change approvals
 
 #### Scenario: Resize or reduce motion

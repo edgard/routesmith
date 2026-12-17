@@ -47,12 +47,14 @@
       ><X size={20} /></button
     >
   </div>
-  <div class="modes">
+  <div class="modes" role="group" aria-label="Workspace">
     <button
-      class:chosen={page === 'library' || page === 'review' || page === 'inspect'}
+      aria-current={page === 'library' || page === 'review' || page === 'inspect' ? 'true' : undefined}
       onclick={() => onpage('library')}><Library size={16} />Library</button
     >
-    <button class:chosen={page === 'auto'} onclick={() => onpage('auto')}><Zap size={16} />Full Auto</button>
+    <button aria-current={page === 'auto' ? 'true' : undefined} onclick={() => onpage('auto')}
+      ><Zap size={16} />Full Auto</button
+    >
   </div>
   {#snippet shelf(id: string, Icon: typeof Route)}
     <button
@@ -154,7 +156,7 @@
     border-radius: 9px;
     gap: 8px;
   }
-  .modes .chosen {
+  .modes [aria-current] {
     background: var(--paper);
     color: var(--pine);
   }
@@ -219,11 +221,11 @@
     min-width: 21px;
     padding: 2px 6px;
   }
-  nav button[aria-current] {
+  nav button[aria-current='page'] {
     background: #10564a;
     color: white;
   }
-  nav [aria-current] :global(svg) {
+  nav [aria-current='page'] :global(svg) {
     color: var(--accent);
   }
   @media (max-width: 1439px), (max-height: 850px) {

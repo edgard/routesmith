@@ -23,6 +23,49 @@ async function navigate(page: Page, name: string) {
   if (await menu.isVisible()) await enter(menu)
   await enter(button(page, name))
 }
+test('a keyboard user can read long deletion losses without leaving the dialog or granting removal', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 720 })
+  await start(page, false, 'review')
+  await page.addStyleTag({ content: 'html {font-size:150%}' })
+  await page.evaluate(() => {
+    const operation = window.testOperation
+    window.testOperation = async (...args) => {
+      const result = await operation(...args)
+      if (args[1].type === 'remove') {
+        return {
+          ...(result as object),
+          message: 'Keep 1000. Remove 994.\nStops lost: ' + 'Riverside lookout, '.repeat(70) + 'Mill bridge.',
+        }
+      }
+      return result
+    }
+  })
+  await navigate(page, 'Duplicates 1')
+  const remove = button(page, 'Review deletion…')
+  await enter(remove)
+  const dialog = page.getByRole('dialog', { name: 'Delete the older copy?' })
+  const cancel = action(page, 'Cancel')
+  await expect(cancel).toBeFocused()
+  await expect(dialog).toHaveAccessibleDescription(/Both tracks will be checked again/)
+  const body = dialog.getByRole('region', { name: 'Dialog details' })
+  await page.keyboard.press('Shift+Tab')
+  await expect(body).toBeFocused()
+  await page.keyboard.press('End')
+  await expect
+    .poll(() => body.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThan(1)
+  await expect(cancel).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Home')
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(0)
+  await page.keyboard.press('Tab')
+  await expect(cancel).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(remove).toBeFocused()
+  expect(await page.evaluate(() => window.testRequests.map((a) => a.type))).toEqual(['remove', 'cancel'])
+})
+
 test('workspaces and decisions meet automated WCAG A and AA checks', async ({ page }) => {
   test.setTimeout(60_000)
   await start(page, false, 'review')

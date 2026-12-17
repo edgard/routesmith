@@ -17,7 +17,8 @@
   let {
     query = $bindable(),
     sort = $bindable(),
-    view = $bindable(),
+    view,
+    onview,
     busy,
     onrefresh,
     onorganize,
@@ -28,6 +29,7 @@
     query: Query
     sort: number
     view: View
+    onview: (view: View) => void
     busy: boolean
     onrefresh: () => void
     onorganize: () => void
@@ -99,9 +101,9 @@
   <button class="tool" aria-label="Organize" onclick={onorganize}
     ><FolderCog size={16} /><span>Organize</span></button
   >
-  <div class="modes">
+  <div class="modes" role="group" aria-label="Library view">
     {#each modes as mode}
-      <button aria-pressed={view === mode.value} aria-label={mode.title} onclick={() => (view = mode.value)}
+      <button aria-pressed={view === mode.value} aria-label={mode.title} onclick={() => onview(mode.value)}
         ><mode.icon size={16} /><span>{mode.title}</span></button
       >
     {/each}

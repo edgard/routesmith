@@ -21,15 +21,26 @@
     compact?: boolean
     destructive?: boolean
   } = $props()
+  const descriptionId = $props.id()
   let dialog: HTMLDialogElement
+  let body: HTMLElement
+  let content: HTMLElement
+  let scrollable = $state(false)
   onMount(() => {
     const origin = document.activeElement
     dialog.showModal()
+    // Both the available height and the contents can change while a dialog is open.
+    const observer = new ResizeObserver(() => {
+      scrollable = body.scrollHeight > body.clientHeight
+    })
+    observer.observe(body)
+    observer.observe(content)
     const target = dialog.querySelector<HTMLElement>(
       destructive ? 'footer button:first-child' : 'input:not([type=hidden]),select',
     )
     target?.focus()
     return () => {
+      observer.disconnect()
       dialog.close()
       if (origin instanceof HTMLElement) origin.focus()
     }
@@ -41,16 +52,24 @@
   class:wide
   class:compact
   aria-label={title}
+  aria-describedby={description ? descriptionId : undefined}
   oncancel={(e) => {
     e.preventDefault()
     close()
   }}
 >
-  <section>
-    <div class="kicker muted">{eyebrow}</div>
-    <h2 aria-live="polite">{title}</h2>
-    {#if description}<p>{description}</p>{/if}
-    {#if children}{@render children()}{/if}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (An overflowing warning needs a keyboard scroll target separate from the fixed actions.) -->
+  <section
+    bind:this={body}
+    aria-label={scrollable ? 'Dialog details' : undefined}
+    tabindex={scrollable ? 0 : undefined}
+  >
+    <div bind:this={content}>
+      <div class="kicker muted">{eyebrow}</div>
+      <h2 aria-live="polite">{title}</h2>
+      {#if description}<p id={descriptionId}>{description}</p>{/if}
+      {#if children}{@render children()}{/if}
+    </div>
   </section>
   <footer>{@render actions()}</footer>
 </dialog>
@@ -92,6 +111,10 @@
     overflow: auto;
     min-height: 0;
     overflow-wrap: anywhere;
+  }
+  section:focus-visible {
+    outline-offset: -5px;
+    border-radius: 16px 16px 0 0;
   }
   p {
     white-space: pre-line;

@@ -193,11 +193,13 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
       }
     }
     await activate('Map')
+    await waitFor(() => document.activeElement === button('Map'), 'Map view focus')
     checkMap('Map')
     const views = label('Library view')
     clearTitleBar(views, 'Map view switch')
     if (!rail) check(rect(button('Menu')).right < rect(views).left, 'Menu covers view switch')
     await activate('List')
+    await waitFor(() => document.activeElement === button('List'), 'List view focus')
     if (mac) {
       const origin = 'View River meadows Road cycling · Tyniec'
       await activate(origin, label)
@@ -249,6 +251,17 @@ window.runAcceptance = async ({ waitFor, button, label, modal }) => {
     check(document.activeElement === modal('Cancel'), 'Irreversible confirmation did not focus Cancel')
     visible(modal('Cancel'), 'Cancel')
     visible(modal('Delete older copy'), 'Destructive action')
+    const dialog = find('dialog[open]')
+    const details = dialog.querySelector('section')
+    const description = document.getElementById(dialog.getAttribute('aria-describedby'))
+    check(description?.textContent.includes('Both tracks'), 'Missing deletion context')
+    if (details.scrollHeight > details.clientHeight) {
+      await waitFor(() => details.tabIndex === 0, 'Keyboard access to long deletion warning')
+      focus(details, 'Deletion warning')
+      details.scrollTop = details.scrollHeight
+      check(details.scrollTop > 0, 'Cannot reach the last deletion warning')
+      visible(modal('Cancel'), 'Cancel after scrolling')
+    }
     await dismiss(remove)
     await activate('Back')
     await waitFor(() => button('Full queue · 1 of 8'))

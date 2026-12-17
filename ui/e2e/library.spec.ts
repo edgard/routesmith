@@ -142,6 +142,49 @@ test('selection follows IDs, collection scope and local actions', async ({ page 
   await expect(btn(page, /Duplicates 1/)).toBeVisible()
 })
 
+test('switching library views by keyboard preserves focus and the selected mode', async ({ page }) => {
+  await start(page)
+  for (const [width, height] of [
+    [1440, 940],
+    [1280, 800],
+    [1024, 720],
+  ]) {
+    await page.setViewportSize({ width, height })
+    for (const name of ['Map', 'Grid', 'List', 'Grid', 'Map', 'List']) {
+      await btn(page, name).press('Enter')
+      const current = page.getByRole('group', { name: 'Library view' }).getByRole('button', { pressed: true })
+      await expect(current).toHaveAccessibleName(name)
+      await expect(current).toBeFocused()
+      await expect(current).toBeInViewport({ ratio: 1 })
+    }
+  }
+  const route = btn(page, 'View River meadows Road cycling · Tyniec')
+  await route.press('Enter')
+  await btn(page, 'Compare on map').press('Enter')
+  await expect(btn(page, 'Map')).toBeFocused()
+  await btn(page, 'Back to List').press('Enter')
+  await expect(route).toBeFocused()
+})
+
+test('navigation exposes the current workspace and announces filtering and selection changes', async ({
+  page,
+}) => {
+  await start(page)
+  const mode = page.getByRole('group', { name: 'Workspace' }).locator('[aria-current=true]')
+  await expect(mode).toHaveAccessibleName('Library')
+  await btn(page, 'Full Auto').press('Enter')
+  await expect(mode).toHaveAccessibleName('Full Auto')
+  await btn(page, 'Library').press('Enter')
+  const counts = page.getByRole('status', { name: 'Library results' })
+  await expect(counts).toHaveText('9 matching routes · 0 selected')
+  await page.getByLabel('Select River meadows', { exact: true }).press('Space')
+  await expect(counts).toHaveText('9 matching routes · 1 selected')
+  await page.getByLabel('Search routes').fill('Meadows')
+  await expect(counts).toHaveText('2 matching routes · 1 selected')
+  await page.getByLabel('Search routes').fill('Valley')
+  await expect(counts).toHaveText('1 matching route · 0 selected')
+})
+
 test('collections, detail, sorting, filters and compact drawer', async ({ page }) => {
   await start(page)
   await btn(page, 'New folder').click()

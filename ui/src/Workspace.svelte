@@ -551,6 +551,7 @@
     }
   }
   function switchView(v: View) {
+    const replaceControls = (view === 'map') !== (v === 'map')
     if (v === 'map') {
       if (view !== 'map') priorView = view
       if (reference && hiddenTracks.has(reference)) {
@@ -560,10 +561,17 @@
         mapArea = null
       }
     } else {
-      pendingFocus = reference
+      pendingFocus = reference && matches.some((r) => r.id === reference) ? reference : null
       reference = null
     }
     view = v
+    // Map replaces the entire switcher. A comparison instead restores its route in Results.
+    if (replaceControls && !pendingFocus) {
+      void tick().then(() => {
+        if (page === 'library' && view === v && !document.querySelector('dialog[open]'))
+          document.querySelector<HTMLButtonElement>('main .modes [aria-pressed=true]')?.focus()
+      })
+    }
   }
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !e.defaultPrevented) {
@@ -792,7 +800,8 @@
         <LibraryBar
           bind:query
           bind:sort
-          bind:view
+          {view}
+          onview={switchView}
           {busy}
           {imperial}
           {sports}
@@ -800,6 +809,9 @@
           onorganize={() => (popup = 'organize')}
           onsave={() => editCollection('smart')}
         />
+        <span class="counts" role="status" aria-label="Library results" aria-atomic="true">
+          {#if refreshed}{quantity(matches.length, 'matching route')} · {selected.length} selected{/if}
+        </span>
         {#if offline}<div class="warning" role="status">
             {offline} <button class="link" onclick={showSwitch}>Reconnect</button>
           </div>{/if}
@@ -1524,6 +1536,13 @@
 {/if}
 
 <style>
+  .counts {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .loss {
     margin-top: 20px;
     padding: 16px;
