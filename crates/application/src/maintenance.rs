@@ -312,7 +312,8 @@ impl Journal {
         Ok(())
     }
 
-    pub fn state(&self, id: &str) -> Option<State> {
+    #[cfg(test)]
+    pub(crate) fn state(&self, id: &str) -> Option<State> {
         self.ops.get(id).map(|op| op.state)
     }
 
@@ -1129,6 +1130,24 @@ mod tests {
                 .is_err()
         );
         assert!(j.remaining("batch").is_empty());
+    }
+
+    #[test]
+    fn chains_wait_and_cycles_stay_blocked() {
+        let routes = [route("1"), route("2"), route("3")];
+        let org = Organization::default();
+        // A cycle, an occupied name, and a chain ending in a free name.
+        for (next, ready) in [("Route 1", false), ("Route 3", false), ("Route 4", true)] {
+            let mut j = Journal::new(ID);
+            let mut first = routes[0].clone();
+            first.title.clone_from(&routes[1].title);
+            let mut second = routes[1].clone();
+            second.title = next.into();
+            let a = j.prepare_edit(ID, "batch", &routes[0], &first).unwrap();
+            let b = j.prepare_edit(ID, "batch", &routes[1], &second).unwrap();
+            assert_eq!(j.preflight(ID, &a, &routes, &org).unwrap_err(), COLLISION);
+            assert_eq!(j.preflight(ID, &b, &routes, &org).is_ok(), ready);
+        }
     }
 
     #[test]

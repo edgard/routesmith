@@ -44,16 +44,7 @@ If the probe fails, preserve only the failing stage and sanitized error. Correct
 
 ## 3. Establish the write contract
 
-### What carries over from the CLI
-
-The [CLI at 95652c6](https://github.com/edgard/routesmith/blob/95652c6/routesmith/komoot.py) used `kompy` 0.2.0 for renaming and deletion, and sent its own metadata requests. The [Rust transport](../crates/adapters/src/komoot/transport.rs) targets the same `https://api.komoot.de/v007/tours/{id}` endpoint using the signed-in account and its session. The desktop has no dependency on the Python client or its data. [Komoot offers no public API](https://support.komoot.com/hc/en-us/articles/10805168381210-komoot-API-for-partners). Treat the observed request shapes as unverified until tested with authorized access.
-
-| Change | CLI behavior | Desktop verification |
-| --- | --- | --- |
-| Name | One PATCH with `name` | Verified in the local adapter trial above, including the inverse change. |
-| Description | Separate PATCH with `description` | Verified standalone and combined text updates and inverses separately. |
-| Waypoint | Full planner PUT | Verified a reversible custom insertion. The [CLI](https://github.com/edgard/routesmith/blob/95652c6/routesmith/edits.py) anticipated a millisecond conversion on save. The desktop requires exact timing and a verified event for every path row. |
-| Duplicate | DELETE on the older ID | Verified absence and preservation of the newer route independently. A rename trial grants no deletion authority. |
+The [Rust transport](../crates/adapters/src/komoot/transport.rs) sends text changes with PATCH, planner changes with PUT and removal of an older exact duplicate with DELETE. A successful response alone is insufficient. Verify the resulting fields, route identity and geometry independently. A planner save must preserve timing and provide a verified event for every path row. [Komoot offers no public API](https://support.komoot.com/hc/en-us/articles/10805168381210-komoot-API-for-partners), so repeat verification if the service changes.
 
 ### Run an isolated title trial
 

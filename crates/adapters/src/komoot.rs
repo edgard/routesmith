@@ -416,11 +416,7 @@ fn list(reader: &impl Reader, session: &Session) -> Result<Vec<Route>, String> {
     unreachable!()
 }
 
-pub fn refresh(session: &Session) -> Result<Vec<Route>, String> {
-    refresh_with_progress(session, |_, _| {})
-}
-
-/// Invoke on a blocking worker, independent of the webview.
+/// Read without cached tracks on a blocking worker, independent of the webview.
 pub fn refresh_with_progress(
     session: &Session,
     report: impl FnMut(usize, usize),
@@ -469,7 +465,9 @@ fn reusable(item: &Route, cached: &Route, readback: Option<&[&str]>) -> bool {
         && item.ascent == cached.ascent
         && (item.description.is_empty() || item.description == cached.description)
         && readback.is_none_or(|ids| !ids.contains(&item.id.as_str()))
-        && (readback.is_some() || !cached.segments.is_empty())
+        // A metadata-only entry might be a locked tour or a failed GPX
+        // comparison. Recheck it even for unrelated mutation preflights.
+        && !cached.segments.is_empty()
         && cached.segments.iter().all(|points| {
             points.len() >= 2
                 && points.iter().all(|point| {
@@ -497,6 +495,13 @@ fn discover_with(
     mut report: impl FnMut(usize, usize),
 ) -> Result<Vec<Route>, String> {
     let inventory = list(reader, session)?;
+    // Mutation inventories, including preflight with no explicit targets,
+    // must fail on contradictory evidence rather than downgrade the tour.
+    let inspect = if readback.is_some() {
+        track::inspect
+    } else {
+        track::for_library
+    };
     let cached: HashMap<_, _> = existing.iter().map(|r| (r.id.as_str(), r)).collect();
     let mut routes = Vec::with_capacity(inventory.len());
     report(0, inventory.len());
@@ -506,7 +511,7 @@ fn discover_with(
             .filter(|r| cached.len() == existing.len() && reusable(&item, r, readback))
         {
             item = (*previous).clone();
-        } else if let Some(evidence) = track::inspect(reader, session, &item)? {
+        } else if let Some(evidence) = inspect(reader, session, &item)? {
             item.segments = evidence.segments;
             item.elevation_fingerprint = evidence.elevation_fingerprint;
             item.stops = evidence.stops;

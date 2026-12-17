@@ -1,65 +1,69 @@
-# Routesmith
+<p align="center">
+  <img src="src-tauri/icons/128x128.png" width="88" height="88" alt="">
+</p>
+<h1 align="center">Routesmith</h1>
+<p align="center"><strong>A desktop library for your planned Komoot rides.</strong><br>
+Find a route, compare the climbs and organize your collection on macOS, Windows and Linux.</p>
 
-Routesmith is a desktop library for the planned Komoot routes you own. Find a ride, compare tracks, organize a collection or review changes before saving. **Full Auto** can maintain the active library on demand or once a day. Exact duplicate deletion has its own permission, off by default.
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="docs/guide.md">User guide</a> ·
+  <a href="docs/releases/v3.0.0.md">What’s new</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
-This is a new application built with Rust, Tauri 2, Svelte 5 and TypeScript. It starts with a fresh Komoot sign-in, its own storage and no active jobs. It has no public CLI, migration or compatibility layer. **Check any independent jobs you already run.** Routesmith cannot see, disable or prevent them from changing your Komoot library.
+<p align="center">
+  <a href="https://github.com/edgard/routesmith/actions/workflows/check.yml"><img alt="Desktop checks" src="https://github.com/edgard/routesmith/actions/workflows/check.yml/badge.svg?branch=master"></a>
+  <a href="https://github.com/edgard/routesmith/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/edgard/routesmith?color=0b594b"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-0b594b"></a>
+</p>
 
-## Install
+[![Routesmith Library with planned rides, folder counts, tags, distances and elevation profiles](docs/screenshots/library.png)](docs/screenshots/library.png)
 
-**3.0.0-rc.1 is the first desktop release candidate.** The installers have no platform code-signing certificate or macOS notarization. On the verification branch, the candidate job uses Cosign to sign `SHA256SUMS`. Follow the [release guide](docs/release.md) to verify the signature and the installer before opening it.
+## Download
 
-| System | Installation | Daily sync |
+| Platform | Installer | Getting started |
 | --- | --- | --- |
-| macOS 14.0 or later, Apple silicon and Intel | Open the universal DMG and drag Routesmith into Applications. Launch the installed copy. | A LaunchAgent for the signed-in user |
-| Windows 11 x64 | Run the per-user setup program. It can download WebView2 if missing. | A Task Scheduler task for your interactive session |
-| Ubuntu 24.04 x86-64 | Install the local `.deb` with the software installer or `sudo apt install ./Routesmith_3.0.0-rc.1_amd64.deb`. The package declares WebKitGTK 4.1 and GTK 3. Use a graphical session with Secret Service. | A systemd user timer when available |
+| macOS 14+ · Apple silicon and Intel | [Universal DMG](https://github.com/edgard/routesmith/releases/download/v3.0.0/Routesmith_3.0.0_universal.dmg) | Drag Routesmith into Applications and open it there. |
+| Windows 11 · x64 | [Windows setup](https://github.com/edgard/routesmith/releases/download/v3.0.0/Routesmith_3.0.0_x64-setup.exe) | Install for your user. Setup can download WebView2 if needed. |
+| Ubuntu 24.04 · x86-64 | [Debian package](https://github.com/edgard/routesmith/releases/download/v3.0.0/Routesmith_3.0.0_amd64.deb) | Open the package in your software installer. Use a graphical session with Secret Service. |
 
-The [verification record](docs/verification.md) lists completed checks and remaining platform tests. Publishing a release requires a separate manual run from `master`. If your system blocks an installer, use the local source build for development.
+[All releases](https://github.com/edgard/routesmith/releases) · [Verify your download](docs/release.md#verify-a-download) · [Platform test coverage](docs/verification.md)
 
-## Try it without an account
+The checksum manifest has a Sigstore signature. The installers lack platform code signing and macOS notarization. If your system blocks installation, keep its protections enabled and [build from source](#build-and-test).
 
-Open **Routesmith Preview → Open offline library**. The disposable account uses an isolated folder and simulated provider. Review the eight decisions, change a field, stop a run, restore a title or remove a sample duplicate. Daily scheduling is simulated. Quitting discards this session. Files explicitly exported to another folder stay there.
+> [!IMPORTANT]
+> **Upgrading from 2.x?** Routesmith 3 replaces the CLI. Sign in again to load your plans from Komoot. The app starts fresh and leaves older settings, files and scheduled jobs alone. Disable any old automation separately to avoid overlapping changes.
 
-## Use your library
+## From a saved route to a weekend ride
 
-**The standard app and unsigned installers can change your real Komoot library.** Review can save selected titles, descriptions and supported stops. History can restore eligible fields. Removing an older exact duplicate is permanent. Use Preview for practice.
+**Connect Komoot** to load the routes you own. Signing in and refreshing are read-only. You can browse, organize and export GPX without an AI key.
 
-1. **Connect Komoot** and sign in. The first read-only refresh loads your planned routes, including private and friends-only rides. It performs no maintenance or paid analysis. If a later refresh fails, the last complete library stays available with a retry action.
-2. In **Library**, search by name, place, folder or tag. Save a filter as a smart folder. Actions apply to selected IDs across the filtered results. Archive excludes a ride from maintenance and duplicate decisions. Restoring it to the active library can make it eligible again.
-3. Switch between List, Grid and Map. Open a ride for its elevation profile, or compare it against the current results. Map area and visibility controls change the comparison. Tracks render locally with no tile requests. For an optional background, choose an attributed raster MBTiles package in Settings. Missing coverage falls back to tracks.
-4. **Analyze routes** checks active rides and proposes edits. Inspect the location and price disclosure before starting. **Review** lets you select individual fields or an alternate title. Keeping a title, skipping a ride or leaving the queue submits no change. An approval expires if its account, evidence, candidates or policy changes.
-5. In **History**, inspect verified changes and any outstanding decisions. Restore an eligible field from its original run. Already verified portions of a stopped restore stay applied. Use **Check status** for uncertain changes before resuming or ending remaining work. A permanently deleted route has no restore operation.
+- **Find a ride.** Search by name, place or tag. Save a smart folder for gravel rides under 50 km, then compare the elevation profiles of your favorites.
+- **Organize locally.** Move a selection into a folder, tag it or archive it. An archived route stays on Komoot and leaves the active queue.
+- **Choose what changes.** Review a proposed title, description or stop before saving. History shows what Komoot confirmed and which edits you can restore.
 
-### Full Auto
+| Compare tracks | Review a ride | Full Auto |
+| :---: | :---: | :---: |
+| [![Three favorite rides overlaid on the map with elevation profiles](docs/screenshots/map.png)](docs/screenshots/map.png) | [![Suggested title, description and stop with individual controls](docs/screenshots/review.png)](docs/screenshots/review.png) | [![Full Auto settings with daily sync and automatic deletion off](docs/screenshots/full-auto.png)](docs/screenshots/full-auto.png) |
 
-**Settings → Automation** controls titles, descriptions and stops separately. Full Auto uses the saved choices across all active routes. Library filters, map visibility and Review skips do not narrow it. It protects first-seen nonempty names from unattended replacement. Later manual and restored titles stay protected until the track or sport changes. Restoring a description or stop pauses both categories for that track.
+*Screenshots use fictional rides in the offline app. Select an image to enlarge it.*
 
-With all three categories off, Full Auto checks the library without paid editing analysis. If you have separately allowed automatic deletion, it may still remove verified older copies. **Review the affected pairs and losses before granting permission.** Local tags, notes, shared links and undo history may be lost. Manual removal always requires its own confirmation. Withdrawing permission prevents further dispatches. A request already sent still needs verification.
-
-Daily sync is off initially. Its default time is 08:00 local. Save the settings and verify the actual next run. The private worker can run with the app closed while you are signed in. Missed times are skipped. A locked vault, stale registration or changed service profile can prevent a run. Recheck Automation after moving or updating the app or changing services. A job registered by an earlier checks-only worker needs to be set up again. Notifications use status and aggregate counts only. The details stay in History.
-
-The [Komoot verification guide](docs/komoot-verification.md) distinguishes verified live operations from controlled tests. See the [verification record](docs/verification.md) for installer checks.
+**Full Auto** applies the categories you enable across all active routes, regardless of the current filter. Daily sync and automatic removal of exact duplicates are separate opt-ins. Both start off. **Deletion is permanent.** You can keep exact copies for manual review while automating other edits.
 
 ## Services, privacy and cost
 
-- Komoot supplies the authoritative inventory and tracks. Sign-in exchanges your password for a session. The password is discarded. The session and optional service keys use Keychain, Windows Credential Manager or Secret Service. A blank key edit keeps the saved key. Remove a key explicitly for its destination. Changing accounts or signing out retires the previous grant and scheduled binding.
-- An OpenAI-compatible provider can receive sport, rounded distance and ascent, verified place names and generated proposals. These facts can reveal a location. Account IDs, recorded coordinates, home, rider notes and private waypoint labels are excluded from AI messages. Configure the endpoint, model, optional analyst model and per-million-token prices in Connections. Providers may bill even for stopped or failed analysis. An unavailable estimate does not mean zero cost.
-- Place checks use approximate map cells with Overpass and identifiers with Wikidata. The optional NextGIS fallback needs separate consent. Its personal HTTPS link contains a key. Enter it only in **Settings → Connections → NextGIS**. Routesmith rejects NextGIS addresses in ordinary service settings and keeps the link in secure storage.
-- Reverse geocoding starts off. A custom destination needs explicit consent for precise private points, which is reset on destination change. Public Nominatim is restricted to public rides during small manual analyses. Automatic runs skip it. The saved home centre is excluded.
-- If another window changes your settings while you edit them, revert the draft or reopen the service dialog to review the latest values. Recheck the account and destination before entering a key again.
-- Title, description and stop checks have independent 30-day freshness. Missing or ambiguous evidence can defer a field. Opening a route, existing suggestion or History entry makes no paid request.
+Komoot holds your plans. Routesmith stores folders, tags, favorites, Archive and History locally per account. Credentials use the system vault. Optional analysis can send route facts to an AI provider and incur charges. Review [what each service receives](docs/guide.md#services-privacy-and-cost) before connecting it.
+
+Routesmith is an independent project. Komoot [does not provide a public API](https://support.komoot.com/hc/en-us/articles/10805168381210-komoot-API-for-partners). The integration can change or stop working. Review [Komoot’s terms](https://www.komoot.com/terms-of-service) before use.
 
 ## Protect your data
 
-Folders, smart folders, tags, favorites and Archive belong to this device and account. Use **Settings → Library & data** to save an organization backup. Review named changes before replacing local organization for the same account. Backups exclude credentials, permissions, route geometry and History. Export GPX separately to keep route files. Treat both kinds of file as private.
-
-Clearing downloads affects all desktop accounts on the device. It preserves organization, recovery evidence, History, credentials, local map packages and exports. Refresh to download tracks again. Sign-out removes only the current Komoot session and retains private data for fresh sign-in.
-
-See [recovery and removal](docs/recovery.md) for private paths, interrupted work, a failed release and uninstall.
+Use **Settings → Library & data** to [back up local organization](docs/guide.md#protect-your-data). Export GPX separately for route files. If a save is interrupted, use **History → Check status** before retrying. See [recovery and uninstall](docs/recovery.md).
 
 ## Build and test
 
-Install Node.js 24 or 26 with npm, Rust with Cargo and your system's desktop build tools. Use the Apple command line developer tools on macOS, Visual Studio C++ Build Tools with Windows SDK and WebView2 on Windows, or the Linux packages in [check.yml](.github/workflows/check.yml). For local Mac development, Homebrew's `rust` formula includes Cargo, Clippy and rustfmt. Cross-compiling the universal installer also needs both Apple Rust targets. Run these commands from the repository root.
+Routesmith uses Rust, Tauri 2, Svelte 5 and TypeScript. With the [build prerequisites](CONTRIBUTING.md#prerequisites) installed, try a disposable offline library without a Komoot account.
 
 ```sh
 npm ci
@@ -67,21 +71,8 @@ cargo fetch --locked
 npm run demo
 ```
 
-For a connected development build use `npm run tauri -- dev`. For a macOS offline app use `npm run bundle:preview -- --bundles app`. The isolated preview is built in `target/debug/bundle/macos/Routesmith Preview.app`. A standalone installation includes its own frontend, fonts, icons and artwork.
+[Development and tests](CONTRIBUTING.md) · [Product specs](openspec/specs) · [Report an issue](https://github.com/edgard/routesmith/issues/new)
 
-```sh
-npm run check
-npm test
-npm run build
-npm run test:ui
-cargo fmt --all -- --check
-cargo test --frozen --workspace
-cargo test --frozen --workspace --features synthetic
-cargo clippy --frozen --workspace --all-targets -- -D warnings
-cargo clippy --frozen --workspace --all-targets --features synthetic -- -D warnings
-npm run test:native
-```
+## License
 
-Browser tests use installed Chrome, bundled assets and an offline host fixture. The native smoke test uses a real WebView and the disposable Rust account. It needs a graphical session or Xvfb on Linux. No personal credentials are required.
-
-The [OpenSpec checklist](openspec/changes/replace-cli-with-desktop-app/tasks.md) and Doop canvas describe the behavior and visual identity. See bundled notices for [DM Sans](ui/public/licenses/dm-sans.txt), [IBM Plex Mono](ui/public/licenses/ibm-plex-mono.txt) and [Lucide](ui/public/licenses/lucide.txt). Source is distributed under the [MIT license](LICENSE).
+[MIT](LICENSE). Bundled notices cover [DM Sans](ui/public/licenses/dm-sans.txt), [IBM Plex Mono](ui/public/licenses/ibm-plex-mono.txt) and [Lucide](ui/public/licenses/lucide.txt).

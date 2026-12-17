@@ -5,13 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-serde_json.workspace = true
 tauri = { version = "2", features = [] }
 routesmith-domain.workspace = true
 routesmith-application.workspace = true
-routesmith-adapters.workspace = true
 serde.workspace = true
 rfd = "0.15"
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }

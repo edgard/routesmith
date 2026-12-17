@@ -1,6 +1,13 @@
 # Desktop verification
 
-**3.0.0-rc.1 is the first desktop release candidate.** The minimum macOS version is 14.0 on both architectures. Measurements and linked runs below describe the builds and environments tested at the time. Check the [release guide](release.md) and the results for the candidate commit before distributing an installer.
+The [hosted checks](https://github.com/edgard/routesmith/actions/workflows/check.yml) and [release workflow](https://github.com/edgard/routesmith/actions/workflows/release.yml) record results for each commit. Local measurements below apply to the stated configurations. Follow the [release guide](release.md) to check a downloaded installer.
+
+## Coverage for v3.0.0
+
+- **Refresh.** A read-only run with an empty cache verified every returned track and matched both complete inventories. The original transient failure did not recur. [Adapter tests](../crates/adapters/src/komoot/tests.rs) reproduce mismatches, including recovery on a second read, persistent disagreement and a concurrent revision change.
+- **Platforms.** The target matrix includes both Mac architectures, Ubuntu and Windows Server 2025. An interactive Windows 11 pass and a full manual screen reader walkthrough remain outstanding. Automated layout and accessibility results cover only the paths exercised.
+- **Komoot.** A private test verified custom waypoint insertion and exact restoration. Live insertion of a linked point Highlight remains unverified. See the [provider evidence](komoot-verification.md).
+- **Dependencies.** On 17 December 2026, npm audit and cargo audit reported no known vulnerabilities in the locked dependencies. RustSec flagged seven unmaintained package versions across `chrono`, `zbus_names`, `zvariant` and `zvariant_derive`. Reassess the time and Linux desktop dependencies on updates.
 
 ## Local results
 
@@ -15,9 +22,9 @@ The GPX export and planner returned the same coordinates in the same order with 
 | macOS 27.3 on Apple silicon | Mounted and verified the DMG. Installed into a fresh temporary profile, observed a visible window, removed the copy and retained a private marker. The desktop and worker contain arm64 and x86_64 slices. The native WebView passed all 12 layouts and the nine-step workflow. The macOS accessibility API opened the offline library, entered Full Auto and Review and verified the Title checkbox updated the Apply count. | VoiceOver walkthrough. |
 | macOS on Intel | Checked both x86_64 slices inside the same DMG. | Clean launch, worker and native interaction on an Intel Mac. |
 | Ubuntu 24.04 x86-64 | Ran the AMD64 binaries under emulation with WebKitGTK, Xvfb and a private session bus. Installed the Debian package with apt, observed the new user’s window, ran worker cleanup and removed the package. User files survived. The native WebView passed all 12 layouts and the nine-step workflow. Verified a real timer, locked-vault failure and selected Orca announcements in separate isolated sessions. | Full screen reader walkthrough on the remaining screens and a normal signed-in desktop session. |
-| Windows 11 x64 | Cross-compiled the desktop, worker and test executables using the GNU target. Extracted the current-user NSIS installer. Checked its x64 WebView2 loader and worker byte for byte and verified the desktop executable differs only in the three-byte NSIS marker. PowerShell on macOS passed 35 mock task definitions. | Native installation, WebView2, Task Scheduler, accessibility and removal. The hosted Windows Server runner also needs a Windows 11 client check before release. |
+| Windows 11 x64 | Cross-compiled the desktop, worker and test executables using the GNU target. Extracted the current-user NSIS installer. Checked its x64 WebView2 loader and worker byte for byte and verified the desktop executable differs only in the three-byte NSIS marker. PowerShell on macOS passed 35 mock task definitions. | Native installation, WebView2, Task Scheduler, accessibility and removal. Hosted checks run on Windows Server 2025. |
 
-Current unsigned installers can save real changes. Keep installer smoke tests signed out. The local Preview uses a disposable provider. The unsigned Mac kit uses a preview built with `--no-sign`. There is no distribution signing identity, notarization or published release here.
+Current unsigned installers can save real changes. Keep installer smoke tests signed out. The local Preview uses a disposable provider. The unsigned Mac kit uses a preview built with `--no-sign`. The distributed apps lack platform distribution signatures and notarization.
 
 The Mac worker confirmed that the empty profile had no registered daily job. The installed Linux worker correctly returned a failure when the user session bus was absent. The identical packaged worker confirmed the absence of both service and timer on a private systemd user session. These checks created neither a schedule nor a profile.
 
@@ -51,7 +58,7 @@ Run `bash scripts/ci/linux-speech.sh target/debug/routesmith-desktop` on a dispo
 
 ## Hosted layout verification
 
-The [verification branch](https://github.com/edgard/routesmith/tree/codex-desktop-verification) runs the same nine-step offline workflow and 12 layout cases in WebKit on macOS, WebView2 on Windows Server 2025 x64 and WebKitGTK on Ubuntu 24.04 x86-64. In each desktop job, expand **Smoke test bundled frontend in the native WebView** to check the individual sizes, units and text scales. A pass requires the compact drawer, aligned covers and maps, keyboard focus, scrolling, focus return and cancellation of deletion with the draft intact.
+The [desktop workflow](../.github/workflows/check.yml) runs the same nine-step offline workflow and 12 layout cases in WebKit on macOS, WebView2 on Windows Server 2025 x64 and WebKitGTK on Ubuntu 24.04 x86-64. In each desktop job, expand **Smoke test bundled frontend in the native WebView** to check the individual sizes, units and text scales. A pass requires the compact drawer, aligned covers and maps, keyboard focus, scrolling, focus return and cancellation of deletion with the draft intact.
 
 The hosted Mac and Windows jobs also exercise installation, stale ownership, rescheduling and removal of isolated scheduler registrations. The tests use future times and inert executables. They never invoke a live worker or change the rider's schedule. A hosted Windows Server run exercises WebView2 and Task Scheduler. Windows 11 installation, Task Scheduler and NVDA still need a Windows 11 session. UI Automation checks the accessibility tree and control behavior. Only a screen reader walkthrough can confirm how the complete workflow sounds.
 
@@ -84,7 +91,7 @@ Use the [development setup](../README.md#build-and-test) and the locked dependen
 
 ```sh
 npm run test:native
-node --test scripts/ci/acceptance.test.mjs scripts/ci/verification-kit.test.mjs
+node --test scripts/ci/*.test.mjs
 ```
 
 The native runner checks the exit code and requires a report from each distinct layout and the final workflow step. The Linux runner uses Xvfb with a 1600 × 1080 display. Each size runs with metric and imperial units at 100% and 150% text. The Doop reference uses these dimensions in CSS pixels at standard text size.
@@ -110,7 +117,7 @@ The [package workflow](../.github/workflows/package.yml) runs alongside the chec
 
 After the installer checks on a verification branch push, the `candidate-signature` job uses Cosign to sign and verify `SHA256SUMS`. It uploads `SHA256SUMS.sigstore.json` separately. The signature authenticates the manifest for that workflow and commit. The installers lack platform code-signing certificates and macOS notarization. Publishing requires a manual [release workflow](../.github/workflows/release.yml) run from `master` with publication enabled and an existing matching tag. See [release verification](release.md) for the distinct candidate and release identities.
 
-Test the account-free workflow with Preview. To verify the standard app, use an isolated profile and follow the [Komoot verification guide](komoot-verification.md). A previously registered checks-only worker cannot silently begin editing routes. Review the current policy and register a new job in Automation to use Daily sync.
+Test the account-free workflow with Preview. To verify the standard app, use an isolated profile and follow the [Komoot verification guide](komoot-verification.md). Check the account and permissions in Automation before enabling Daily sync.
 
 The regression suites cover fresh worker processes, all category and grant combinations, revoked consent during handoff, unapproved pairs, stale registrations, interrupted restores and verification before History is finalized. If the result is uncertain, the worker preserves the earlier evidence and fails before a new automatic refresh. For a failed release, retire the job and use the [recovery procedure](recovery.md). Removing an installed binary leaves the account journal in place.
 

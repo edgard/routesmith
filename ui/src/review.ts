@@ -1,7 +1,7 @@
 import type { Route, Suggestion } from './types'
 
-export const fields = ['title', 'description', 'stop'] as const
-export type Field = (typeof fields)[number]
+const fields = ['title', 'description', 'stop'] as const
+type Field = (typeof fields)[number]
 export type Draft = { selected: Field[]; title: string | null }
 
 export function eligible(route: Route, proposal: Suggestion | undefined): Field[] {

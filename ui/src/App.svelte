@@ -4,7 +4,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import Modal from './Modal.svelte'
   import { call, type Scoped, type Work } from './bridge'
-  import { acceptProgress } from './library'
+  import { acceptProgress, refreshIssue, type RefreshIssue } from './library'
   import type { Entry, Progress, Snapshot } from './types'
   import Welcome from './Welcome.svelte'
   import Workspace from './Workspace.svelte'
@@ -14,7 +14,7 @@
     nativeCounts = $state(false),
     busy = $state(false)
   let error = $state(''),
-    offline = $state(''),
+    issue = $state<RefreshIssue | null>(null),
     progress = $state<Progress | null>(null)
   const scope = $derived(snapshot ? { account: snapshot.account, version: snapshot.version } : null)
   let generation = 0,
@@ -122,7 +122,7 @@
     if (ticket !== generation) return
     if (response.snapshot?.account !== snapshot?.account) {
       progress = null
-      offline = ''
+      issue = null
       nonce = null
       backgroundResult = null
       attached = null
@@ -211,6 +211,7 @@
   }
   async function refresh() {
     if (!snapshot || busy) return false
+    const account = snapshot.account
     busy = true
     progress = null
     error = ''
@@ -218,14 +219,13 @@
     try {
       await request({ type: 'refresh', nonce })
       await load()
-      offline = ''
+      issue = null
       return true
     } catch (e) {
-      const account = snapshot?.account
       await load().catch(() => {
         snapshot = null
       })
-      if (snapshot?.account === account) offline = message(e)
+      if (snapshot?.account === account) issue = refreshIssue(message(e))
       return false
     } finally {
       busy = false
@@ -311,7 +311,7 @@
       {progress}
       {attached}
       bind:backgroundResult
-      {offline}
+      {issue}
       bind:error
     />
   {/key}

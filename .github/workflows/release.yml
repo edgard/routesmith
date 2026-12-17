@@ -39,7 +39,9 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           PUBLISH: ${{ inputs.publish }}
-        run: node scripts/ci/release.mjs plan
+        run: |
+          node scripts/ci/release.mjs plan
+          if [[ "$PUBLISH" == true ]]; then test -s "docs/releases/$RELEASE_TAG.md"; fi
       - name: Require an existing tag on this commit before a publishing run
         if: inputs.publish
         env:
@@ -116,9 +118,14 @@ jobs:
             jq -e --arg sha "$GITHUB_SHA" '.type == "commit" and .sha == $sha' <<< "$object" >/dev/null
           }
           verify_release_tag
+          # Read the reviewed notes at this exact commit without checking out
+          # or executing source code in the publishing job.
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GH_REPO/contents/docs/releases/$TAG.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --verify-tag --draft --prerelease="$PRERELEASE" \
             --title "Routesmith $TAG" --target "$GITHUB_SHA" \
-            --notes "These installers can modify real Komoot routes. The Sigstore bundle authenticates SHA256SUMS. The apps have no platform signing or notarization." \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             installers/*.deb installers/*.dmg installers/*.exe installers/SHA256SUMS installers/SHA256SUMS.sigstore.json
           gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded"
           diff --recursive --brief installers "$RUNNER_TEMP/uploaded"

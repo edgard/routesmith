@@ -786,6 +786,96 @@ fn before_dispatch_conflict_has_no_side_effects_and_leaves_prior_cache_available
 }
 
 #[test]
+fn temporary_track_loss_during_an_unrelated_save_preserves_undo_until_reverified() -> Test {
+    let (app, original) = setup();
+    let store = store(&original);
+    let save = |ids: &[&str]| {
+        let s = state(&app);
+        let changes = ids
+            .iter()
+            .map(|id| {
+                let mut changed = route(&s, id).clone();
+                changed.description.push_str(" A verified note.");
+                changed
+            })
+            .collect();
+        let (plan, _) = mutations::prepare(&store, &s, "Review", changes, vec![])?;
+        mutations::execute(
+            &store,
+            &store.writer()?,
+            &s,
+            plan,
+            || false,
+            |_, _| {},
+            &Run::default(),
+        )
+    };
+    let refresh = |routes: &[Route]| -> Test {
+        let mut journal: serde_json::Value =
+            store.read(&original.account, Record::Journal)?.unwrap();
+        journal["provider"] = serde_json::to_value(routes)?;
+        store
+            .writer()?
+            .write(&original.account, Record::Journal, &journal)?;
+        app.refresh(&scope(&state(&app)), |_| {})?;
+        Ok(())
+    };
+    let source = save(&["999", "998", "997"])?;
+    assert_eq!(source.updated, 3);
+    let saved = state(&app);
+    let mut missing = saved.inventory.routes.clone();
+    for r in missing
+        .iter_mut()
+        .filter(|r| matches!(r.id.as_str(), "999" | "998" | "997"))
+    {
+        r.segments.clear();
+        r.elevation_fingerprint = None;
+        match r.id.as_str() {
+            "998" => r.title.push_str(" changed"),
+            "997" => r.revision.push('1'),
+            _ => {}
+        }
+    }
+    refresh(&missing)?;
+    assert_eq!(save(&["996"])?.updated, 1);
+    let restore = || {
+        app.prepare_restore(
+            scope(&state(&app)),
+            &source.id,
+            vec!["999".into()],
+            fields(&["description"]),
+            false,
+        )
+    };
+    assert!(restore().is_err());
+    let mut recovered = state(&app).inventory.routes;
+    let i = recovered.iter().position(|r| r.id == "999").unwrap();
+    recovered[i] = route(&saved, "999").clone();
+    recovered[i].segments[0][0].lat += 0.0001;
+    refresh(&recovered)?;
+    assert!(restore().is_err());
+    recovered[i] = route(&saved, "999").clone();
+    refresh(&recovered)?;
+    let ready = state(&app);
+    let run = ready.history.iter().find(|r| r.id == source.id).unwrap();
+    assert_eq!(
+        run.changes
+            .iter()
+            .filter(|c| c.restorable)
+            .map(|c| c.id.as_str())
+            .collect::<Vec<_>>(),
+        ["999"]
+    );
+    let preview = restore()?;
+    app.confirm(&scope(&ready), &preview.token, None)?;
+    assert_eq!(
+        route(&state(&app), "999").description,
+        route(&original, "999").description
+    );
+    Ok(())
+}
+
+#[test]
 fn locked_unrelated_tracks_keep_names_reserved_without_blocking_verified_work() -> Test {
     let (app, s) = setup();
     let store = store(&s);

@@ -9,7 +9,7 @@
     routes,
     onsettings,
     oncheck,
-    onhistory,
+    onresolve,
     blocked,
     onpermission,
     onpair,
@@ -19,8 +19,8 @@
     routes: Route[]
     onsettings: () => void
     oncheck: () => void
-    onhistory: () => void
-    blocked: boolean
+    onresolve: () => void
+    blocked: 'history' | 'refresh' | null
     onpermission: () => void
     onpair: () => void
     busy: boolean
@@ -130,8 +130,14 @@
 
 <footer class="footer">
   {#if blocked}
-    <span class="note">Resolve any interrupted work in History or retry the library refresh.</span>
-    <button class="primary" onclick={onhistory}>View history</button>
+    <span class="note"
+      >{blocked === 'history'
+        ? 'Resolve interrupted work in History before running Full Auto.'
+        : 'Refresh your library before running Full Auto.'}</span
+    >
+    <button class="primary" onclick={onresolve}
+      >{blocked === 'history' ? 'View history' : 'Back to Library'}</button
+    >
   {:else}
     <span class="note"
       >{snapshot.synthetic ? 'Offline sample · ' : ''}{edits

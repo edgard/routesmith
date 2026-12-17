@@ -8,7 +8,6 @@
     SlidersHorizontal,
     ArrowDownUp,
     FolderCog,
-    ChevronDown,
     X,
   } from '@lucide/svelte'
   import { orders, blank } from './library'

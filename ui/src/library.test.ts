@@ -9,8 +9,27 @@ import {
   metric,
   nearHome,
   project,
+  refreshIssue,
 } from './library'
 import type { Collection, Home, Point, Progress, Query, Route, Snapshot } from './types'
+
+describe('refresh recovery', () => {
+  it.each([
+    ['Sign in to Komoot again.', 'Sign-in required', true],
+    ['Komoot could not verify your account. Sign in again.', 'Sign-in required', true],
+    [
+      'Komoot could not verify the track against the GPX export. Refresh and retry.',
+      'Track verification failed',
+      false,
+    ],
+    ['Komoot is unavailable. Check your connection and try again.', 'Offline', false],
+    ['Secure storage is unavailable. Unlock your system keychain and try again.', 'Refresh failed', false],
+    ['Komoot returned an incomplete route list. Refresh to check all pages again.', 'Refresh failed', false],
+    ['Unknown failure', 'Refresh failed', false],
+  ])('preserves host guidance for %s', (message, label, reconnect) => {
+    expect(refreshIssue(message)).toEqual({ label, message, reconnect })
+  })
+})
 
 const home: Home = { name: 'Home', lat: 50, lon: 20, radius: 5 }
 const point = (lon: number, lat = home.lat): Point => ({ lat, lon, ele: null })

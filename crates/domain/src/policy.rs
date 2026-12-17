@@ -106,36 +106,6 @@ impl Title {
     }
 }
 
-/// A verified predecessor may release a name. The caller must re-evaluate
-/// after each verified operation, never treating a proposed rename as proof.
-pub fn available_names<'a>(
-    all: &[Route],
-    requested: &'a BTreeMap<String, String>,
-) -> Vec<&'a String> {
-    let mut owners: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    let mut counts = BTreeMap::new();
-    for r in all {
-        owners.entry(fold(&r.title)).or_default().push(&r.id);
-    }
-    for title in requested.values() {
-        *counts.entry(fold(title)).or_insert(0) += 1;
-    }
-    requested
-        .iter()
-        .filter_map(|(id, t)| {
-            let key = fold(t);
-            (!key.is_empty()
-                && counts[&key] == 1
-                && t.chars().count() <= 50
-                && all.iter().any(|r| r.id == *id && r.title != *t)
-                && owners
-                    .get(&key)
-                    .is_none_or(|o| o.iter().all(|owner| owner == id)))
-            .then_some(id)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,20 +164,5 @@ mod tests {
         a.owner = Ownership::Restored;
         assert!(!Title::observed(Some(&a), a.value.clone(), "a".into()).eligible(false));
         assert!(Title::observed(Some(&a), a.value.clone(), "b".into()).eligible(false));
-    }
-    #[test]
-    fn chains_wait_and_cycles_stay_blocked() {
-        let mut routes = [ride("1"), ride("2"), ride("3")];
-        for (r, t) in routes.iter_mut().zip(["A", "B", "C"]) {
-            r.title = t.into()
-        }
-        let mut requested = BTreeMap::from([("1".into(), "B".into()), ("2".into(), "A".into())]);
-        assert!(available_names(&routes, &requested).is_empty());
-        requested.insert("2".into(), "C".into());
-        assert!(available_names(&routes, &requested).is_empty());
-        requested.insert("2".into(), "D".into());
-        assert_eq!(available_names(&routes, &requested), vec!["2"]);
-        routes[1].title = "D".into();
-        assert_eq!(available_names(&routes, &requested), vec!["1"]);
     }
 }

@@ -217,6 +217,7 @@ fn stop(plan: &mut Plan, s: &Snapshot, remaining: &[String]) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "synthetic")]
 pub fn execute(
     store: &Store,
     writer: &Writer<'_>,

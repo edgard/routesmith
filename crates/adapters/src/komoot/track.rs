@@ -15,6 +15,33 @@ pub(super) struct Evidence {
     pub description: Option<String>,
 }
 
+impl Evidence {
+    fn metadata(data: &Value) -> Self {
+        Self {
+            segments: Vec::new(),
+            elevation_fingerprint: None,
+            stops: Vec::new(),
+            description: data["description"].as_str().map(str::to_owned),
+        }
+    }
+}
+
+// Only content errors on an already identified tour are recoverable. Keep
+// transport, account, inventory and revision failures on the Result path.
+enum Inspection {
+    Complete(Evidence),
+    Unverified(Evidence),
+}
+
+impl Inspection {
+    fn strict(self) -> Result<Evidence, String> {
+        match self {
+            Self::Complete(evidence) => Ok(evidence),
+            Self::Unverified(_) => Err(UNVERIFIED.into()),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 enum Export {
     #[serde(rename = "gpx")]
@@ -137,12 +164,16 @@ fn match_export(items: &[Value], bytes: &[u8]) -> Result<MatchedTrack, String> {
     })
 }
 
-pub(super) fn detail(
+fn detail(
     reader: &impl Reader,
     session: &Session,
     expected: &Route,
 ) -> Result<Option<Value>, String> {
-    fetch_detail(reader, session, expected, "coordinates")
+    let data = fetch_detail(reader, session, expected, "coordinates")?;
+    if let Some(doc) = &data {
+        check_coordinates(doc)?;
+    }
+    Ok(data)
 }
 
 pub(super) fn mutation_detail(
@@ -161,6 +192,7 @@ pub(super) fn mutation_detail(
     };
     // The full document must agree with the route even for a text-only
     // change where a valid planner split is neither required nor attempted.
+    check_coordinates(&doc)?;
     let items = doc["_embedded"]["coordinates"]["items"]
         .as_array()
         .ok_or(UNVERIFIED)?;
@@ -194,6 +226,13 @@ pub(super) fn complete_page(section: &Value, items: &[Value]) -> Result<(), Stri
     Ok(())
 }
 
+fn check_coordinates(data: &Value) -> Result<(), String> {
+    if let Some(section) = data.pointer("/_embedded/coordinates") {
+        complete_page(section, section["items"].as_array().ok_or(UNVERIFIED)?)?;
+    }
+    Ok(())
+}
+
 fn fetch_detail(
     reader: &impl Reader,
     session: &Session,
@@ -213,9 +252,6 @@ fn fetch_detail(
         return Ok(None);
     };
     let data: Value = serde_json::from_slice(&bytes).map_err(|_| INCOMPLETE)?;
-    if let Some(section) = data.pointer("/_embedded/coordinates") {
-        complete_page(section, section["items"].as_array().ok_or(UNVERIFIED)?)?;
-    }
     let observed = route(&data, &session.account)?.ok_or(CHANGED)?;
     if observed.id != expected.id
         || observed.revision != expected.revision
@@ -292,39 +328,41 @@ fn read(
     session: &Session,
     data: &Value,
     id: &str,
-) -> Result<Evidence, String> {
-    let stops = itinerary(data)?;
-    let mut evidence = Evidence {
-        segments: Vec::new(),
-        elevation_fingerprint: None,
-        stops,
-        description: data["description"].as_str().map(str::to_owned),
+) -> Result<Inspection, String> {
+    let mut evidence = Evidence::metadata(data);
+    let Ok(stops) = itinerary(data) else {
+        return Ok(Inspection::Unverified(evidence));
     };
+    evidence.stops = stops;
     // Locked tracks must not hide a known itinerary or acquire a made-up
     // geometry. A malformed supplied track is still a failed verification.
     if data.pointer("/_embedded/coordinates").is_none() {
-        return Ok(evidence);
+        return Ok(Inspection::Complete(evidence));
     }
-    let coordinates = data
+    let Some(coordinates) = data
         .pointer("/_embedded/coordinates/items")
         .and_then(Value::as_array)
-        .filter(|points| points.len() >= 2)
-        .ok_or(UNVERIFIED)?;
+        .filter(|points| points.len() >= 2 && check_coordinates(data).is_ok())
+    else {
+        return Ok(Inspection::Unverified(evidence));
+    };
     let endpoint = url(&["v007", "tours", &format!("{id}.gpx")]);
     if let Some(bytes) = reader.get(Resource::Gpx, endpoint, &session.account, &session.token)? {
-        let track = match_export(coordinates, &bytes)?;
+        let Ok(track) = match_export(coordinates, &bytes) else {
+            return Ok(Inspection::Unverified(evidence));
+        };
         evidence.segments = track.segments;
         evidence.elevation_fingerprint = Some(track.elevation_fingerprint);
     }
-    Ok(evidence)
+    Ok(Inspection::Complete(evidence))
 }
 
-pub(super) fn inspect(
+fn inspect_once(
     reader: &impl Reader,
     session: &Session,
     expected: &Route,
-) -> Result<Option<Evidence>, String> {
-    let Some(mut data) = detail(reader, session, expected)? else {
+) -> Result<Option<Inspection>, String> {
+    let Some(mut data) = fetch_detail(reader, session, expected, "coordinates")? else {
         return Ok(None);
     };
     // Linked point labels can live only on the timeline. Request it just
@@ -339,10 +377,41 @@ pub(super) fn inspect(
             })
         })
     {
-        data =
-            fetch_detail(reader, session, expected, "coordinates,timeline")?.ok_or(UNVERIFIED)?;
+        if check_coordinates(&data).is_ok()
+            && let Some(linked) = fetch_detail(reader, session, expected, "coordinates,timeline")?
+        {
+            data = linked;
+        } else {
+            return Ok(Some(Inspection::Unverified(Evidence::metadata(&data))));
+        }
     }
     read(reader, session, &data, &expected.id).map(Some)
+}
+
+pub(super) fn inspect(
+    reader: &impl Reader,
+    session: &Session,
+    expected: &Route,
+) -> Result<Option<Evidence>, String> {
+    inspect_once(reader, session, expected)?
+        .map(Inspection::strict)
+        .transpose()
+}
+
+/// A library refresh may keep metadata without geometry. Retry the whole
+/// detail/export pair once so we never splice together different attempts.
+pub(super) fn for_library(
+    reader: &impl Reader,
+    session: &Session,
+    expected: &Route,
+) -> Result<Option<Evidence>, String> {
+    let mut result = inspect_once(reader, session, expected)?;
+    if matches!(result, Some(Inspection::Unverified(_))) {
+        result = inspect_once(reader, session, expected)?;
+    }
+    Ok(result.map(|outcome| match outcome {
+        Inspection::Complete(evidence) | Inspection::Unverified(evidence) => evidence,
+    }))
 }
 
 pub(super) fn verify(
@@ -377,7 +446,7 @@ pub(super) fn verify_with_document(
             return Err(CHANGED.into());
         }
     }
-    let checked = read(reader, session, &before, &expected.id)?;
+    let checked = read(reader, session, &before, &expected.id)?.strict()?;
     if checked.segments.is_empty() {
         return Err(UNVERIFIED.into());
     }

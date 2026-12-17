@@ -57,7 +57,7 @@ export type Preferences = {
   wikidata: string
   agent: string
 }
-export type Assignment = Pick<Route, 'favorite' | 'folder' | 'tags' | 'archived'>
+type Assignment = Pick<Route, 'favorite' | 'folder' | 'tags' | 'archived'>
 export type EditField = 'title' | 'description' | 'stops'
 export type Change = {
   id: string

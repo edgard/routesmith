@@ -1,37 +1,33 @@
-# Local configuration
+# Private configuration and generated editor integrations
 .envrc
-/openspec/changes/*/doop.local.md
-
-# Local environments
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-.venv
-venv/
-env/
-ENV/
-.ruff_cache/
+.env
+.env.local
+/openspec/changes/**/doop.local.md
+/.agents/skills/.openspec-target
+/.agents/skills/openspec*/
 
 # IDE
+.DS_Store
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 
-# Local builds and test runs
-*.egg-info/
-build/
-dist/
-.pytest_cache/
-.mypy_cache/
-
-# Desktop builds
+# Desktop builds and test output
+/dist/
 /target/
 /node_modules/
 /ui/node_modules/
 /src-tauri/gen/
 /test-results/
 /playwright-report/
+
+# Local tools and generated files left by 2.x checkouts
+.venv/
+__pycache__/
+/*.egg-info/
+/build/
+/.pytest_cache/
+/.mypy_cache/
+/.ruff_cache/

@@ -27,6 +27,7 @@
   import { geocodingDisclosure, categories, quantity, type Activity } from './maintenance'
   import { eligible, draftKey, remainingDraft } from './review'
   import LibraryBar from './LibraryBar.svelte'
+  import RefreshNotice from './RefreshNotice.svelte'
   import Filters from './Filters.svelte'
   import Results from './Results.svelte'
   import Review from './Review.svelte'
@@ -37,8 +38,8 @@
   import MapPanel from './MapPanel.svelte'
   import History from './History.svelte'
   import Settings from './Settings.svelte'
-  import { project, blank, metric, height, intersect } from './library'
-  import { distance, altitude, type Area } from './geo'
+  import { project, blank, metric, height, intersect, type RefreshIssue } from './library'
+  import { distance, altitude, hasTrack, type Area } from './geo'
   import type {
     Snapshot,
     Progress,
@@ -69,7 +70,7 @@
     progress,
     attached,
     backgroundResult = $bindable(null),
-    offline,
+    issue,
     error = $bindable(),
   }: {
     snapshot: Snapshot
@@ -85,7 +86,7 @@
     progress: Progress | null
     attached: string | null
     backgroundResult: string | null
-    offline: string
+    issue: RefreshIssue | null
     error: string
   } = $props()
   $effect(() => {
@@ -125,7 +126,7 @@
   const pending = $derived(
     snapshot.history.find((item) => item.status === 'paused' || item.status === 'unresolved'),
   )
-  const writable = $derived(!busy && !offline)
+  const writable = $derived(!busy && !issue)
   const canEdit = $derived(writable && !pending)
   const lib = $derived(project(snapshot, suggestions)),
     prefs = $derived(snapshot.preferences),
@@ -184,6 +185,7 @@
       ' archived routes skipped',
   )
   const refreshed = $derived(snapshot.inventory.refreshed)
+  const missingTracks = $derived(matches.reduce((n, route) => (hasTrack(route) ? n : n + 1), 0))
   const freshness = $derived(
     refreshed
       ? 'Refreshed ' +
@@ -200,10 +202,8 @@
       ? progress && !progress.finished && progress.total
         ? 'Checking ' + progress.completed + ' of ' + progress.total + ' routes…'
         : 'Working…'
-      : offline
-        ? refreshed
-          ? 'Offline · Showing the last complete library · ' + freshness
-          : 'Offline · No complete library'
+      : issue && !refreshed
+        ? 'No complete library'
         : freshness,
   )
   const isMap = $derived(page === 'library' && view === 'map')
@@ -808,9 +808,9 @@
           bind:hidden={hiddenTracks}
           bind:selection={mapArea}
           bind:scroll={mapOffset}
-          status={offline && !busy ? freshness : status}
+          {status}
           empty={!lib.routes.length}
-          {offline}
+          {issue}
           {busy}
           onrefresh={() => refresh()}
           onreconnect={showSwitch}
@@ -852,9 +852,11 @@
         >
           {#if refreshed}{quantity(matches.length, 'matching route')} · {selected.length} selected{/if}
         </span>
-        {#if offline}<div class="warning" role="status">
-            {offline} <button class="link" onclick={showSwitch}>Reconnect</button>
-          </div>{/if}
+        {#if issue && refreshed}
+          <div class="warning">
+            <RefreshNotice {issue} {busy} onrefresh={() => refresh()} onreconnect={showSwitch} />
+          </div>
+        {/if}
         {#if matches.length}
           <Results
             revision={snapshot.version}
@@ -876,9 +878,19 @@
         {:else}
           <div class="empty">
             {#if busy}<h2>Reading your planned routes…</h2>
-            {:else if !refreshed}<h2>Library unavailable</h2>
-              <p>Refresh to load your planned routes. Your collections and History are stored separately.</p>
+            {:else if !refreshed}
+              <h2>{issue?.label ?? 'Library unavailable'}</h2>
+              <p role="status">
+                {issue?.message ??
+                  'Refresh to load your planned routes. Your collections and History are stored separately.'}
+              </p>
+              {#if issue?.reconnect}
+                <button class="link" onclick={showSwitch}>Reconnect</button>
+              {/if}
               <button class="command" onclick={() => refresh()}>Retry refresh</button>
+            {:else if !lib.routes.length && issue}
+              <h2>No routes in the last complete library</h2>
+              <p>Retry to check for new routes.</p>
             {:else if !lib.routes.length}<h2>No planned routes yet</h2>
               <p>Save a route in Komoot, then refresh your library to see it here.</p>
             {:else if missingHome}<MapPin size={28} />
@@ -918,13 +930,20 @@
             >
           {:else}
             <div class="note" role="status">
-              {#if busy}<RefreshCw size={16} />{:else if refreshed && !offline}<CircleCheck
-                  size={16}
-                />{/if}{status}
+              {#if busy}
+                <RefreshCw size={16} />
+              {:else if refreshed && !issue}
+                {#if missingTracks}<TriangleAlert size={16} />{:else}<CircleCheck size={16} />{/if}
+              {/if}
+              <span
+                >{status}{!busy && !issue && missingTracks
+                  ? ' · ' + quantity(missingTracks, 'track') + ' unavailable'
+                  : ''}</span
+              >
             </div>
             {#if !archived && refreshed && lib.active.length}
-              <button class="link" disabled={busy || !!offline} onclick={analyze}>Analyze routes…</button>
-              {#if queue.length}<button class="primary" disabled={busy || !!offline} onclick={() => review()}
+              <button class="link" disabled={!writable} onclick={analyze}>Analyze routes…</button>
+              {#if queue.length}<button class="primary" disabled={!writable} onclick={() => review()}
                   >{filtered || query.base !== 'all'
                     ? 'Open full queue · '
                     : 'Review '}{queue.length}{filtered || query.base !== 'all'
@@ -1012,8 +1031,8 @@
         routes={lib.routes}
         onsettings={() => go('settings', 'automation')}
         oncheck={runCheck}
-        onhistory={() => history(pending?.id ?? null)}
-        blocked={!!pending || !!offline}
+        onresolve={() => (pending ? history(pending.id) : go('library'))}
+        blocked={pending ? 'history' : issue ? 'refresh' : null}
         onpermission={permission}
         onpair={openMatches}
         {busy}
@@ -1331,7 +1350,7 @@
     <div class="detail">
       <strong>{distance(focus.distance, imperial)} · {altitude(focus.ascent, imperial)} ascent</strong>
       <p>
-        {focus.segments.length ? 'Recorded track available' : 'Track unavailable'} · {focus.stops.length
+        {hasTrack(focus) ? 'Recorded track available' : 'Track unavailable'} · {focus.stops.length
           ? focus.stops.map((s) => s.name).join(' · ')
           : 'No stops recorded'}
       </p>
@@ -1399,8 +1418,7 @@
     </div>
     {#snippet actions()}
       <button data-done class="link" onclick={close}>{verifiedDetails ? 'Done' : 'Back'}</button>
-      {#if focus.segments.length}<button class="link" onclick={() => focus && inspect(focus)}
-          >Inspect track</button
+      {#if hasTrack(focus)}<button class="link" onclick={() => focus && inspect(focus)}>Inspect track</button
         ><button
           class="primary"
           onclick={() => {
@@ -1670,11 +1688,6 @@
   }
   .warning {
     margin-inline: var(--pad);
-    color: #953d14;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
   }
   .error {
     color: #ae2936;

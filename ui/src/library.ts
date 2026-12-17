@@ -20,7 +20,7 @@ export const orders = [
   'Most ascent',
   'Least ascent',
 ]
-export const roots = {
+const roots = {
   all: 'All routes',
   favorites: 'Favorites',
   archive: 'Archive',
@@ -28,10 +28,27 @@ export const roots = {
   gravel: 'Gravel under 50 km',
   unfiled: 'No folder',
 }
-export const rootKeys = Object.keys(roots)
 export const metric = (km: number, miles: boolean) => (km / (miles ? 1.609344 : 1)).toFixed(1)
 export const height = (meters: number, miles: boolean) =>
   Math.round(meters / (miles ? 0.3048 : 1)).toLocaleString('en-US')
+
+export type RefreshIssue = { label: string; message: string; reconnect: boolean }
+
+// IPC currently returns safe text. Only explicit session errors warrant asking for credentials.
+export function refreshIssue(message: string): RefreshIssue {
+  switch (message) {
+    case 'Komoot could not verify your account. Sign in again.':
+    case 'Sign in to Komoot again.':
+      return { label: 'Sign-in required', message, reconnect: true }
+    case 'Komoot is unavailable. Check your connection and try again.':
+      return { label: 'Offline', message, reconnect: false }
+    case 'Komoot could not verify the track against the GPX export. Refresh and retry.':
+      return { label: 'Track verification failed', message, reconnect: false }
+    default:
+      return { label: 'Refresh failed', message, reconnect: false }
+  }
+}
+
 export function acceptProgress(p: Progress, last: Progress | null, account: string) {
   return (
     p.account === account &&

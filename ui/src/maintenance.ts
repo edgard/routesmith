@@ -38,7 +38,7 @@ export function scheduleLabel(schedule?: Schedule) {
       .join(' · ')
   return schedule.message || 'No registered job or next run'
 }
-export const statusLabel = {
+const statusLabel = {
   completed: 'Completed',
   unchanged: 'Up to date',
   stopped: 'Stopped',

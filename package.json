@@ -2,7 +2,7 @@
   "name": "routesmith-desktop",
   "private": true,
   "type": "module",
-  "version": "3.0.0-rc.1",
+  "version": "3.0.0",
   "scripts": {
     "demo": "tauri dev --features synthetic --config src-tauri/tauri.preview.conf.json",
     "bundle:preview": "tauri build --debug --features synthetic --config src-tauri/tauri.preview.conf.json",

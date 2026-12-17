@@ -1,6 +1,7 @@
 <script lang="ts">
   import Coverage from './Coverage.svelte'
   import Modal from './Modal.svelte'
+  import { hasTrack } from './geo'
   import { ArrowLeft, CircleCheck, History as Clock, Undo2, ShieldCheck, TriangleAlert } from '@lucide/svelte'
   import type { Entry, Snapshot, EditField } from './types'
   import type { Plan } from './bridge'
@@ -42,7 +43,11 @@
   const original = $derived(snapshot.history.find((item) => item.id === selected?.parent))
   const pending = $derived(snapshot.history.find((item) => ['unresolved', 'paused'].includes(item.status)))
   const resume = $derived(selected?.status === 'paused')
-  const candidates = $derived(selected ? restorable(selected) : [])
+  const missingTracks = $derived(
+    new Set(snapshot.inventory.routes.filter((route) => !hasTrack(route)).map((route) => route.id)),
+  )
+  const availableEdits = (run: Entry) => restorable(run).filter((edit) => !missingTracks.has(edit.id))
+  const candidates = $derived(selected ? availableEdits(selected) : [])
   const options = $derived([...new Map(candidates.map((c) => [c.id, c])).values()])
   const available = $derived([
     ...new Set(candidates.map((c) => c.field).filter((f): f is EditField => f !== 'deletion')),
@@ -142,7 +147,7 @@
         <p><span>{latest.archived} skipped</span> in Archive · {latest.deferred || 0} deferred</p>
       </div>
       {@render status(latest)}
-      {#if restorable(latest).length && !pending}
+      {#if availableEdits(latest).length && !pending}
         <button class="command" disabled={!writable} onclick={() => choose(latest)}
           ><Undo2 size={16} />Restore changes…</button
         >
@@ -305,7 +310,9 @@
               >{/if}
           </section>
         {/each}
-        {#if !candidates.length && !['paused', 'unresolved'].includes(run.status)}<p>
+        {#if candidates.length < restorable(run).length}
+          <p>Some tracks are unavailable. Refresh to verify the track before restoring those edits.</p>
+        {:else if !candidates.length && !['paused', 'unresolved'].includes(run.status)}<p>
             No reversible edits remain for this run.
           </p>{/if}
         {#if candidates.length}

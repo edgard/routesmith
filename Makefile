@@ -11,9 +11,10 @@ check:
 	npm run check
 	cargo fmt --all -- --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
+	cargo clippy --locked --workspace --all-targets --features synthetic -- -D warnings
 
 test:
-	node --test scripts/ci/acceptance.test.mjs
+	node --test scripts/ci/*.test.mjs
 	npm test
 	npm run build
 	npm run test:ui

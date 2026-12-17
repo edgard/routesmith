@@ -12,7 +12,8 @@
   import type { Pair, Route } from './types'
   import { altitude, comparison, difference, distance, hasTrack, lineStyle, type Area } from './geo'
   import MapPanel from './MapPanel.svelte'
-  import { pageWindow } from './library'
+  import { pageWindow, type RefreshIssue } from './library'
+  import RefreshNotice from './RefreshNotice.svelte'
   import Modal from './Modal.svelte'
   import Track from './Track.svelte'
 
@@ -25,7 +26,7 @@
     busy,
     empty,
     status,
-    offline,
+    issue,
     onrefresh,
     onreconnect,
     imperial,
@@ -46,7 +47,7 @@
     busy: boolean
     empty: boolean
     status: string
-    offline: string
+    issue: RefreshIssue | null
     onrefresh: () => void
     onreconnect: () => void
     imperial: boolean
@@ -74,7 +75,7 @@
     ),
   )
   const review = $derived(
-    offline ? [] : visible.filter((r) => !r.archived && ['suggestion', 'protected'].includes(r.status)),
+    issue ? [] : visible.filter((r) => !r.archived && ['suggestion', 'protected'].includes(r.status)),
   )
   const hasHidden = $derived(routes.some((r) => hasTrack(r) && hidden.has(r.id)))
   const pager = pageWindow()
@@ -145,7 +146,7 @@
       >
       <small role="status">{status}</small>
     </div>
-    {#if !offline}
+    {#if !issue}
       <button class="command" aria-label="Refresh" title="Refresh" disabled={busy} onclick={onrefresh}>
         <RefreshCw size={16} />
       </button>
@@ -154,12 +155,8 @@
       ><Layers size={16} /> Show all</button
     >
   </header>
-  {#if offline}
-    <div class="offline" role="status">
-      <span title={offline}>Offline · Showing the last complete library. Remote changes are paused.</span>
-      <button class="link" disabled={busy} onclick={onreconnect}>Reconnect</button>
-      <button class="command" disabled={busy} onclick={onrefresh}>Retry refresh</button>
-    </div>
+  {#if issue}
+    <RefreshNotice {issue} {busy} {onrefresh} {onreconnect} />
   {/if}
   <div class="line columns kicker" aria-hidden="true">
     <span>Show</span><span></span><span>Route</span><span>Distance</span><span>Ascent</span>
@@ -177,9 +174,9 @@
   >
     {#if !routes.length}
       {#if empty}
-        <h2>{offline ? 'No routes in the last complete library' : 'No planned routes yet'}</h2>
+        <h2>{issue ? 'No routes in the last complete library' : 'No planned routes yet'}</h2>
         <p>
-          {offline
+          {issue
             ? 'Retry to check for new routes.'
             : 'Save a route in Komoot, then refresh your library to see it here.'}
         </p>
@@ -382,8 +379,7 @@
     margin-right: auto;
     min-width: 0;
   }
-  header > button,
-  .offline button {
+  header > button {
     white-space: nowrap;
   }
   .summary {
@@ -393,17 +389,6 @@
   .summary small {
     font-weight: 500;
     font-size: 0.8125rem;
-  }
-  .offline {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    color: #953d14;
-    font-weight: 600;
-    padding-block: 4px;
-  }
-  .offline span {
-    margin-right: auto;
   }
   .results h2 {
     margin-top: 20px;

@@ -309,6 +309,67 @@ test('verified empty and offline with a previous library have different recovery
   await expect(page.getByText('No planned routes yet')).toBeVisible()
   await expect(btn(page, 'Retry refresh')).toHaveCount(0)
 })
+for (const [mode, label] of [
+  ['unverified', 'Track verification failed'],
+  ['expired', 'Sign-in required'],
+  ['offline', 'Offline'],
+]) {
+  test('first refresh distinguishes ' + mode + ' from an empty library', async ({ page }) => {
+    await start(page, false, 'first-' + mode)
+    await btn(page, 'Refresh').click()
+    await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
+    await expect(page.getByText('No complete library', { exact: true })).toBeVisible()
+    await expect(page.getByText('No planned routes yet')).toHaveCount(0)
+    await expect(btn(page, 'Reconnect')).toHaveCount(mode === 'expired' ? 1 : 0)
+    if (mode === 'unverified') await expect(page.getByText(/against the GPX export/)).toBeVisible()
+    await capture(page, 'first-refresh-' + mode)
+    await btn(page, 'Retry refresh').click()
+    await expect(btn(page, 'Analyze routes…')).toBeEnabled()
+    await expect(page.getByText('No complete library')).toHaveCount(0)
+  })
+}
+test('failed verification keeps the cache read-only across List, Grid and Map until retry succeeds', async ({
+  page,
+}) => {
+  await start(page, false, 'unverified')
+  await btn(page, 'Refresh').click()
+  for (const view of ['List', 'Grid', 'Map']) {
+    await btn(page, view).click()
+    await expect(
+      page.getByText(/Track verification failed · Showing the last complete library/),
+    ).toBeVisible()
+    await expect(page.getByText(/against the GPX export/)).toBeVisible()
+    await expect(page.getByText(/Offline ·/)).toHaveCount(0)
+    await expect(btn(page, 'Reconnect')).toHaveCount(0)
+    if (view !== 'Map') await expect(btn(page, 'Analyze routes…')).toBeDisabled()
+    await capture(page, 'cached-refresh-' + view)
+  }
+  await expect(page.getByText('9 of 9 tracks shown')).toBeVisible()
+  await btn(page, 'Retry refresh').click()
+  await expect(btn(page, 'Refresh')).toBeEnabled()
+  await btn(page, 'List').click()
+  await expect(btn(page, 'Analyze routes…')).toBeEnabled()
+})
+test('History waits for a verified track before offering a saved undo again', async ({ page }) => {
+  await start(page, false, 'missing-undo')
+  await btn(page, 'History').click()
+  await expect(btn(page, 'Restore changes…')).toHaveCount(0)
+  await btn(page, 'Run details').click()
+  await expect(page.getByRole('dialog')).toContainText('Refresh to verify the track before restoring')
+  await btn(page, 'Close').click()
+  await btn(page, 'Library').click()
+  await btn(page, 'Refresh').click()
+  await expect(btn(page, 'Refresh')).toBeEnabled()
+  await btn(page, 'History').click()
+  await expect(btn(page, 'Restore changes…')).toBeEnabled()
+})
+test('a stale empty inventory is never presented as a verified empty library', async ({ page }) => {
+  await start(page, false, 'empty-offline')
+  await btn(page, 'Refresh').click()
+  await expect(page.getByText('No routes in the last complete library')).toBeVisible()
+  await btn(page, 'Map').click()
+  await expect(page.getByText('No routes in the last complete library')).toBeVisible()
+})
 test('refresh failure keeps the last complete library and offers another read', async ({ page }) => {
   await start(page, false, 'offline')
   await btn(page, 'Refresh').click()
@@ -318,6 +379,8 @@ test('refresh failure keeps the last complete library and offers another read', 
   await expect(btn(page, 'Analyze routes…')).toBeDisabled()
   await btn(page, 'Full Auto').click()
   await expect(btn(page, 'Run Full Auto')).toHaveCount(0)
+  await btn(page, 'Back to Library').click()
+  await expect(btn(page, 'Retry refresh')).toBeEnabled()
   await btn(page, 'Duplicates 1').click()
   await btn(page, 'Review deletion…').click()
   await expect(page.getByRole('dialog')).toContainText('Preview only')

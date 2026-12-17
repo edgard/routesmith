@@ -22,13 +22,39 @@ pub(super) fn value(route: &Route, field: Field) -> String {
     }
 }
 
-pub(super) fn can_restore(op: &Operation, field: Field, fresh: &[Route]) -> bool {
-    op.state == State::Applied
-        && op.remaining.contains(&field)
-        && op
-            .cursor
-            .as_ref()
-            .is_some_and(|expected| current(fresh, &expected.id) == Some(expected))
+fn restore_candidate(
+    op: &Operation,
+    field: Field,
+    fresh: &[Route],
+    previously_offered: bool,
+) -> bool {
+    if op.state != State::Applied || !op.remaining.contains(&field) {
+        return false;
+    }
+    let Some(expected) = &op.cursor else {
+        return false;
+    };
+    let Some(actual) = current(fresh, &expected.id) else {
+        return false;
+    };
+    if actual == expected {
+        return true;
+    }
+    // Saving a different tour must not permanently retire Undo during a GPX
+    // outage. Keep only an existing History candidate with unchanged metadata.
+    // Restore preview and dispatch still require the complete verified route.
+    previously_offered
+        && actual.segments.is_empty()
+        && actual.elevation_fingerprint.is_none()
+        && actual.revision == expected.revision
+        && actual.title == expected.title
+        && actual.sport == expected.sport
+        && actual.place == expected.place
+        && actual.visibility == expected.visibility
+        && actual.distance == expected.distance
+        && actual.ascent == expected.ascent
+        && actual.description == expected.description
+        && actual.stops == expected.stops
 }
 
 fn rows(op: &Operation, fresh: &[Route]) -> Vec<Change> {
@@ -75,7 +101,7 @@ fn rows(op: &Operation, fresh: &[Route]) -> Vec<Change> {
                             String::new()
                         }
                     }),
-                restorable: can_restore(op, f, fresh),
+                restorable: restore_candidate(op, f, fresh, false),
                 ..base.clone()
             })
             .collect(),
@@ -256,7 +282,9 @@ pub(super) fn publish(
                 continue;
             };
             row.restorable = j.ops.values().any(|op| {
-                op.run == old.id && op.before.id == row.id && can_restore(op, field, fresh)
+                op.run == old.id
+                    && op.before.id == row.id
+                    && restore_candidate(op, field, fresh, true)
             });
             if run.parent.as_ref() == Some(&old.id)
                 && run.changes.iter().any(|result| {

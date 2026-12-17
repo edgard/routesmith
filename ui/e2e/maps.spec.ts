@@ -4,6 +4,28 @@ import { start } from './fixtures'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const shown = (page: Page, name: string) => page.getByRole('checkbox', { name: 'Show ' + name, exact: true })
 
+test('a successful refresh with missing tracks keeps the library available and reflects filters', async ({
+  page,
+}) => {
+  await start(page, false, 'maps')
+  await button(page, 'Refresh').click()
+  for (const view of ['List', 'Grid']) {
+    await button(page, view).click()
+    await expect(page.getByText(/^Refreshed .* · 1 track unavailable$/)).toBeVisible()
+    await expect(button(page, 'Analyze routes…')).toBeEnabled()
+    await expect(button(page, 'Refresh')).toBeEnabled()
+    await expect(button(page, 'Reconnect')).toHaveCount(0)
+    await expect(page.getByText(/Offline ·/)).toHaveCount(0)
+  }
+  await page.getByLabel('Search routes').fill('Meadows')
+  await expect(page.getByText(/1 track unavailable/)).toHaveCount(0)
+  await page.getByLabel('Search routes').clear()
+  await button(page, 'Map').click()
+  await expect(page.getByText('8 of 8 tracks shown · 1 unavailable')).toBeVisible()
+  await expect(button(page, 'Refresh')).toBeEnabled()
+  await expect(button(page, 'Reconnect')).toHaveCount(0)
+})
+
 test('isolating, hiding and drawing an empty area leave the bulk selection alone', async ({ page }) => {
   await start(page, false, 'maps')
   await page.getByLabel('Select Forest lanes', { exact: true }).check()
@@ -194,7 +216,7 @@ test('area survives inspection but clears on collection, query or inventory chan
   await expect(page.getByText('2 of 2 tracks shown')).toBeVisible()
 })
 
-test('Map keeps the last good refresh visible with retry and reconnect after a failed read', async ({
+test('Map keeps the last good refresh visible and retries a connection failure without credentials', async ({
   page,
 }) => {
   await start(page, false, 'offline')
@@ -205,7 +227,17 @@ test('Map keeps the last good refresh visible with retry and reconnect after a f
   await expect(page.getByText(/Offline · Showing the last complete library/)).toBeVisible()
   await expect(refreshed).toHaveText(last!)
   await expect(page.getByText('9 of 9 tracks shown')).toBeVisible()
+  await expect(button(page, 'Reconnect')).toHaveCount(0)
   await button(page, 'Retry refresh').click()
+  await expect(button(page, 'Refresh')).toBeEnabled()
+  await expect(page.getByText(/Showing the last complete library/)).toHaveCount(0)
+})
+
+test('Map offers reconnect when Komoot rejects the session', async ({ page }) => {
+  await start(page, false, 'expired')
+  await button(page, 'Map').click()
+  await button(page, 'Refresh').click()
+  await expect(page.getByText(/Sign-in required · Showing the last complete library/)).toBeVisible()
   await button(page, 'Reconnect').click()
   await expect(page.getByRole('dialog', { name: 'Connect Komoot' })).toBeVisible()
   await button(page, 'Cancel').click()

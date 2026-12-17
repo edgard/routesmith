@@ -127,7 +127,7 @@
 - [x] 11.8 Run the local GET-only Komoot preflight. Compare both elevation sources, build an in-memory title-only request and verify unchanged membership, revision, fields and geometry. Keep this probe read-only.
 - [x] 11.9 Enable all supported Komoot changes in the standard desktop, worker and unsigned packages. Verify text, planner and deletion requests with an injected sender, exercise the connected UI with fixtures and retain consent, recovery and Preview isolation.
 
-The project owner deferred the manual accessibility walkthrough in 11.2. The [verification record](../../../docs/verification.md) distinguishes automated checks from Windows 11 client testing and native spoken walkthroughs. The [provider guide](../../../docs/komoot-verification.md) separates the verified live title trial from remaining provider tests. Enabling writes does not certify the other operations against a live account.
+Deferred verification is recorded in the [platform checks](../../../../docs/verification.md) and [Komoot trials](../../../../docs/komoot-verification.md).
 
 ## 12. Prepare the first desktop release candidate
 
@@ -139,3 +139,8 @@ The project owner deferred the manual accessibility walkthrough in 11.2. The [ve
 - [ ] 12.6 Verify a custom waypoint and an eligible point Highlight, including exact restoration, on disposable private plans with complete planner evidence.
 - [x] 12.7 Verify removal of just the older disposable private duplicate, prove absence independently and reread the unmodified keeper.
 - [x] 12.8 Exercise live foreground and scheduled Full Auto in isolation from real rides. Do not start account-wide automation in a mixed library.
+
+## Deferred at archive
+
+- **11.2** Automated layout and accessibility checks cover the hosted targets. A full spoken walkthrough and an interactive Windows 11 pass remain open.
+- **12.6** A custom Info waypoint was added and restored on a disposable private route. The account had no eligible point Highlight, so a linked Highlight insertion and restore remain unverified.

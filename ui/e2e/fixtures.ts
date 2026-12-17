@@ -3,7 +3,8 @@ import { expect, type Page } from '@playwright/test'
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
 // Exercise the built, offline webview. Mock only host IPC, never a service endpoint.
-export async function start(page: Page, welcome = false, mode = '') {
+type Track = { lat: number; lon: number; ele: number }[]
+export async function start(page: Page, welcome = false, mode = '', tracks: Track[] = []) {
   const unexpected: string[] = []
   page.on('pageerror', (e) => unexpected.push(e.message))
   await page.route('**/*', async (r) => {
@@ -17,7 +18,7 @@ export async function start(page: Page, welcome = false, mode = '') {
   })
   await page.addInitScript(installOperations)
   await page.addInitScript(
-    ({ welcome, mode, tile }) => {
+    ({ welcome, mode, tile, tracks }) => {
       const titles = [
         'River meadows',
         'Limestone valley',
@@ -148,9 +149,45 @@ export async function start(page: Page, welcome = false, mode = '') {
       }
       if (mode.startsWith('offline-map'))
         Object.assign(snapshot.preferences, { map_path: '/local/atlas.mbtiles' })
-      if (mode === 'empty') {
+      if (mode === 'empty' || mode === 'empty-offline') {
         snapshot.inventory.routes = []
         snapshot.pairs = []
+      }
+      const failures: Record<string, string> = {
+        offline: 'Komoot is unavailable. Check your connection and try again.',
+        expired: 'Komoot could not verify your account. Sign in again.',
+        unverified: 'Komoot could not verify the track against the GPX export. Refresh and retry.',
+      }
+      let failure = failures[mode.replace(/^(first|empty)-/, '')]
+      let missingInventory = mode.startsWith('first-')
+      let missingUndo = mode === 'missing-undo'
+      if (missingUndo) {
+        const { id, title } = routes[8]
+        Object.assign(snapshot, {
+          history: [
+            {
+              id: 'run',
+              source: 'Review',
+              status: 'completed',
+              checked: 1,
+              updated: 1,
+              archived: 0,
+              pairs: 0,
+              at: snapshot.inventory.refreshed,
+              changes: [
+                {
+                  id,
+                  title,
+                  field: 'title',
+                  before: 'Old',
+                  after: title,
+                  status: 'applied',
+                  restorable: true,
+                },
+              ],
+            },
+          ],
+        })
       }
       if (mode === 'long') {
         routes[0].title = 'Long route ' + 'ő'.repeat(170)
@@ -169,6 +206,7 @@ export async function start(page: Page, welcome = false, mode = '') {
           },
         })
         // Use the fixture's geometry for both the profile and proposed text.
+        for (const [i, track] of tracks.entries()) routes[i].segments = [track]
         const rad = Math.PI / 180
         for (const r of routes) {
           const track = r.segments[0]
@@ -256,6 +294,11 @@ export async function start(page: Page, welcome = false, mode = '') {
                 return { snapshot: null, synthetic: false }
               if (mode === 'another-window') Object.assign(snapshot, { stamp: 'local-A' })
               const s = structuredClone(snapshot)
+              if (missingUndo) s.inventory.routes[8].segments = []
+              if (missingInventory) {
+                Object.assign(s.inventory, { refreshed: null, routes: [] })
+                s.pairs = []
+              }
               s.pairs = s.pairs.filter(
                 (p) => !assignments[p.keeper]?.archived && !assignments[p.copy]?.archived,
               )
@@ -318,7 +361,13 @@ export async function start(page: Page, welcome = false, mode = '') {
             }
             if (a.type === 'refresh') {
               if (mode === 'signed-in') window.testRequests.push(structuredClone(a))
-              if (mode === 'offline') throw 'Refresh failed'
+              if (failure) {
+                const reason = failure
+                failure = ''
+                throw reason
+              }
+              missingInventory = false
+              missingUndo = false
               if (mode === 'stale') {
                 progressHandler({ payload: [a.nonce + 1, { ...state, job: 'old', completed: 7 }] })
                 progressHandler({ payload: [a.nonce, state] })
@@ -369,7 +418,7 @@ export async function start(page: Page, welcome = false, mode = '') {
         },
       })
     },
-    { welcome, mode, tile: readFileSync('src-tauri/icons/32x32.png').toString('base64') },
+    { welcome, mode, tracks, tile: readFileSync('src-tauri/icons/32x32.png').toString('base64') },
   )
   await page.goto('http://desktop.local/')
   await page.evaluate(() => document.fonts.ready)

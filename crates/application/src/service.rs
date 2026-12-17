@@ -429,6 +429,7 @@ impl Desktop {
     pub fn cancel(&self, token: &str) {
         self.pending.lock().unwrap().take_if(|p| p.token == token);
     }
+    #[cfg(feature = "synthetic")]
     pub fn confirm(
         &self,
         scope: &Scope,

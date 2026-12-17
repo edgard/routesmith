@@ -32,6 +32,16 @@ test('the desktop, worker, workspace and lockfiles agree on the version', () => 
   for (const [, name, version] of crates) assert.equal(version, desktop.version, name)
 })
 
+test('stable download links and reviewed notes name the packaged installers', () => {
+  if (desktop.prerelease) return
+  const readme = source('README.md')
+  const notes = source('docs/releases/' + desktop.tag + '.md')
+  for (const name of Object.values(desktop.installers)) {
+    assert(readme.includes('https://github.com/edgard/routesmith/releases/download/' + desktop.tag + '/' + name))
+    assert(notes.includes(name))
+  }
+})
+
 test('candidate filenames use SemVer while native versions sort before stable', () => {
   const rc = desktopVersion('3.2.1-rc.12')
   assert.equal(rc.tag, 'v3.2.1-rc.12')

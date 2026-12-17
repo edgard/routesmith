@@ -19,7 +19,9 @@ mod execution;
 mod history;
 mod provider;
 mod restore;
-pub use execution::{execute, execute_with_events, resolve};
+#[cfg(feature = "synthetic")]
+pub use execution::execute;
+pub use execution::{execute_with_events, resolve};
 pub use history::retain;
 pub use restore::{prepare_restore, prepare_resume};
 
@@ -46,6 +48,7 @@ pub fn track_id(route: &Route) -> String {
     format!("{:x}", hash.finalize())
 }
 
+#[cfg(feature = "synthetic")]
 pub fn ownership(store: &Store, account: &str, route: &Route) -> Result<(Option<Title>, bool)> {
     Ok(ownership_index(store, account)?.get(route))
 }

@@ -35,7 +35,8 @@ impl Evidence {
 
     /// Indicates a complete verified source shape only. An actual insertion
     /// must still pass the unique sample, leg and fresh reference checks.
-    pub fn has_complete_planner(&self) -> bool {
+    #[cfg(test)]
+    pub(super) fn has_complete_planner(&self) -> bool {
         self.planner
             .as_ref()
             .is_some_and(|p| p.attributes.contains_key("editable_sha256"))
