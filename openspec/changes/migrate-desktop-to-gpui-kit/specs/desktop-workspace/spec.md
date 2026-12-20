@@ -133,7 +133,7 @@ All screens SHALL use the Routesmith cycling identity, recognizable hairpin mark
 - **AND** dismissal never authorizes a change and focus returns to the invoker or its logical successor
 
 ### Requirement: Library and data settings
-Settings SHALL include Library & data, Update preferences and Connections. Library & data SHALL offer List, Grid or Map at launch, kilometers and meters or miles and feet, a local home area and radius, downloaded data size, and links to Library and History. Save changes SHALL persist valid preferences and Revert SHALL discard uncommitted changes.
+Settings SHALL include Library & data, Update preferences and Connections. Library & data SHALL offer List, Grid or Map at launch, kilometers and meters or miles and feet, a local home area and radius, downloaded data size, and links to Library and History. Ordinary choices SHALL save immediately without a separate Save or Revert step. Text input SHALL be validated and saved only when the rider accepts the dialog.
 
 #### Scenario: Save display and location preferences
 - **WHEN** the rider saves Grid, miles and feet and a valid home area and radius, then reopens Routesmith
@@ -141,9 +141,10 @@ Settings SHALL include Library & data, Update preferences and Connections. Libra
 - **AND** the app does not send the saved home location to a maintenance provider or change Komoot data
 
 #### Scenario: Preview before saving
-- **WHEN** the rider changes units, view or radius in Library & data
-- **THEN** sample route metrics, opening view description and 5, 10, 20, 30 and 50 km radius choices preview the changes with equivalent local units
-- **AND** committed values remain effective elsewhere until saved, Revert restores all samples and unrelated preferences can be saved with no home set
+- **WHEN** the rider inspects choices for units, view or radius in Library & data
+- **THEN** the app shows the available options, including 5, 10, 20, 30 and 50 km radii in local units, and dismissing the menu leaves the current choice unchanged
+- **AND** choosing an option saves it immediately and updates sample route metrics and the opening view description
+- **AND** each change preserves unrelated preferences and works with no home set unless it requires a home location
 
 #### Scenario: Set a home area
 - **WHEN** the rider searches the local place index for a home area
@@ -161,19 +162,19 @@ Settings SHALL include Library & data, Update preferences and Connections. Libra
 Update preferences SHALL offer independent automatic title, description and stop controls, daily sync, run notifications, an explanation of how they work and a separate automatic deletion permission. The three reversible categories SHALL start enabled. Saving ordinary preferences MUST NOT start a run or grant deletion permission. The default interactive approval SHALL be review before applying. Riders may save automatic approval as the initial choice. Every Update requires explicit confirmation.
 
 #### Scenario: Edit ordinary preferences
-- **WHEN** the rider changes a category, notification preference or schedule
-- **THEN** pending edits are distinguishable from saved values, Save and Revert reflect outstanding changes and leaving with pending edits does not silently commit them
-- **AND** Revert restores effective values without changing current deletion permission
+- **WHEN** the rider changes a category, default approval or notification preference, or accepts a valid local time
+- **THEN** the app saves that preference immediately for the current account and reflects the saved value across tabs and after restart
+- **AND** enabling a schedule, sharing private points or permitting deletion still requires separate explicit confirmation
 
 #### Scenario: Navigate while saving preferences
 - **WHEN** a preference save is in progress
-- **THEN** the Settings section buttons expose their disabled state and the save action reads Saving…
-- **AND** when saving finishes, the first activation of another section works and the library reflects the saved units
+- **THEN** the Settings footer indicates work in progress and controls that cannot accept another edit expose their disabled state
+- **AND** the app shows a failure and offers to reload if the save fails, without displaying the attempted value as saved
 
 #### Scenario: View the effective schedule
 - **WHEN** a rider edits or inspects daily sync
 - **THEN** Update preferences supports editing the local time and shows actual registration status, account, latest outcome, next date and time or reason for inactivity and any required rebinding
-- **AND** Update uses the saved edit categories without applying an unsaved draft
+- **AND** Update uses the latest saved edit categories
 
 #### Scenario: No automatic categories selected
 - **WHEN** the rider turns off titles, descriptions and stops
@@ -182,7 +183,7 @@ Update preferences SHALL offer independent automatic title, description and stop
 #### Scenario: Inspect permission
 - **WHEN** the rider opens Review permission from Settings
 - **THEN** a dedicated decision identifies the account, current scheduling effect, exact-match rule, keeper and permanent loss
-- **AND** dismissal keeps the previous permission and Turn off deletion remains accessible even with unsaved drafts or an active run, preserves pending edits and cannot be undone by Revert or Save changes
+- **AND** dismissal keeps the previous permission and Turn off deletion remains accessible during an active run and cannot be undone by saving an ordinary preference
 
 ## REMOVED Requirements
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import statistics
 import sys
 
-from report import analyze, integrated, read, require
+from report import analyze_trial, integrated, require
 from run import PHASES, digest
 
 WEIGHTS = {"responsiveness": 30, "memory": 30, "architecture": 20, "native_experience": 20}
@@ -47,7 +47,7 @@ def qualification(root):
     for phase, workloads in PHASES.items():
         for fixture, view in workloads:
             name = fixture + "-" + view
-            runs = [analyze(read(root / phase, f"{i}-{name}-gpui"), view, fixture)
+            runs = [analyze_trial(root / phase, f"{i}-{name}-gpui", view, fixture)
                     for i in range(1, 4)]
             peak = max(r["peak"] for r in runs)
             limit(name + "-live", peak, 79, 49)

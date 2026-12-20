@@ -1,139 +1,497 @@
 use super::*;
 
 pub(super) struct Login {
+    entering: bool,
     email: Entity<InputState>,
     password: Entity<InputState>,
 }
 
 impl Login {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Library>) -> Self {
+        let email = cx.new(|cx| InputState::new(window, cx).placeholder("Email"));
+        let password = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder("Password")
+        });
+        for input in [&email, &password] {
+            cx.subscribe_in(input, window, |v, input, event, w, cx| {
+                if matches!(
+                    event,
+                    InputEvent::PressEnter {
+                        secondary: false,
+                        shift: false
+                    }
+                ) && !input.read(cx).is_composing()
+                    && v.account.entering
+                {
+                    if input == &v.account.email {
+                        w.focus(&v.account.password.focus_handle(cx), cx);
+                    } else if input == &v.account.password {
+                        v.sign_in(w, cx);
+                    }
+                }
+            })
+            .detach();
+        }
         Self {
-            email: cx.new(|cx| InputState::new(window, cx).placeholder("Email")),
-            password: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(true)
-                    .placeholder("Password")
-            }),
+            entering: false,
+            email,
+            password,
         }
     }
-
-    fn take(&mut self, window: &mut Window, cx: &mut Context<Library>) -> (String, String) {
-        let email = self.email.read(cx).value().trim().to_owned();
-        let password = self.password.read(cx).value().to_string();
-        // Drop the input's undo history along with the credential.
-        *self = Self::new(window, cx);
-        (email, password)
-    }
 }
 
 impl Library {
-    pub(super) fn welcome(&self, width: f32, cx: &Context<Self>) -> impl IntoElement {
+    fn show_login(&mut self, entering: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.controller.read(cx).busy {
+            return;
+        }
+        if entering {
+            self.account.entering = true;
+            w.focus(&self.account.email.focus_handle(cx), cx);
+        } else {
+            // Discard both the credential and the input's undo history.
+            self.account = Login::new(w, cx);
+            w.focus(&self.trigger, cx);
+        }
+        cx.notify();
+    }
+
+    fn sign_in(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let state = self.controller.read(cx);
+        if state.busy || !state.signed_out() {
+            return;
+        }
+        let email = self.account.email.read(cx).value().trim().to_owned();
+        let password = self.account.password.read(cx).value().to_string();
+        if email.is_empty() || password.is_empty() {
+            let input = if email.is_empty() {
+                &self.account.email
+            } else {
+                &self.account.password
+            };
+            w.focus(&input.focus_handle(cx), cx);
+        } else {
+            self.account = Login::new(w, cx);
+            self.account.entering = true;
+            self.ops.connecting = true;
+        }
+        self.controller
+            .update(cx, |c, cx| c.connect(email, password, cx));
+    }
+
+    pub(super) fn welcome(&self, height: f32, cx: &Context<Self>) -> impl IntoElement {
         let state = self.controller.read(cx);
         let busy = state.busy;
-        let error = state.error.clone();
         let enabled = state.signed_out();
-        div().size_full().flex().flex_col().bg(rgb(PAPER)).text_color(rgb(INK)).font_family(SANS)
+        let entering = enabled && self.account.entering;
+        let compact = height < 800. || text_scale(cx) > 1.;
+        let pad = px(if compact { 20. } else { 32. });
+        let intro=div().flex().flex_col().gap(px(if compact {10.}else{16.}))
+            .child(caption("FIRST LAUNCH   /   THIS DEVICE").text_color(rgb(SLATE)))
+            .child(div().font_weight(FontWeight::EXTRA_BOLD).text_size(text_units(26.))
+                .child("Connect your Komoot account"))
+            .child(div().text_color(rgb(SLATE)).child(if crate::PREVIEW {
+                "Offline sample only. Use dummy data here."
+            } else {
+                "Sign in to load your planned routes. This first refresh makes no edits or paid requests. Save changes to Komoot later when you choose Update."
+            }));
+        let body = if entering {
+            intro
+                .child(
+                    Input::new(&self.account.email)
+                        .h_10()
+                        .id("email")
+                        .aria_label("Komoot email")
+                        .disabled(busy),
+                )
+                .child(
+                    Input::new(&self.account.password)
+                        .h_10()
+                        .id("password")
+                        .aria_label("Komoot password")
+                        .disabled(busy),
+                )
+        } else {
+            intro.children([
+                ("Your library stays personal","Folders, tags, favorites and Archive stay on this device. Other apps and their scheduled jobs can still change Komoot."),
+                ("You control every connection","Set up AI and map services separately. Daily sync and automatic deletion each need your approval."),
+            ].into_iter().map(|(title,detail)|div().border_t_1().border_color(rgb(RULE)).pt(px(14.))
+                .child(div().font_weight(FontWeight::BOLD).child(title))
+                .child(div().mt(px(6.)).text_size(text_units(14.)).text_color(rgb(SLATE)).child(detail))))
+        };
+        let cancel = Button::new("cancel-login")
+            .secondary_action()
+            .unavailable(busy)
+            .label(if entering { "Back" } else { "Cancel" })
+            .on_click(cx.listener(move |v, _, w, cx| {
+                if entering {
+                    v.show_login(false, w, cx)
+                } else {
+                    w.remove_window()
+                }
+            }));
+        let connect = Button::new(if entering {
+            "sign-in"
+        } else {
+            "connect-komoot"
+        })
+        .main_action()
+        .unavailable(busy)
+        .when(!entering, |b| b.track_focus(&self.trigger))
+        .label(if !enabled && busy {
+            "Opening"
+        } else if !enabled {
+            "Retry"
+        } else if entering {
+            "Sign in"
+        } else {
+            "Connect Komoot"
+        })
+        .when(!entering && enabled && !busy, |b| {
+            b.child(Icon::new(IconName::ArrowRight).with_size(px(16.)))
+        })
+        .on_click(cx.listener(move |v, _, w, cx| {
+            if !enabled {
+                v.controller.update(cx, Controller::retry);
+            } else if entering {
+                v.sign_in(w, cx)
+            } else {
+                v.show_login(true, w, cx)
+            }
+        }));
+        div()
+            .size_full()
+            .flex()
+            .justify_center()
+            .items_center()
+            .bg(linear_gradient(
+                120.,
+                linear_color_stop(rgb(PINE), 0.),
+                linear_color_stop(rgb(MOSS), 1.),
+            ))
+            .text_color(rgb(INK))
+            .font_family(SANS)
             .track_focus(&self.root)
-            .child(self.header(width, width >= 1440., text_scale(cx), 40., "Routesmith".into(), "Your planned rides, in one library.".into()))
-            .child(div().id("welcome").flex_1().min_h_0().overflow_y_scroll().p(px(32.))
-              .child(div().max_w(px(560.)).flex().flex_col().gap(px(14.))
-                .child(div().font_weight(FontWeight::BOLD).text_size(text_units(24.)).child("Connect Komoot"))
-                .child(if crate::PREVIEW {"Offline sample only. Use dummy data here."}else{"Load your owned planned tours. Sign-in reads your library without editing rides or starting paid analysis. Other tools can still change Komoot independently."})
-                .child(Input::new(&self.account.email).id("email").aria_label("Komoot email").disabled(busy || !enabled))
-                .child(Input::new(&self.account.password).id("password").aria_label("Komoot password").disabled(busy || !enabled))
-                .when_some(error, |el,msg|el.child(div().id("login-error").role(gpui_kit::Role::Alert).text_color(rgb(0x983925)).child(msg)))
-                .child(Button::new("sign-in").primary().disabled(busy)
-                    .label(if busy { "Opening…" } else if enabled { "Connect Komoot" } else { "Retry" })
-                    .on_click(cx.listener(|v,_,window,cx| {
-                        if v.controller.read(cx).signed_out() {
-                            let (email,password)=v.account.take(window,cx);
-                            v.controller.update(cx,|c,cx| c.connect(email,password,cx));
-                        } else { v.controller.update(cx, Controller::retry); }
-                    })))))
+            .when(entering, |el| {
+                el.on_key_down(cx.listener(|v, event: &gpui_kit::KeyDownEvent, w, cx| {
+                    if event.keystroke.key == "escape"
+                        && event.keystroke.modifiers == gpui_kit::Modifiers::default()
+                        && !v.account.email.read(cx).is_composing()
+                        && !v.account.password.read(cx).is_composing()
+                    {
+                        v.show_login(false, w, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+            })
+            .when(cfg!(target_os = "macos"), |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(24.))
+                        .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
+                )
+            })
+            .child(
+                div()
+                    .w(px(672.))
+                    .max_h(px(height - 48.))
+                    .flex()
+                    .flex_col()
+                    .rounded(px(18.))
+                    .overflow_hidden()
+                    .bg(rgb(PAPER))
+                    .child(self.header(
+                        672.,
+                        !compact,
+                        cx,
+                        40.,
+                        "Routesmith".into(),
+                        "Your planned rides, together.".into(),
+                    ))
+                    .child(
+                        div()
+                            .id("welcome")
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(pad)
+                            .pt(pad)
+                            .child(body),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .justify_between()
+                            .items_center()
+                            .gap(px(12.))
+                            .p(pad)
+                            .child(cancel)
+                            .when_some(
+                                state.error.clone().filter(|_| entering || !enabled),
+                                |bar, msg| bar.child(prompt::feedback("login-error", msg)),
+                            )
+                            .child(connect),
+                    ),
+            )
     }
-}
 
-impl Library {
     pub(super) fn connections(&self, cx: &Context<Self>) -> impl IntoElement {
         let state = self.controller.read(cx);
         let busy = state.busy || state.revoking;
         let snapshot = state.snapshot().unwrap();
         let prefs = &snapshot.preferences;
-        let buttons=div().flex().flex_wrap().gap(px(8.))
-            .child(Button::new("switch-account").label("Switch account…").disabled(busy || crate::PREVIEW)
-              .on_click(cx.listener(|v,_,window,cx| v.prompt(Prompt{title:"Switch Komoot account",action:"Switch account",danger:false},"A different account suspends daily sync and automatic deletion. Local records stay with each account.",[("Email",String::new(),false),("Password",String::new(),true)],window,cx,
-                 |v,[email,password],cx|{
-                    if email.trim().is_empty()||password.is_empty(){return Err("Enter your email and password.".into());}
-                    v.controller.update(cx,|c,cx|c.connect(email.trim().into(),password,cx));Ok(())
-                 }))))
-            .child(Button::new("sign-out").label("Sign out…").disabled(busy)
-              .on_click(cx.listener(|v,_,window,cx|v.prompt(Prompt{title:"Sign out of Komoot?",action:"Sign out",danger:true},"Remove the Komoot session, suspend daily sync and revoke automatic deletion. Local records and optional provider keys stay on this Mac. Remote tours stay unchanged.",[],window,cx,
-                |v,[],cx|{v.controller.update(cx,Controller::disconnect);Ok(())}))));
-        let mut content = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .py(px(20.))
-            .when(!crate::PREVIEW, |section| {
-                section
-                    .child(format!(
-                        "Komoot account {} · Your own planned routes, including private rides.",
-                        snapshot.account
-                    ))
-                    .child(
-                        Button::new("request-history")
-                            .label("Request history")
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.navigate(Page::History, window, cx)
-                            })),
-                    )
-            })
-            .child(buttons);
-        for (service, name, label, detail) in [
-            (
-                "ai",
-                "AI",
-                "API key",
-                format!(
-                    "{} · {} · Optional analysis can send route information, including place names, and incur charges.",
-                    prefs.ai, prefs.model
-                ),
-            ),
-            (
-                "nextgis",
-                "NextGIS",
-                "Personal NextGIS link",
-                format!(
-                    "{} · When the primary map service fails, NextGIS can receive approximate areas, including private routes. Saving a link authorizes sharing. Removing it withdraws consent.",
-                    if prefs.nextgis { "Enabled" } else { "Off" }
-                ),
-            ),
-        ] {
-            let disabled = busy || crate::PREVIEW;
-            let status = state
+        use super::settings::controls::{row, section};
+        let action = |id: &'static str, label: &'static str, title: &'static str| {
+            Button::new(id)
+                .inline_action()
+                .label(label)
+                .disabled(busy)
+                .on_click(cx.listener(move |v, _, w, cx| v.manage_connection(id, title, w, cx)))
+        };
+        let status = |name: &str| {
+            state
                 .notice
                 .as_deref()
-                .and_then(|message| {
-                    message
-                        .strip_prefix(name)
-                        .and_then(|s| s.strip_prefix(" credential "))
-                })
+                .and_then(|message| message.strip_prefix(name)?.strip_prefix(" credential "))
                 .unwrap_or(if crate::PREVIEW {
                     "Offline sample"
                 } else {
                     "Credential not checked"
-                });
-            content=content.child(div().font_weight(FontWeight::BOLD).child(format!("{name} · {status}"))).child(detail.clone())
-             .child(div().flex().flex_wrap().gap(px(8.))
-               .child(Button::new(("status",if service=="ai"{0usize}else{1})).label(format!("Check {name}")).disabled(disabled)
-                  .on_click(cx.listener(move |v,_,_,cx|v.controller.update(cx,|c,cx|c.provider(service,false,None,cx)))))
-               .child(Button::new(label).label(format!("Set {name}…")).disabled(disabled)
-                  .on_click(cx.listener(move |v,_,window,cx|v.prompt(Prompt{title:label,action:"Save credential",danger:false},format!("{detail} Blank leaves the saved credential unchanged. Changing credentials pauses daily sync."),[(label,String::new(),true)],window,cx,
-                      move |v,[key],cx|{if !key.trim().is_empty(){v.controller.update(cx,|c,cx|c.provider(service,true,Some(key),cx));} Ok(())}))))
-               .child(Button::new(service).label(format!("Remove {name}…")).disabled(disabled)
-                  .on_click(cx.listener(move |v,_,window,cx|v.prompt(Prompt{title:"Remove credential?",action:"Remove",danger:true},format!("Remove the {name} credential and pause daily sync. Other services, local records and remote tours stay unchanged."),[],window,cx,
-                      move |v,[],cx|{v.controller.update(cx,|c,cx|c.provider(service,true,None,cx));Ok(())})))));
-        }
-        content.child(self.advanced(cx))
+                })
+        };
+        div()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(section("Connected services"))
+                    .child(action("advanced", "Advanced", "Advanced preferences")),
+            )
+            .child(row(
+                "Komoot",
+                format!(
+                    "Account {} · {}",
+                    snapshot.account,
+                    if crate::PREVIEW {
+                        "Offline sample"
+                    } else {
+                        "Includes your private planned routes."
+                    }
+                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(20.))
+                    .when(!crate::PREVIEW, |el| el.child("Connected"))
+                    .child(action("manage-komoot", "Manage", "Komoot account")),
+            ))
+            .child(row(
+                "AI provider",
+                format!(
+                    "{} · {} · {} · Route details and place names may be shared. Charges may apply.",
+                    status("AI"), prefs.ai, prefs.model
+                ),
+                action("manage-ai", "Configure", "AI provider"),
+            ))
+            .child(row(
+                "NextGIS",
+                format!(
+                    "{} · Optional backup map service. Approximate locations may include private routes.",
+                    status("NextGIS")
+                ),
+                action("manage-nextgis", if prefs.nextgis { "Configure" } else { "Connect" }, "NextGIS"),
+            ))
+            .child(section("Privacy and access"))
+            .child(row(
+                "Credentials",
+                "Account tokens and API keys are kept in your operating system’s secure storage.",
+                Icon::new(IconName::Key),
+            ))
+            .child(row(
+                "Private locations",
+                if prefs.private_points {
+                    "Private route points are shared with the reverse geocoder. Manage in Advanced."
+                } else {
+                    "Private route points are excluded from reverse geocoding. Manage in Advanced."
+                },
+                Icon::new(IconName::MapPin),
+            ))
+            .child(row(
+                "Request history",
+                "Check the number of AI requests and estimated charges for a run.",
+                Button::new("request-history")
+                    .inline_action()
+                    .label("View history")
+                    .on_click(cx.listener(|v, _, w, cx| v.navigate(Page::History, w, cx))),
+            ))
+    }
+
+    pub(super) fn manage_connection(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use super::settings::controls::compact_row as row;
+        let owner = cx.entity();
+        let scroll = gpui_kit::ScrollHandle::new();
+        let close = cx.focus_handle();
+        let initial = close.clone();
+        w.open_dialog(cx, move |dialog, w, cx| {
+            owner.update(cx, |v, cx| {
+                let state = v.controller.read(cx);
+                let busy = state.busy || state.revoking;
+                let dialog = sheet(dialog, "SETTINGS   /   CONNECTIONS", title).width(px(610. * text_scale(cx)));
+                let Some(snapshot) = state.snapshot() else { return dialog };
+                let prefs = &snapshot.preferences;
+                let body = super::prompt::keyboard_scroll(div().id("connection-body").max_h((w.viewport_size().height - px(280.)).max(px(180.))).overflow_y_scroll(), &scroll);
+                let footer = sheet_footer().child(Button::new("close-service").secondary_action().track_focus(&close).label("Close").on_click(|_, w, cx| w.close_dialog(cx)));
+                let disabled = busy || crate::PREVIEW;
+                let credential = |service: &'static str, name: &'static str| {
+                    let check = Button::new("check-credential")
+                        .inline_action()
+                        .label("Check")
+                        .disabled(disabled)
+                        .on_click(cx.listener(move |v, _, _, cx| v.controller.update(cx, |c, cx| c.provider(service, false, None, cx))));
+                    let status = state.error.as_ref()
+                        .filter(|s| s.starts_with(&format!("{name} · ")))
+                        .or_else(|| state.notice.as_ref().filter(|s| s.starts_with(&format!("{name} credential "))))
+                        .cloned()
+                        .unwrap_or_else(|| if crate::PREVIEW { "Offline sample".into() } else { "Check access to your saved credential. Your system may ask for permission.".into() });
+                    row("Saved credential", status.clone(), check).id("credential-state").test_support().role(gpui_kit::Role::Status).aria_label(status)
+                };
+                match id {
+                    "manage-komoot" => dialog
+                        .child(
+                            body.child(
+                                div()
+                                    .pb(px(20.))
+                                    .child(format!("Komoot account {} · Routesmith reads your planned routes, including private rides. Edits and deletions you approve apply to Komoot.", snapshot.account)),
+                            )
+                            .when(!crate::PREVIEW, |body| body.child(credential("komoot", "Komoot")))
+                            .child(row("Switching accounts", "Each account keeps its own library and History. Switching turns off daily sync and automatic deletion.", div()))
+                            .child(row(
+                                "Disconnect",
+                                "Remove this account’s session on this device.",
+                                Button::new("sign-out").inline_action().label("Disconnect").disabled(busy).on_click(cx.listener(|v, _, window, cx| {
+                                    v.prompt(
+                                        Prompt {
+                                            title: "Disconnect Komoot?",
+                                            action: "Disconnect",
+                                            danger: true,
+                                        },
+                                        "Remove the Komoot session, suspend daily sync and revoke automatic deletion. Local records and optional provider keys stay on this Mac. Remote tours stay unchanged.",
+                                        [],
+                                        window,
+                                        cx,
+                                        |v, [], cx| {
+                                            v.controller.update(cx, Controller::disconnect);
+                                            Ok(())
+                                        },
+                                    )
+                                })),
+                            )),
+                        )
+                        .footer(footer.child(Button::new("switch-account").main_action().label("Switch account").unavailable(busy || crate::PREVIEW).on_click(cx.listener(|v, _, window, cx| {
+                            v.prompt(
+                                Prompt {
+                                    title: "Switch Komoot account",
+                                    action: "Switch account",
+                                    danger: false,
+                                },
+                                "Switching suspends daily sync and automatic deletion. Folders, tags and History stay with this account. Sign in again to return to its library.",
+                                [("Email", String::new(), false), ("Password", String::new(), true)],
+                                window,
+                                cx,
+                                |v, [email, password], cx| {
+                                    if email.trim().is_empty() || password.is_empty() {
+                                        return Err("Enter your email and password.".into());
+                                    }
+                                    v.controller.update(cx, |c, cx| c.connect(email.trim().into(), password, cx));
+                                    Ok(())
+                                },
+                            )
+                        })))),
+                    "advanced" => dialog
+                        .child(
+                            body.child(div().pb(px(20.)).child("Changing map services or location sharing can pause daily sync."))
+                                .child(v.advanced(cx))
+                                .child(row("Library and History", snapshot.data.clone(), div()))
+                                .child(row("Downloads", snapshot.cache.clone(), div())),
+                        )
+                        .footer(sheet_footer().justify_end().child(Button::new("done").main_action().track_focus(&close).label("Done").on_click(|_, w, cx| w.close_dialog(cx)))),
+                    _ => {
+                        let (service, name, label, detail) = if id == "manage-ai" {
+                            ("ai", "AI", "API key", format!("Each endpoint needs its own API key. Route facts and place names may reveal where you ride. Requests to {} may incur charges.", prefs.ai))
+                        } else {
+                            (
+                                "nextgis",
+                                "NextGIS",
+                                "Personal NextGIS link",
+                                "When the primary map service fails, NextGIS can receive approximate areas around your routes, including private rides. Saving a link authorizes sharing.".to_owned(),
+                            )
+                        };
+                        dialog
+                            .child(body.child(div().pb(px(20.)).child(detail.clone()))
+.when(id=="manage-ai",|el|el.child(row("Endpoint and model",format!("{} · {}", prefs.ai, prefs.model),
+ Button::new("provider-endpoint").inline_action().label("Edit provider").disabled(busy).on_click(cx.listener(|v,_,w,cx|{
+ let prefs=&v.controller.read(cx).snapshot().unwrap().preferences;
+ v.prompt(Prompt{title:"AI provider",action:"Save settings",danger:false},"Use an HTTPS address without secrets. Each endpoint needs its own API key. Route facts and place names can reveal where you ride. Changes may pause daily sync. Requests can incur charges.",
+ [("Service endpoint",prefs.ai.clone(),false),("Model",prefs.model.clone(),false)],w,cx,|v,[ai,model],cx|v.save_section(cx,|p|{p.ai=ai;p.model=model;}))
+ })))).child(row("Optional overrides","Title analyst and custom token rates.",v.pricing_button(busy,cx))))
+ .when(id=="manage-nextgis",|el|el.child(row("Optional service","Your personal link stays in the operating system’s secure storage.",div())))
+.child(credential(service, name)).child(row(
+                                "Remove credential",
+                                "Remove only this service’s key and pause daily sync.",
+                                Button::new(service).inline_action().label("Remove").disabled(disabled).on_click(cx.listener(move |v, _, window, cx| {
+                                    v.prompt(
+                                        Prompt {
+                                            title: if service=="ai" {"Remove AI key?"}else{"Remove NextGIS key?"},
+                                            action: "Remove",
+                                            danger: true,
+                                        },
+                                        format!("Remove the {name} credential and pause daily sync. Other services, local records and remote tours stay unchanged."),
+                                        [],
+                                        window,
+                                        cx,
+                                        move |v, [], cx| {
+                                            v.controller.update(cx, |c, cx| c.provider(service, true, None, cx));
+                                            Ok(())
+                                        },
+                                    )
+                                })),
+                            )))
+                            .footer(footer.child(Button::new(label).main_action().label(if service=="ai" {"Set API key"} else {"Connect NextGIS"}).unavailable(disabled).on_click(cx.listener(move |v, _, window, cx| {
+                                v.prompt(
+                                    Prompt {
+                                        title: label,
+                                        action: "Save credential",
+                                        danger: false,
+                                    },
+                                    format!("{detail} Blank leaves the saved credential unchanged. Changing credentials pauses daily sync."),
+                                    [(label, String::new(), true)],
+                                    window,
+                                    cx,
+                                    move |v, [key], cx| {
+                                        if !key.trim().is_empty() {
+                                            v.controller.update(cx, |c, cx| c.provider(service, true, Some(key), cx));
+                                        }
+                                        Ok(())
+                                    },
+                                )
+                            }))))
+                    }
+                }
+            })
+        });
+        w.focus(&initial, cx);
     }
 }

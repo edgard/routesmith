@@ -44,9 +44,9 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                     ("library-data", ""),
                     ("History", "history"),
                     ("Settings", "settings"),
-                    ("Library", ""),
+                    ("shelf-all", ""),
                 ] {
-                    let nav = matches!(id, "History" | "Settings" | "Library");
+                    let nav = matches!(id, "History" | "Settings" | "shelf-all" | "duplicates");
                     if nav && width == 1024 {
                         handle.update(cx, |_, w, cx| w.click("browse", cx)).unwrap();
                         cx.background_executor()
@@ -85,7 +85,7 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                                 "profile",
                                 "review-apply",
                                 "review-removal",
-                                "save-settings",
+                                "back-library",
                                 "run-id",
                                 "update-preferences",
                                 "update-options",
@@ -115,7 +115,7 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                                 );
                                 assert!(
                                     b.top() >= px(0.)
-                                        && b.bottom() <= w.find("Library").bounds().top(),
+                                        && b.bottom() <= w.find("shelf-all").bounds().top(),
                                     "{key}"
                                 );
                             }
@@ -140,6 +140,53 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                                 );
                                 assert!(
                                     account.bounds().right() <= w.find("footer").bounds().right(),
+                                    "{key}"
+                                );
+                            }
+                            if scene == "list" && width == 1280 && scale == 100 {
+                                let left = w.find("filters").bounds().left();
+                                assert!(f32::from(left - px(622.)).abs() <= 8., "{key} {left:?}");
+                            }
+                            if matches!(scene, "settings" | "preferences" | "history") {
+                                assert_eq!(w.find("footer").bounds().size.height, px(84.), "{key}");
+                            }
+                            if scene == "duplicates" && width == 1024 {
+                                for (id, x, width) in
+                                    [("defer-pair", 635., 169.), ("review-removal", 816., 184.)]
+                                {
+                                    let b = w.find(id).bounds();
+                                    assert!(
+                                        f32::from(b.left() - px(x)).abs() <= 8.
+                                            && f32::from(b.size.width - px(width)).abs() <= 8.,
+                                        "{key} {id} {b:?}"
+                                    );
+                                }
+                            }
+                            if scene == "map" {
+                                for mode in ["List", "Grid", "Map"] {
+                                    let bounds = w.find(mode).bounds();
+                                    assert!(
+                                        bounds.size.width >= px(84. * scale as f32 / 100. - 1.)
+                                            && bounds.right() <= px(width as f32),
+                                        "{key} {mode} {bounds:?}"
+                                    );
+                                }
+                            }
+                            if matches!(scene, "map" | "review" | "duplicates") {
+                                assert_eq!(w.find("footer").bounds().size.height, px(84.), "{key}");
+                                if scene == "review" {
+                                    assert_eq!(
+                                        w.find("profile").bounds().size.height,
+                                        px(if width == 1440 { 94. } else { 84. }),
+                                        "{key}"
+                                    );
+                                }
+                            }
+                            if scene == "grid" && scale == 100 && width == 1024 {
+                                let last = w.find("route-997").bounds();
+                                assert_eq!(
+                                    last.bottom(),
+                                    w.find("footer").bounds().top() - px(4.),
                                     "{key}"
                                 );
                             }
@@ -173,11 +220,36 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                                 "map" => "map",
                                 "duplicates" => "review-removal",
                                 "history" => "run-id",
-                                _ => "save-settings",
+                                _ => "back-library",
                             };
                             assert!(w.find(expected).visible(), "{key}");
                             if scene == "list" || scene == "grid" {
                                 assert!(w.find("totals").label().unwrap().contains(units));
+                                if scene == "grid" {
+                                    let select = w.find("select-1000").bounds();
+                                    let heart = w.find("favorite-1000").bounds();
+                                    assert!(
+                                        (select.center().y - heart.center().y).abs() <= px(1.),
+                                        "{key}"
+                                    );
+                                    let inset = |id: &str| {
+                                        w.find(format!("grid-ascent-{id}")).bounds().left()
+                                            - w.find(format!("route-{id}")).bounds().left()
+                                    };
+                                    assert!(
+                                        (inset("1000") - inset("999")).abs() <= px(1.),
+                                        "{key}"
+                                    );
+                                }
+                                if scene == "grid" && width == 1440 && scale == 100 {
+                                    let last = w.find("route-992").bounds();
+                                    let footer = w.find("footer").bounds();
+                                    assert!(last.bottom() <= footer.top(), "{key}");
+                                    assert!(
+                                        w.find("select-all").bounds().top() >= footer.top(),
+                                        "{key}"
+                                    );
+                                }
                                 assert_eq!(
                                     w.find("route-1000").bounds().top()
                                         == w.find("route-999").bounds().top(),

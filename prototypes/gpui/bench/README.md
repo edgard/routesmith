@@ -1,6 +1,6 @@
 # Native desktop qualification on macOS
 
-Use the local Apple silicon Mac with an existing graphical session, 2× display, 1440 × 940 logical client area and existing window capture permission. The preflight uses the current display rate. It does not prompt or change settings. Use a new output directory for each run. Retain rejected trials separately.
+Use the local Apple silicon Mac with an existing graphical session, 2× display, 1440 × 940 logical client area and existing window capture permission. Interaction trials require the preview to stay in the foreground because GPUI limits background frame rates. The preflight uses the current display rate. It does not prompt or change settings. Use a new output directory for each run. Retain rejected trials separately.
 
 ~~~sh
 set -e

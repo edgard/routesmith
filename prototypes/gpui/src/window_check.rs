@@ -115,7 +115,7 @@ pub async fn verify(handle: AnyWindowHandle, view: Entity<Library>, cx: &mut Asy
             ("Settings", "settings"),
             ("update-preferences", "update-preferences"),
             ("Descriptions", "draft"),
-            ("Library", "compact"),
+            ("shelf-all", "compact"),
         ] {
             handle
                 .update(cx, |_, window, cx| {

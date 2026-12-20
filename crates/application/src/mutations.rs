@@ -311,7 +311,7 @@ pub fn prepare(
     if !matches!(source, "Review" | "Duplicates" | "Full Auto" | "Daily") {
         return Err(STALE.into());
     }
-    prepare_plan(begin(store, s, source)?, s, desired, removals)
+    prepare_plan(begin(store, s, source)?, s, None, desired, removals)
 }
 
 /// Bind every operation to the existing automatic launch before preparing
@@ -320,22 +320,27 @@ pub(crate) fn prepare_automatic(
     store: &Store,
     s: &Snapshot,
     usage: &Run,
+    request: Option<&crate::RouteUpdate>,
     desired: Vec<Route>,
     removals: Vec<Pair>,
 ) -> Result<Plan> {
     let mut plan = begin(store, s, &usage.source)?;
-    if !plan.automatic || usage.id.is_empty() || (usage.source == "Update" && !removals.is_empty())
+    if !plan.automatic
+        || usage.id.is_empty()
+        || (usage.source == "Update") != request.is_some()
+        || request.is_some_and(|u| !u.automatic || !removals.is_empty())
     {
         return Err(STALE.into());
     }
     plan.run.id.clone_from(&usage.id);
     plan.run.at = usage.at;
-    prepare_plan(plan, s, desired, removals).map(|(plan, _)| plan)
+    prepare_plan(plan, s, request, desired, removals).map(|(plan, _)| plan)
 }
 
 fn prepare_plan(
     mut plan: Plan,
     s: &Snapshot,
+    request: Option<&crate::RouteUpdate>,
     desired: Vec<Route>,
     removals: Vec<Pair>,
 ) -> Result<(Plan, String)> {
@@ -363,6 +368,8 @@ fn prepare_plan(
         plan.journal.bind_losses(&removal, &s.organization)?;
         plan.ids.push(removal);
     }
+    let p = &s.preferences;
+    let allowed = request.map_or([p.titles, p.descriptions, p.stops], |u| u.fields);
     for after in desired {
         let before = current(&s.inventory.routes, &after.id).ok_or(STALE)?;
         if !routes.insert(after.id.clone()) || archived(&s.organization, &after.id) {
@@ -377,9 +384,9 @@ fn prepare_plan(
                 && (after.description.chars().count() > 250
                     || after.description.chars().any(char::is_control))
             || plan.automatic
-                && (selected.contains(&Field::Title) && !s.preferences.titles
-                    || selected.contains(&Field::Description) && !s.preferences.descriptions
-                    || selected.contains(&Field::Stops) && !s.preferences.stops)
+                && (selected.contains(&Field::Title) && !allowed[0]
+                    || selected.contains(&Field::Description) && !allowed[1]
+                    || selected.contains(&Field::Stops) && !allowed[2])
         {
             return Err(STALE.into());
         }

@@ -113,6 +113,24 @@ pub(crate) async fn run(
     cx.background_executor()
         .timer(Duration::from_millis(1500))
         .await;
+    // GPUI throttles inactive windows, even when the display rate stays the same.
+    let Some(_activation) = handle
+        .update(cx, |_, window, cx| {
+            window.is_window_active().then(|| {
+                view.update(cx, |_, cx| {
+                    cx.observe_window_activation(window, |_, window, _| {
+                        if !window.is_window_active() {
+                            println!("P2 ERROR Benchmark preview lost focus");
+                        }
+                    })
+                })
+            })
+        })
+        .unwrap()
+    else {
+        println!("P2 ERROR Benchmark preview is in the background");
+        return;
+    };
     if cursor {
         maps::cursors(handle, view, cx).await;
         println!("P2 DONE 1");

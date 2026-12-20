@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::{AppContext, Entity, TestAppContext, ThreadedDispatcher};
+use routesmith_domain::library::Kind;
 use std::{path::Path, sync::mpsc, time::Duration};
 
 const LAKESIDE: &str = "997";
@@ -42,7 +43,7 @@ fn offline_account_and_reopen_use_only_the_disposable_store(cx: &mut TestAppCont
         let desktop = state.desktop.as_ref().unwrap();
         let reopened = desktop.reopen();
         assert_eq!(read(&reopened).unwrap().version, s.version);
-        for service in ["ai", "nextgis"] {
+        for service in ["komoot", "ai", "nextgis"] {
             let refusal = desktop
                 .provider(&scope(s), service, false, None)
                 .unwrap_err();
@@ -328,7 +329,14 @@ fn smart_search_is_saved_once_with_its_criteria_and_survives_reopen(cx: &mut Tes
     query.search = "Ojców".into();
     query.distance = "lt50".into();
     let save = |state: &mut Controller, cx: &mut Context<Controller>| {
-        state.save_search("Local rides".into(), query.clone(), cx);
+        state.organize(
+            Edit::Create {
+                name: "Local rides".into(),
+                kind: Kind::Smart,
+                query: Some(query.clone()),
+            },
+            cx,
+        );
     };
     controller.update(cx, |state, cx| {
         save(state, cx);

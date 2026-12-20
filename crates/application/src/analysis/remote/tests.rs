@@ -67,6 +67,11 @@ fn reverse_coordinates_are_endpoint_and_consent_specific() {
 #[test]
 fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_every_stage() {
     let r = track();
+    assert!(
+        titles(&facts(&r, &[]), |_, _, _| panic!("No places to send"))
+            .unwrap()
+            .is_none()
+    );
     let names = vec!["Tyniec".to_owned()];
     let f = facts(&r, &names);
     let public = json!(f);

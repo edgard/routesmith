@@ -499,6 +499,42 @@ fn switch_disconnect_and_reconnect_never_transfer_state(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn undo_restores_mixed_assignments_once_and_rejects_a_changed_library(cx: &mut TestAppContext) {
+    let c = ready(cx);
+    let initial = current(&c, cx);
+    let ids = vec!["1000".to_owned(), LAKESIDE.to_owned()];
+    let change = Edit::Move { ids, folder: None };
+    c.update(cx, |v, cx| v.organize(change.clone(), cx));
+    let moved = current(&c, cx);
+    assert_ne!(moved.organization, initial.organization);
+    c.update(cx, |v, cx| v.undo_local(cx));
+    assert_eq!(current(&c, cx).organization, initial.organization);
+    c.update(cx, |v, cx| {
+        assert!(v.undo.is_none());
+        v.organize(change, cx);
+    });
+    let moved = current(&c, cx);
+    let (desktop, change) = c.update(cx, |v, _| {
+        (v.desktop.clone().unwrap(), v.undo.take().unwrap())
+    });
+    desktop
+        .edit(
+            &scope(&moved),
+            Edit::Favorite {
+                id: LAKESIDE.into(),
+                value: true,
+            },
+        )
+        .unwrap();
+    let later = desktop.snapshot().unwrap().unwrap();
+    assert!(desktop.undo_edit(&scope(&later), *change.receipt).is_err());
+    assert_eq!(
+        desktop.snapshot().unwrap().unwrap().organization,
+        later.organization
+    );
+}
+
+#[gpui_kit::test]
 fn bulk_actions_backup_replace_and_gpx_are_scoped(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let backup = temp.path().join("organization.json");
@@ -571,8 +607,8 @@ fn bulk_actions_backup_replace_and_gpx_are_scoped(cx: &mut TestAppContext) {
     let cancel = preview(&c, cx, export.clone());
     c.update(cx, |s, cx| s.cancel(cancel, cx));
     assert_eq!(temp.path().read_dir().unwrap().count(), 1);
-    let export = preview(&c, cx, export);
-    let after = submit(&c, cx, export);
+    let first = preview(&c, cx, export.clone());
+    let after = submit(&c, cx, first);
     assert_eq!(after.inventory.routes, initial.inventory.routes);
     let paths = temp
         .path()
@@ -582,7 +618,16 @@ fn bulk_actions_backup_replace_and_gpx_are_scoped(cx: &mut TestAppContext) {
         .filter(|p| p.extension().unwrap() == "gpx")
         .collect::<Vec<_>>();
     assert_eq!(paths.len(), 2);
-    for path in paths {
+    let saved = paths
+        .iter()
+        .map(|p| std::fs::read(p).unwrap())
+        .collect::<Vec<_>>();
+    let second = preview(&c, cx, export);
+    cx.read(|cx| assert!(c.read(cx).pending.as_ref().unwrap().name_conflict));
+    submit(&c, cx, second);
+    assert_eq!(temp.path().read_dir().unwrap().count(), 5);
+    for (path, bytes) in paths.iter().zip(saved) {
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
         assert!(std::fs::read_to_string(path).unwrap().contains("<trkpt"));
     }
 }

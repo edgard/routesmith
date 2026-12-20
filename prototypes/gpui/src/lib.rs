@@ -30,7 +30,7 @@ const APP_ID: &str = if PREVIEW {
 // A unified preview and release dependency graph cannot link the connected binary.
 #[cfg(feature = "preview")]
 pub use launch::run as run_preview;
-#[cfg(not(feature = "preview"))]
+#[cfg(all(feature = "connected", not(feature = "preview")))]
 pub use launch::run as run_connected;
 gpui_kit::actions!(preview, [Quit, Search, NormalText, LargeText]);
 
@@ -57,6 +57,9 @@ fn init(cx: &mut App) {
     ]);
 }
 
+#[cfg(all(target_os = "macos", feature = "connected", not(feature = "preview")))]
+mod instance;
+
 mod launch {
     use super::*;
     pub fn run() {
@@ -72,10 +75,21 @@ mod launch {
             );
             return;
         }
-        gpui_kit::application()
-            .with_assets(gpui_kit::assets::AllAssets)
+        #[cfg(all(target_os = "macos", feature = "connected", not(feature = "preview")))]
+        let reopen = match instance::claim() {
+            Ok(Some(reopen)) => reopen,
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("Cannot open the Routesmith window: {error}");
+                std::process::exit(1);
+            }
+        };
+        let app = gpui_kit::application();
+        #[cfg(all(target_os = "macos", feature = "connected", not(feature = "preview")))]
+        app.on_reopen(instance::raise);
+        app.with_assets(gpui_kit::assets::AllAssets)
             .with_quit_mode(QuitMode::LastWindowClosed)
-            .run(|cx| {
+            .run(move |cx| {
                 cx.set_app_identity(APP_ID, NAME);
                 init(cx);
                 #[cfg(feature = "window-check")]
@@ -134,6 +148,14 @@ mod launch {
                 cx.spawn(async move |cx| {
                     let (_handle, _view) = opening.await.expect("open the native preview window");
                     cx.update(|cx| cx.activate(true));
+                    #[cfg(all(
+                        target_os = "macos",
+                        feature = "connected",
+                        not(feature = "preview")
+                    ))]
+                    while reopen.recv().await.is_ok() {
+                        cx.update(instance::raise);
+                    }
                     #[cfg(feature = "window-check")]
                     window_check::verify(_handle, _view, cx).await;
                 })

@@ -45,7 +45,7 @@ class NativeQualificationTests(unittest.TestCase):
             decision(dict(ratings, build=5), checks)
 
 
-def sample(view="list", fixture="overview"):
+def sample(view="list", fixture="overview", *, grid=(204, 604)):
     lines = [
         "READY 1440 940 2",
         "DISPLAY 144 2",
@@ -72,6 +72,10 @@ def sample(view="list", fixture="overview"):
     for step in range(1001):
         stride, height = (96, 288) if view == "map" else (64, 576)
         index = round((500 - abs(step - 500)) * (10000 * stride - height) / 500) // stride
+        if view == "grid":
+            stride, height = grid
+            offset = round((500 - abs(step - 500)) * (3334 * stride - height) / 500)
+            index = 3 * ((offset + 14) // stride)
         time = 7000 + step * 10
         lines.extend([f"STEP {time} {index}", f"FRAME {time + 4} {100 + index}"])
     return lines + ["DONE 22"]
@@ -118,13 +122,13 @@ class DisplayTests(unittest.TestCase):
                 output = StringIO()
                 rows = [{"hz": rate, "filter_ms": 18 if key.endswith("gpui") else 10,
                          "peak": 20} for key in keys]
-                with patch("report.read"), patch("report.analyze", side_effect=rows), redirect_stdout(output):
+                with patch("report.analyze_trial", side_effect=rows), redirect_stdout(output):
                     report(path)
                 self.assertIn(f"{rate:g} Hz", output.getvalue())
                 self.assertNotIn("provisional", output.getvalue())
                 self.assertEqual(output.getvalue().count("one-refresh goal " + goal), 4)
             rows[-1]["hz"] = 120
-            with patch("report.read"), patch("report.analyze", side_effect=rows), redirect_stdout(output):
+            with patch("report.analyze_trial", side_effect=rows), redirect_stdout(output):
                 with self.assertRaisesRegex(ValueError, "Refresh rate changed"):
                     report(path)
 
@@ -193,6 +197,13 @@ class ResourceTests(unittest.TestCase):
 
 
 class PresentationTests(unittest.TestCase):
+    def test_grid_matches_only_the_recorded_layout(self):
+        for legacy, grid in [(False, (204, 604)), (True, (250, 576))]:
+            lines = sample("grid", grid=grid)
+            self.assertEqual(analyze(lines, "grid", legacy_grid=legacy)["unobserved"], 0)
+            with self.assertRaisesRegex(ValueError, "outside the linear path"):
+                analyze(lines, "grid", legacy_grid=not legacy)
+
     def test_exact_p95_and_repeatability(self):
         result = analyze(sample(), "list")
         self.assertEqual(result, analyze(sample(), "list"))

@@ -325,6 +325,7 @@ impl Library {
         &self,
         data: &Rc<Results>,
         pad: f32,
+        chart_h: f32,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let p = self.map.current();
@@ -332,7 +333,7 @@ impl Library {
         let imperial = data.index.snapshot.preferences.imperial;
         let Some((i, (n, sample))) = p.reference.zip(p.cursor(geo)) else {
             return div()
-                .h(px(94.))
+                .h(px(chart_h))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -414,7 +415,7 @@ impl Library {
             .id("profile")
             .test_support()
             .flex_none()
-            .h(px(94.))
+            .h(px(chart_h))
             .mx(px(pad))
             .flex()
             .flex_col()
@@ -433,7 +434,7 @@ impl Library {
                         n + 1,
                         geo.track(i).len()
                     ))
-                    .h(px(54.))
+                    .h(px(chart_h - 40.))
                     .w_full()
                     .cursor_crosshair()
                     .focus_visible(|s| s.bg(rgb(TINT)))

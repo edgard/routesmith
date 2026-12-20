@@ -23,6 +23,7 @@ pub use jobs::scheduled_auto;
 
 type Result<T> = std::result::Result<T, String>;
 const STALE: &str = "The active account or library has changed. Reopen this view and try again.";
+pub const UPDATE_CHANGED: &str = "Selected routes changed on Komoot. The library has been refreshed. Review the current selection before continuing.";
 const NO_CACHE: &str = "Refresh the complete library first.";
 const NEXTGIS: &str = "https://api.nextgis.com";
 fn random() -> String {
@@ -39,6 +40,13 @@ struct Plan {
     scope: Scope,
     token: String,
     intent: Intent,
+}
+
+/// A single in-memory receipt for a local organization edit.
+pub struct LocalUndo {
+    account: String,
+    before: Organization,
+    after: Organization,
 }
 
 pub struct Desktop {
@@ -302,10 +310,26 @@ impl Desktop {
     }
 
     pub fn edit(&self, scope: &Scope, edit: Edit) -> Result<()> {
+        self.edit_with_undo(scope, edit).map(drop)
+    }
+    pub fn edit_with_undo(&self, scope: &Scope, edit: Edit) -> Result<LocalUndo> {
         let (writer, s) = self.exclusive(scope)?;
         let updated = s.organization.edited(edit, &s.inventory.routes, random())?;
         *self.pending.lock().unwrap() = None;
-        writer.write(&s.account, Record::Organization, &updated)
+        writer.write(&s.account, Record::Organization, &updated)?;
+        Ok(LocalUndo {
+            account: s.account,
+            before: s.organization,
+            after: updated,
+        })
+    }
+    pub fn undo_edit(&self, scope: &Scope, receipt: LocalUndo) -> Result<()> {
+        let (writer, s) = self.exclusive(scope)?;
+        if s.account != receipt.account || s.organization != receipt.after {
+            return Err(STALE.into());
+        }
+        *self.pending.lock().unwrap() = None;
+        writer.write(&s.account, Record::Organization, &receipt.before)
     }
     pub fn preferences(&self, scope: &Scope, prefs: Preferences) -> Result<()> {
         prefs.validate()?;
@@ -350,6 +374,7 @@ impl Desktop {
         }
         let (writer, s) = self.exclusive(scope)?;
         let endpoint = match service {
+            "komoot" if !change && key.is_none() => "",
             "ai" => &s.preferences.ai,
             "nextgis" => NEXTGIS,
             _ => return Err("Unknown provider.".into()),
@@ -364,7 +389,7 @@ impl Desktop {
             *self.pending.lock().unwrap() = None;
             schedule::change_provider(&self.store, &writer, &s, service, endpoint, key.as_deref())?;
         }
-        vault::has_provider_key(&s.account, service, endpoint)
+        vault::check_credential(&s.account, service, endpoint)
     }
     fn preview(&self, scope: Scope, intent: Intent, message: String) -> Preview {
         let token = random();

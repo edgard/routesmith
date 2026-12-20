@@ -113,6 +113,11 @@ fn reference_bounds(cx: &mut TestAppContext) {
             assert_eq!(banner.size, size(px(width - rail), px(cover)));
             let heading = window.find("heading").bounds();
             assert_eq!(heading.left(), px(rail + pad));
+            if width == 1280. {
+                assert_eq!(window.find("New folder").bounds().left(), px(212.));
+                assert_eq!(window.find("shelf-all").bounds().top(), px(88.));
+                assert_eq!(window.find("Settings").bounds().top(), px(752.));
+            }
             if width == 1440. {
                 assert_eq!(heading.top(), px(60.));
             }
@@ -203,7 +208,7 @@ fn escape_closes_filters_before_clearing_search_and_restores_focus(cx: &mut Test
 fn cancel_gets_focus_and_escape_restores_trigger(cx: &mut TestAppContext) {
     let p = Preview::open(1024., 720., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
-    p.click("Route summary…", cx);
+    p.click("Route summary", cx);
     p.update(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find_by_label("Cancel").focused(), Some(true));
@@ -219,15 +224,15 @@ fn cancel_gets_focus_and_escape_restores_trigger(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn summary_copies_only_the_filtered_totals_after_confirmation(cx: &mut TestAppContext) {
     let p = Preview::open(1280., 800., cx);
-    p.click("Gravel under 50 km, 2", cx);
-    p.click("Route summary…", cx);
+    p.click("No folder, 2", cx);
+    p.click("Route summary", cx);
     p.click("Cancel", cx);
     p.update(cx, |_, cx| assert!(cx.read_from_clipboard().is_none()));
-    p.click("Route summary…", cx);
+    p.click("Route summary", cx);
     p.click("Copy summary", cx);
     p.update(cx, |_, cx| {
         let text = cx.read_from_clipboard().unwrap().text().unwrap();
-        assert_eq!(text, "2 routes   ·   68.2 km   ·   757 m ascent");
+        assert_eq!(text, "2 routes   ·   124.9 km   ·   1,338 m ascent");
     });
 }
 
@@ -270,7 +275,26 @@ fn offline_workflow_favorite_survives_refresh_and_failure(cx: &mut TestAppContex
         assert!(window.find("route-997").visible());
         assert!(p.view.read(cx).controller.read(cx).error.is_some());
     });
-    p.click("Retry", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("sheet-heading").label(),
+            Some("Couldn’t refresh your routes")
+        )
+    });
+    p.click("Stay offline", cx);
+    p.check(cx, |window, _| {
+        assert!(
+            window
+                .find("status")
+                .label()
+                .unwrap()
+                .starts_with("Offline")
+        );
+        assert!(window.try_find("refresh").is_none());
+        assert_eq!(window.find("retry").label(), Some("Retry refresh"));
+        assert!(window.find("route-997").visible());
+    });
+    p.click("Retry refresh", cx);
     p.check(cx, |window, cx| {
         assert!(window.try_find("retry").is_none());
         assert!(p.view.read(cx).controller.read(cx).error.is_none());
@@ -296,12 +320,12 @@ fn compact_navigation_restores_focus_and_updates_matches(cx: &mut TestAppContext
     });
     cx.update(|cx| crate::theme::set_text_scale(1.5, cx));
     p.click("Browse", cx);
-    p.click("Gravel under 50 km, 2", cx);
+    p.click("No folder, 2", cx);
     p.check(cx, |window, cx| {
         assert!(window.try_find("sheet-content").is_none());
         assert_eq!(window.find("browse").focused(), Some(true));
-        assert_eq!(window.find("heading").label(), Some("Gravel under 50 km"));
-        assert_eq!(p.view.read(cx).ids().collect::<Vec<_>>(), ["997", "993"]);
+        assert_eq!(window.find("heading").label(), Some("No folder"));
+        assert_eq!(p.view.read(cx).ids().collect::<Vec<_>>(), ["994", "992"]);
     });
 }
 
@@ -309,14 +333,44 @@ fn compact_navigation_restores_focus_and_updates_matches(cx: &mut TestAppContext
 fn empty_state_clears_and_shelves_reset_the_query(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);
     p.click("Near home, 0", cx);
-    p.check(cx, |window, _| assert!(window.find("empty").visible()));
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("empty-heading").label(),
+            Some("Choose a home location")
+        )
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    p.click("Choose home", cx);
+    p.check(cx, |w, cx| {
+        assert_eq!(w.find("Town or coordinates").focused(), Some(true));
+        w.input("Krakow", cx);
+    });
+    p.click("Save home", cx);
+    p.check(cx, |w, cx| {
+        let v = p.view.read(cx);
+        assert_eq!(w.find("heading").label(), Some("Near home"));
+        assert!(v.ids().count() > 0);
+        assert!(w.try_find("empty").is_none());
+        let s = v.controller.read(cx).snapshot().unwrap();
+        assert_eq!(s.preferences.home.as_ref().unwrap().radius, 10);
+        assert!(s.history.is_empty());
+    });
     p.click("Kraków, 4", cx);
     p.check(cx, |window, cx| {
         assert!(window.try_find("empty").is_none());
         window.press("/", cx);
         window.input("absent", cx);
     });
-    p.check(cx, |window, _| assert!(window.find("empty").visible()));
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("empty-heading").label(), Some("No matching routes"))
+    });
+    p.click("Clear search and filters", cx);
+    p.check(cx, |w, cx| {
+        assert_eq!(p.view.read(cx).ids().count(), 4);
+        assert!(w.try_find("empty").is_none());
+        w.press("/", cx);
+        w.input("absent", cx);
+    });
     p.click("Archive, 2", cx);
     p.check(cx, |window, cx| {
         assert_eq!(p.view.read(cx).ids().collect::<Vec<_>>(), ["991", "990"]);
@@ -331,6 +385,10 @@ fn list_reaches_the_last_row_and_returns_to_the_first(cx: &mut TestAppContext) {
     p.update(cx, |window, cx| {
         window.press("pagedown", cx);
         window.render_frame(cx);
+        assert_eq!(
+            window.find("count-all").bounds().center().x,
+            window.find("count-archive").bounds().center().x
+        );
         assert!(window.try_find("route-100000").is_none());
         window.press("pageup", cx);
     });
@@ -349,6 +407,10 @@ fn list_reaches_the_last_row_and_returns_to_the_first(cx: &mut TestAppContext) {
                 assert!(window.try_find("route-109999").is_none());
             } else {
                 assert_eq!(row.bounds().bottom(), bounds.bottom());
+                assert_eq!(
+                    window.find("count-all").bounds().center().x,
+                    window.find("count-archive").bounds().center().x
+                );
                 assert!(window.try_find("route-100000").is_none());
             }
             assert!((1..80).contains(&p.view.read(cx).rows.peak.get()));
@@ -363,7 +425,7 @@ fn list_reaches_the_last_row_and_returns_to_the_first(cx: &mut TestAppContext) {
             let area = window.find("list-area").bounds();
             let card = window.find(format!("route-{id}"));
             assert!(card.visible());
-            assert_eq!(card.bounds().size.height, px(236.));
+            assert_eq!(card.bounds().size.height, px(190.));
             if key == "home" {
                 assert_eq!(card.bounds().top(), area.top());
             } else {
@@ -394,7 +456,7 @@ fn refresh_keeps_the_library_searchable_while_writes_are_disabled(cx: &mut TestA
         assert_eq!(window.find("favorite-997").disabled(), Some(true));
         assert_eq!(
             window.find("status").label(),
-            Some("Updating offline library…")
+            Some("Updating offline library")
         );
         window.press("/", cx);
         window.input("Lakeside", cx);
@@ -410,6 +472,12 @@ fn refresh_keeps_the_library_searchable_while_writes_are_disabled(cx: &mut TestA
 #[gpui_kit::test]
 fn keyboard_navigation_returns_to_the_active_destination(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);
+    p.click("Archive, 2", cx);
+    p.check(cx, |w, cx| {
+        assert_eq!(w.find("shelf-archive").focused(), Some(true));
+        w.press("tab", cx);
+        assert_eq!(w.find("New smart folder").focused(), Some(true));
+    });
     p.click("Settings", cx);
     p.check(cx, |window, _| {
         assert_eq!(window.find("Settings").focused(), Some(true));
@@ -425,6 +493,30 @@ fn keyboard_navigation_returns_to_the_active_destination(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn sidebar_counts_share_the_create_button_center(cx: &mut TestAppContext) {
+    for (width, height) in [(1440., 940.), (1280., 800.), (1024., 720.)] {
+        let p = Preview::open(width, height, cx);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        if width < 1200. {
+            p.click("Browse", cx);
+        }
+        for scale in [1., 1.5] {
+            cx.update(|cx| crate::theme::set_text_scale(scale, cx));
+            p.check(cx, |w, _| {
+                let x = w.find("New smart folder").bounds().center().x;
+                for id in ["count-all", "count-near", "New folder", "duplicate-count"] {
+                    let center = w.find(id).bounds().center().x;
+                    assert!(
+                        (center - x).abs() <= px(1.),
+                        "{id} {width} {scale} {center:?} vs {x:?}"
+                    );
+                }
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn expanding_an_open_drawer_keeps_keyboard_navigation(cx: &mut TestAppContext) {
     let p = Preview::open(1024., 720., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
@@ -433,8 +525,46 @@ fn expanding_an_open_drawer_keeps_keyboard_navigation(cx: &mut TestAppContext) {
     p.check(cx, |window, cx| {
         assert!(window.try_find("sheet-content").is_none());
         assert!(window.find("rail").visible());
-        assert_eq!(window.find("Library").focused(), Some(true));
+        assert_eq!(window.find("shelf-all").focused(), Some(true));
         window.press("/", cx);
         assert_eq!(window.find("search").focused(), Some(true));
     });
+}
+
+#[gpui_kit::test]
+fn refresh_is_read_only_and_preserves_selection_in_list_and_map(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    p.click("Select Lakeside gravel", cx);
+    for id in ["refresh", "refresh-map"] {
+        if id == "refresh-map" {
+            p.click("Map", cx);
+        }
+        let before = cx.read(|cx| {
+            p.view
+                .read(cx)
+                .controller
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .clone()
+        });
+        p.check(cx, |w, cx| w.click(id, cx));
+        p.check(cx, |w, cx| {
+            let view = p.view.read(cx);
+            let state = view.controller.read(cx);
+            let after = state.snapshot().unwrap();
+            assert!(state.error.is_none());
+            assert!(!std::sync::Arc::ptr_eq(&before, after));
+            assert_eq!(before.organization, after.organization);
+            assert_eq!(before.inventory.routes, after.inventory.routes);
+            assert!(after.history.is_empty());
+            if id == "refresh-map" {
+                assert_eq!(w.find("map-selected").label(), Some("1 selected"));
+            } else {
+                assert_eq!(w.find("select-997").checked(), Some(true));
+            }
+            assert!(w.try_find("sheet-heading").is_none());
+        });
+    }
 }

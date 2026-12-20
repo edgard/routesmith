@@ -31,6 +31,7 @@ pub(crate) struct Confirmation {
     pub(crate) account: String,
     pub(crate) title: String,
     pub(crate) message: String,
+    pub(crate) name_conflict: bool,
     version: String,
     token: String,
 }
@@ -43,6 +44,7 @@ impl Confirmation {
         snapshot: &Snapshot,
     ) -> Result<Self, String> {
         let request = scope(snapshot);
+        let mut name_conflict = false;
         let (title, preview) = match &intent {
             Intent::Edit {
                 id,
@@ -66,7 +68,7 @@ impl Confirmation {
                 )?,
             ),
             Intent::Remove { copy, keeper } => (
-                "Delete older copy?",
+                "Delete the older copy?",
                 desktop.prepare_removal(request, copy.clone(), keeper.clone())?,
             ),
             Intent::Grant => ("Allow automatic deletion?", desktop.prepare_grant(request)?),
@@ -74,8 +76,31 @@ impl Confirmation {
                 "Replace organization?",
                 desktop.prepare_replace(request, path)?,
             ),
-            Intent::Export(ids, _) => {
-                ("Export GPX?", desktop.prepare_export(request, ids.clone())?)
+            Intent::Export(ids, folder) => {
+                let plan = desktop.prepare_export(request, ids.clone())?;
+                // This check only informs the decision. The writer still uses persist_noclobber.
+                let ids: std::collections::HashSet<_> = ids.iter().collect();
+                let titles = snapshot
+                    .inventory
+                    .routes
+                    .iter()
+                    .filter(|r| ids.contains(&r.id))
+                    .map(|r| routesmith_domain::Route {
+                        title: r.title.clone(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>();
+                name_conflict = routesmith_application::export::preview(&titles)
+                    .iter()
+                    .any(|name| folder.join(name).exists());
+                (
+                    if name_conflict {
+                        "A file already has this name"
+                    } else {
+                        "Export GPX?"
+                    },
+                    plan,
+                )
             }
         };
         Ok(Self {
@@ -83,6 +108,7 @@ impl Confirmation {
             intent,
             title: preview.title.unwrap_or_else(|| title.into()),
             message: preview.message,
+            name_conflict,
             token: preview.token,
             account: snapshot.account.clone(),
             version: snapshot.version.clone(),
@@ -221,8 +247,12 @@ impl Controller {
         };
         let scope = scope(snapshot);
         self.command(cx, move |progress| {
-            let run = desktop.update_routes(&scope, &request, progress)?;
-            Ok((desktop, Outcome::Run(run.id)))
+            // Reconcile even a rejected scope so the next decision sees current data.
+            let outcome = match desktop.update_routes(&scope, &request, progress) {
+                Ok(run) => Outcome::Run(run.id),
+                Err(message) => Outcome::UpdateRejected(message),
+            };
+            Ok((desktop, outcome))
         });
     }
 
@@ -256,6 +286,14 @@ impl Controller {
     pub(super) fn reconcile_outcome(&mut self, outcome: Outcome, previous: Option<Arc<Desktop>>) {
         let preparing = self.preparing.take();
         match outcome {
+            Outcome::Local(change) if self.error.is_none() => {
+                self.bulk_complete = change.bulk_message.is_some();
+                self.undo = Some(change);
+            }
+            Outcome::Undone(id) if self.error.is_none() => {
+                self.notice = Some("Local change undone.".into());
+                self.restored_route = Some(id);
+            }
             Outcome::Bulk(message) if self.error.is_none() => {
                 self.notice = Some(message);
                 self.bulk_complete = true;
@@ -269,6 +307,7 @@ impl Controller {
                     self.workers.cancel(desktop, plan);
                 }
             }
+            Outcome::UpdateRejected(message) if self.error.is_none() => self.error = Some(message),
             Outcome::Run(id) if self.desktop.is_some() => self.awaiting_run = Some(id),
             Outcome::Grant
                 if self.error.is_none() && !self.snapshot().is_some_and(|s| s.policy.enabled) =>
@@ -293,7 +332,7 @@ impl Controller {
         }
     }
 
-    pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         if let Some(desktop) = self.desktop.clone() {
             self.submit(cx, move |_| Ok(desktop));
         }

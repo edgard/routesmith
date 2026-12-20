@@ -669,6 +669,9 @@ impl Source for Remote<'_> {
                     res.suggestion.alternate = alt;
                 } else {
                     res.deferred[0] = true;
+                    if names.is_empty() {
+                        res.title_gap = Some("Title · No verified place names were available. No AI request was made for this route.");
+                    }
                 }
             }
         }

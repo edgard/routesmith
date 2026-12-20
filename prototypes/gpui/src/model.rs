@@ -83,17 +83,11 @@ impl LibraryIndex {
     pub fn with_previous(snapshot: Arc<Snapshot>, previous: Option<&Self>) -> Self {
         let org = &snapshot.organization;
         let prefs = &snapshot.preferences;
-        let gravel = if prefs.imperial {
-            "Gravel under 31.1 mi"
-        } else {
-            "Gravel under 50 km"
-        };
         let mut sections = vec![
             ("all", "All routes", Group::Library),
             ("favorites", "Favorites", Group::Library),
             ("archive", "Archive", Group::Library),
             ("near", "Near home", Group::Smart),
-            ("gravel", gravel, Group::Smart),
             ("unfiled", "No folder", Group::Smart),
         ];
         for (kind, group) in [
@@ -110,6 +104,8 @@ impl LibraryIndex {
             .iter()
             .filter_map(|c| Some((c.id.as_str(), c.query.as_ref()?)))
             .collect::<HashMap<_, _>>();
+        // Older saved searches can still be scoped to the retired gravel shortcut.
+        let needs_gravel = saved.values().any(|q| q.base == "gravel");
         let labels: HashMap<_, _> = sections.iter().map(|&(id, name, _)| (id, name)).collect();
         let mut buckets: HashMap<&str, Vec<usize>> = HashMap::new();
         let analyzed = snapshot.analyzed.iter().collect::<HashSet<_>>();
@@ -137,7 +133,7 @@ impl LibraryIndex {
                 if favorite {
                     buckets.entry("favorites").or_default().push(i);
                 }
-                if route.distance < 50. && fold(&route.sport).contains("gravel") {
+                if needs_gravel && route.distance < 50. && fold(&route.sport).contains("gravel") {
                     buckets.entry("gravel").or_default().push(i);
                 }
                 if near {

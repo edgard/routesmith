@@ -22,11 +22,12 @@ func find(_ element: AXUIElement, _ label: String) -> AXUIElement? {
     return nil
 }
 
-func waitFor(_ label: String) -> AXUIElement {
+func waitFor(_ label: String, enabled: Bool? = nil) -> AXUIElement {
     let deadline = Date().addingTimeInterval(15)
     repeat {
         if let window = (read(root, "AXWindows") as? [AXUIElement])?.first,
-           let element = find(window, label) { return element }
+           let element = find(window, label),
+           enabled == nil || read(element, "AXEnabled") as? Bool == enabled { return element }
         Thread.sleep(forTimeInterval: 0.05)
     } while Date() < deadline
     print("UNVERIFIED missing", label)
@@ -66,49 +67,73 @@ if args[3] == "vault" {
         key(49)
         Thread.sleep(forTimeInterval: 0.25)
     }
+    let action = args[4]
+    if action == "restricted-session" {
+        press("Refresh")
+        _ = waitFor("Keychain access required for Komoot. Open Settings → Connections and choose Check for Komoot.")
+        press("Manage Komoot")
+        _ = waitFor("Check", enabled: true)
+        press("Close")
+        print("Restricted credential returned to Connections without a system prompt")
+        exit(0)
+    }
     press("Settings")
     press("Connections")
-    let action = args[4]
     switch action {
+    case "missing-session":
+        press("Manage")
+        press("Check")
+        _ = waitFor("Komoot credential not set")
+        print("Missing session distinguished from restricted access")
+        exit(0)
     case "unavailable":
-        press("Check AI")
+        press("Configure")
+        press("Check")
         _ = waitFor("AI · Secure storage is unavailable. Unlock your system keychain and try again.")
         print("Unavailable vault reported")
         exit(0)
     case "save":
-        for (button, action) in [("Models and pricing…", "Save models"),
-                                 ("Service addresses…", "Allow and save"),
-                                 ("Set NextGIS…", "Save credential")] {
+        for (page, button, submit) in [("Configure", "Edit provider", "Save settings"),
+                                       ("Configure", "Analyst and pricing", "Save overrides"),
+                                       ("Advanced", "Service addresses", "Allow and save"),
+                                       ("Connect", "Connect NextGIS", "Save credential")] {
+            press(page)
             press(button)
-            _ = waitFor(action)
+            _ = waitFor(submit)
             press("Cancel")
             print("Inspected and cancelled", button)
         }
-        let privatePoints = waitFor("Share private points…")
-        if read(privatePoints, "AXEnabled") as? Bool == true {
-            press("Share private points…")
+        press("Advanced")
+        if read(waitFor("Share private points"), "AXEnabled") as? Bool == true {
+            press("Share private points")
             _ = waitFor("Allow private points")
             require(read(waitFor("Cancel"), "AXFocused") as? Bool == true, "Consent starts on Cancel")
             key(53)
         } else {
-            _ = waitFor("Service addresses…")
+            press("Done")
         }
-        press("Check NextGIS")
+        press("Connect")
+        press("Check")
         _ = waitFor("NextGIS credential not set")
-        press("Set AI…")
+        press("Close")
+        press("Configure")
+        press("Set API key")
         _ = waitFor("Save credential")
         Thread.sleep(forTimeInterval: 0.3)
         for code: CGKeyCode in [17, 14, 1, 17] { key(code) }
         Thread.sleep(forTimeInterval: 0.25)
         press("Save credential")
     case "read", "absent":
+        press("Configure")
         if action == "read" {
-            press("Set AI…")
+            press("Set API key")
             press("Save credential")
+            press("Configure")
         }
-        press("Check AI")
+        press("Check")
     case "remove":
-        press("Remove AI…")
+        press("Configure")
+        press("Remove")
         _ = waitFor("Remove")
         require(read(waitFor("Cancel"), "AXFocused") as? Bool == true, "Removal starts on Cancel")
         press("Remove")
@@ -117,12 +142,34 @@ if args[3] == "vault" {
     }
     _ = waitFor(action == "save" || action == "read" ? "AI credential saved" : "AI credential not set")
     if action == "read" {
-        press("Request history")
-        _ = waitFor("Inspect changes, check pending work and restore edits.")
+        press("Close")
+        press("View history")
+        _ = waitFor("Review changes to your Komoot routes and restore earlier values.")
         print("Verified request history")
     }
     print("Verified credential operation", action)
     exit(0)
+}
+if ["minimize", "raised"].contains(args[3]) {
+    let running = NSRunningApplication(processIdentifier: pid)
+    require(expected.lastPathComponent == "routesmith-native"
+            && running?.executableURL?.resolvingSymlinksInPath() == expected
+            && expected.path.hasPrefix(FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/"),
+            "Unexpected native executable")
+    let minimize = args[3] == "minimize"
+    let windows = read(root, "AXWindows") as! [AXUIElement]
+    require(windows.count == 1, "Expected one original window")
+    let window = windows[0]
+    if minimize {
+        require(AXUIElementSetAttributeValue(window, "AXMinimized" as CFString,
+                true as CFBoolean) == .success, "Minimize")
+    }
+    for _ in 0..<80 {
+        if read(window, "AXMinimized") as? Bool == minimize &&
+           (minimize || read(root, "AXFrontmost") as? Bool == true) { exit(0) }
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+    require(false, "Unexpected window state")
 }
 if args[3] == "observe" {
     _ = waitFor(args[4])
@@ -213,8 +260,7 @@ if args[3] == "events" {
     require(read(input, "AXValue") as? String == "for", "Search text")
 } else if args[3] == "refresh" {
     require(AXUIElementPerformAction(refresh, "AXPress" as CFString) == .success, "Refresh")
-    let busy = waitFor("Refreshing…")
-    require(read(busy, "AXEnabled") as? Bool == false, "Busy state")
+    _ = waitFor("Refresh", enabled: false)
 } else {
     _ = waitFor("All routes, 9")
     let counts = "9 routes   ·   426.3 km   ·   4,092 m ascent · "

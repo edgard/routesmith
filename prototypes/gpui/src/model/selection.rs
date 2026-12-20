@@ -156,7 +156,7 @@ mod tests {
         let mut selection = Selection::default();
         let all = blank("all");
         let first = selection.issue(index.clone(), &all, 0);
-        let second = selection.issue(index.clone(), &blank("gravel"), 0);
+        let second = selection.issue(index.clone(), &blank("favorites"), 0);
         let third = selection.issue(index.clone(), &all, 0);
         let latest = selection.query(index.clone(), &all, 0);
         assert!(selection.toggle(&latest, "1000"));

@@ -187,6 +187,12 @@ pub struct Run {
     pub output_tokens: u64,
 }
 
+impl Run {
+    pub fn local_time(&self) -> Option<chrono::DateTime<chrono::Local>> {
+        chrono::DateTime::from_timestamp_millis(self.at).map(|t| t.with_timezone(&chrono::Local))
+    }
+}
+
 #[derive(Serialize)]
 pub struct Snapshot {
     pub stamp: String,

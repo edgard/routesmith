@@ -13,6 +13,17 @@ fn saved(id: &str, query: Query) -> Collection {
     }
 }
 
+#[test]
+fn old_gravel_scopes_still_filter_without_a_builtin_shelf() {
+    let mut s = fixture("standard");
+    s.organization
+        .collections
+        .push(saved("short-rides", blank("gravel")));
+    let index = LibraryIndex::new(Arc::new(s));
+    assert!(!index.shelves.iter().any(|s| s.id == "gravel"));
+    assert_eq!(ids(&index, &blank("short-rides"), 0), ["997", "993"]);
+}
+
 fn organized(member: &str) -> Snapshot {
     let mut s = snapshot((1..=3).map(route).collect());
     s.organization.collections = vec![

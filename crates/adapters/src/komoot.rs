@@ -467,6 +467,8 @@ fn reusable(item: &Route, cached: &Route, readback: Option<&[&str]>) -> bool {
         && readback.is_none_or(|ids| !ids.contains(&item.id.as_str()))
         // A metadata-only entry might be a locked tour or a failed GPX
         // comparison. Recheck it even for unrelated mutation preflights.
+        // Older downloads lack the independent elevation evidence required at save time.
+        && cached.elevation_fingerprint.is_some()
         && !cached.segments.is_empty()
         && cached.segments.iter().all(|points| {
             points.len() >= 2

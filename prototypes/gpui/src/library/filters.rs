@@ -1,38 +1,84 @@
 use super::*;
 use crate::model::ORDERS;
 use gpui_kit::component::{
-    Selectable,
     checkbox::Checkbox,
     menu::{DropdownMenu, PopupMenuItem},
 };
 
+fn distances(imperial: bool) -> [(&'static str, &'static str); 4] {
+    let distances = if imperial {
+        ["Under 18.6 mi", "Under 31.1 mi", "31.1 mi or more"]
+    } else {
+        ["Under 30 km", "Under 50 km", "50 km or more"]
+    };
+    [
+        ("", "Any distance"),
+        ("lt30", distances[0]),
+        ("lt50", distances[1]),
+        ("ge50", distances[2]),
+    ]
+}
+
+fn climbs(imperial: bool) -> [(&'static str, &'static str); 3] {
+    let climbs = if imperial {
+        ["Under 1,640 ft", "1,640 ft or more"]
+    } else {
+        ["Under 500 m", "500 m or more"]
+    };
+    [
+        ("", "Any ascent"),
+        ("lt500", climbs[0]),
+        ("ge500", climbs[1]),
+    ]
+}
+
+const STATUS: [(&str, &str); 5] = [
+    ("", "All statuses"),
+    ("suggestion", "Suggestions"),
+    ("protected", "Protected titles"),
+    ("duplicate", "Exact copies"),
+    ("unanalyzed", "Not analyzed"),
+];
+
 impl Library {
     pub(super) fn reset_query(&mut self, base: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.collection = None;
         self.query = blank(base);
         self.search
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.update_results(true, cx);
     }
 
-    pub(super) fn toolbar(
-        &self,
-        height: f32,
-        compact: bool,
-        width: f32,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+    pub(super) fn toolbar(&self, height: f32, width: f32, cx: &Context<Self>) -> impl IntoElement {
         let service = self.controller.read(cx);
         let busy = service.busy;
         let available = width / text_scale(cx);
         let wide = available >= 890.;
-        let refresh = if busy { "Refreshing…" } else { "Refresh" };
+        let padding = px(if wide && available < 1000. { 7. } else { 10. });
+        let can_refresh = !self.empty_inventory() && self.ops.refresh_error.is_none();
         let q = &self.query;
-        let active = self.filters
-            || q.near
-            || !q.sport.is_empty()
-            || !q.status.is_empty()
-            || !q.distance.is_empty()
-            || !q.ascent.is_empty();
+        let imperial = service.snapshot().is_some_and(|s| s.preferences.imperial);
+        let find = |opts: &[(&str, &'static str)], value: &str| {
+            opts.iter()
+                .find(|(k, _)| *k == value && !k.is_empty())
+                .map(|(_, name)| *name)
+        };
+        let rules: Vec<_> = [
+            (!q.sport.is_empty()).then_some(q.sport.as_str()),
+            find(&distances(imperial), &q.distance),
+            find(&climbs(imperial), &q.ascent),
+            find(&STATUS, &q.status),
+            q.near.then_some("Near home"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let active = self.filters || !rules.is_empty();
+        let filter_label = if rules.is_empty() {
+            "Filters".to_string()
+        } else {
+            format!("Filters · {}", rules.len())
+        };
         let owner = cx.weak_entity();
         let sort = self.sort;
         div()
@@ -40,47 +86,88 @@ impl Library {
             .flex()
             .h(px(height))
             .items_center()
-            .gap(px(8.))
-            .when(compact, |bar| bar.child(self.drawer_button(cx)))
+            .gap(px(6.))
             .child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&self.search)
-                        .id("search")
-                        .aria_label("Search routes")
-                        .prefix(Icon::new(IconName::Search))
-                        .cleanable(true)
-                        .w_full()
-                        .h_10()
-                        .bg(rgb(TINT)),
-                ),
+                div()
+                    .map(|d| {
+                        if wide {
+                            d.w(px(if available < 1000. { 336. } else { 326. }))
+                        } else {
+                            d.flex_1()
+                        }
+                    })
+                    .min_w_0()
+                    .child(
+                        Input::new(&self.search)
+                            .id("search")
+                            .aria_label("Search routes")
+                            .prefix(Icon::new(IconName::Search))
+                            .suffix(
+                                div()
+                                    .rounded(px(5.))
+                                    .px(px(6.))
+                                    .bg(rgb(PAPER))
+                                    .text_color(rgb(SLATE))
+                                    .border_1()
+                                    .border_color(rgb(RULE))
+                                    .child("/"),
+                            )
+                            .cleanable(true)
+                            .w_full()
+                            .h_10()
+                            .rounded(px(11.))
+                            .border_0()
+                            .bg(rgb(TINT)),
+                    ),
             )
             .child(
                 Button::new("filters")
+                    .disabled(self.empty_inventory() && !active)
                     .track_focus(&self.filters_trigger)
-                    .ghost()
+                    .selected_view(active)
                     .icon(IconName::SlidersHorizontal)
+                    .px(padding)
                     .h(px(40.))
-                    .accessibility_label("Filters")
+                    .accessibility_label(filter_label)
                     .when(wide, |b| b.label("Filters"))
-                    .when(!wide, |b| b.tooltip("Filters"))
-                    .toggled(active)
-                    .selected(active)
-                    .when(active, |b| b.bg(rgb(PINE)).text_color(rgb(0xffffff)))
+                    .tooltip(if rules.is_empty() {
+                        "Filters".to_string()
+                    } else {
+                        rules.join(" · ")
+                    })
                     .on_click(cx.listener(|view, _, _, cx| {
+                        view.collection = None;
                         view.filters = !view.filters;
                         cx.notify();
-                    })),
+                    }))
+                    .indicator(active)
+                    .when(!rules.is_empty(), |b| {
+                        b.child(
+                            div()
+                                .absolute()
+                                .top(px(-6.))
+                                .right(px(-4.))
+                                .rounded_full()
+                                .bg(rgb(PINE))
+                                .text_color(rgb(PAPER))
+                                .text_size(text_units(11.))
+                                .line_height(text_units(16.))
+                                .min_w(text_units(16.))
+                                .text_center()
+                                .child(rules.len().to_string()),
+                        )
+                    }),
             )
             .child(
                 Button::new("sort")
-                    .ghost()
+                    .disabled(self.empty_inventory())
+                    .selected_view(sort != 0)
                     .icon(IconName::ArrowDownUp)
+                    .px(padding)
                     .h(px(40.))
                     .accessibility_label("Sort routes")
-                    .when(wide, |b| {
-                        b.label(if sort == 0 { "Sort" } else { ORDERS[sort] })
-                    })
-                    .when(!wide, |b| b.tooltip(ORDERS[sort]))
+                    .when(wide, |b| b.label("Sort"))
+                    .tooltip(ORDERS[sort])
                     .dropdown_menu(move |mut menu, _, _| {
                         for (n, name) in ORDERS.into_iter().enumerate() {
                             let owner = owner.clone();
@@ -97,23 +184,25 @@ impl Library {
                     }),
             )
             .child(
-                Button::new("refresh")
-                    .ghost()
-                    .icon(IconName::RefreshCw)
-                    .accessibility_label(refresh)
-                    .when(wide, |b| b.label(refresh))
-                    .when(!wide, |b| b.tooltip(refresh))
-                    .disabled(busy || service.index.is_none())
-                    .h(px(40.))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.controller
-                            .update(cx, |service, cx| service.refresh(cx));
-                    })),
+                Button::new(if can_refresh {
+                    "refresh"
+                } else {
+                    "refresh-space"
+                })
+                .command()
+                .icon(IconName::RefreshCw)
+                .px(padding)
+                .accessibility_label("Refresh")
+                .when(wide, |b| b.label("Refresh"))
+                .tooltip("Refresh from Komoot without making edits or AI requests")
+                .disabled(!can_refresh || busy || service.index.is_none())
+                .when(!can_refresh, |b| b.invisible())
+                .h(px(40.))
+                .on_click(cx.listener(|view, _, _, cx| view.retry_read(cx))),
             )
-            .when(self.selection.ids().is_empty(), |el| {
-                el.child(self.organize(false, cx))
-            })
-            .child(self.modes(false, available >= 1060., cx))
+            .child(self.organize(organize::Menu::Collections, wide, cx))
+            .when(wide, |d| d.child(div().flex_grow(1.)))
+            .child(self.modes(false, available >= 890., cx))
     }
 
     pub(super) fn modes(
@@ -135,38 +224,36 @@ impl Library {
             let selected = !map && grid == self.grid;
             modes = modes.child(
                 Button::new(label)
-                    .ghost()
+                    .selected_view(selected)
                     .icon(icon)
                     .accessibility_label(label)
-                    .when(wide, |b| b.label(label))
-                    .toggled(selected)
-                    .selected(selected)
+                    .when(wide, |b| b.label(label).w(text_units(84.)))
+                    .when(!wide, |b| b.tooltip(label))
                     .h(px(36.))
-                    .when(selected, |b| b.bg(rgb(PINE)).text_color(rgb(0xffffff)))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.map.open = false;
                         view.set_grid(grid);
                         view.navigate(Page::Library, window, cx);
-                    })),
+                    }))
+                    .indicator(selected),
             );
         }
         modes.child(
             Button::new("Map")
                 .track_focus(&self.map_trigger)
-                .ghost()
+                .selected_view(map)
                 .icon(IconName::Map)
                 .accessibility_label("Map")
-                .when(wide, |b| b.label("Map"))
-                .toggled(map)
-                .selected(map)
+                .when(wide, |b| b.label("Map").w(text_units(84.)))
+                .when(!wide, |b| b.tooltip("Map"))
                 .h(px(36.))
                 .disabled(self.results.is_none())
-                .when(map, |b| b.bg(rgb(PINE)).text_color(rgb(0xffffff)))
                 .on_click(cx.listener(|view, _, window, cx| {
                     view.map.open = true;
                     window.focus(&view.map_trigger, cx);
                     cx.notify();
-                })),
+                }))
+                .indicator(map),
         )
     }
 
@@ -189,8 +276,14 @@ impl Library {
             .map_or(current.clone(), |(_, value)| value.clone());
         div().flex_1().min_w(text_units(142.)).child(
             Button::new(name)
+                .when(name == "Sport", |b| b.track_focus(&self.sport_filter))
+                .h(px(36.))
+                .rounded(px(9.))
+                .border_1()
+                .border_color(rgb(RULE))
                 .accessibility_label(format!("{name}, {label}"))
-                .label(label)
+                .child(div().flex_1().truncate().child(label))
+                .child(Icon::new(IconName::ChevronDown).with_size(px(14.)))
                 .w_full()
                 .dropdown_menu(move |mut menu, _, _| {
                     for (key, option) in &options {
@@ -224,57 +317,23 @@ impl Library {
                     .map(|sport| (sport.as_str(), sport.as_str())),
             );
         }
-        let distances = if imperial {
-            ["Under 18.6 mi", "Under 31.1 mi", "31.1 mi or more"]
-        } else {
-            ["Under 30 km", "Under 50 km", "50 km or more"]
-        };
-        let climbs = if imperial {
-            ["Under 1,640 ft", "1,640 ft or more"]
-        } else {
-            ["Under 500 m", "500 m or more"]
-        };
+        let distances = distances(imperial);
+        let climbs = climbs(imperial);
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(8.))
             .flex_wrap()
-            .pb(px(10.))
+            .bg(rgb(TINT))
+            .rounded(px(12.))
+            .py(px(10.))
+            .px(px(14.))
+            .mb(px(8.))
             .child(self.criterion("Sport", |q| &mut q.sport, &sports, cx))
-            .child(self.criterion(
-                "Distance",
-                |q| &mut q.distance,
-                &[
-                    ("", "Any distance"),
-                    ("lt30", distances[0]),
-                    ("lt50", distances[1]),
-                    ("ge50", distances[2]),
-                ],
-                cx,
-            ))
-            .child(self.criterion(
-                "Ascent",
-                |q| &mut q.ascent,
-                &[
-                    ("", "Any ascent"),
-                    ("lt500", climbs[0]),
-                    ("ge500", climbs[1]),
-                ],
-                cx,
-            ))
-            .child(self.criterion(
-                "Review status",
-                |q| &mut q.status,
-                &[
-                    ("", "All statuses"),
-                    ("suggestion", "Suggestions"),
-                    ("protected", "Protected titles"),
-                    ("duplicate", "Exact copies"),
-                    ("unanalyzed", "Not analyzed"),
-                ],
-                cx,
-            ))
+            .child(self.criterion("Distance", |q| &mut q.distance, &distances, cx))
+            .child(self.criterion("Ascent", |q| &mut q.ascent, &climbs, cx))
+            .child(self.criterion("Review status", |q| &mut q.status, &STATUS, cx))
             .child(
                 Checkbox::new("near")
                     .checked(self.query.near)
@@ -285,118 +344,31 @@ impl Library {
                     })),
             )
             .child(
+                Button::new("save-smart")
+                    .inline_action()
+                    .label("Save smart folder")
+                    .disabled(service.busy || service.index.is_none())
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.new_collection(
+                            "Save smart folder",
+                            routesmith_domain::library::Kind::Smart,
+                            false,
+                            window,
+                            cx,
+                        )
+                    })),
+            )
+            .child(
                 Button::new("reset")
-                    .ghost()
+                    .command()
+                    .px(px(13.))
+                    .icon(IconName::X)
                     .label("Reset")
                     .on_click(cx.listener(|view, _, window, cx| {
                         view.reset_query(&view.query.base.clone(), window, cx);
                     })),
             )
-            .child(
-                Button::new("save-smart")
-                    .ghost()
-                    .icon(IconName::FolderPlus)
-                    .tooltip("Save smart folder")
-                    .disabled(service.busy || service.index.is_none())
-                    .on_click(cx.listener(|view, _, window, cx| view.save_folder(window, cx))),
-            )
     }
-
-    fn save_folder(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Folder name"));
-        let error = cx.new(|cx| {
-            cx.subscribe(&name, |error: &mut Option<String>, _, event, cx| {
-                if matches!(event, InputEvent::Change) && error.take().is_some() {
-                    cx.notify();
-                }
-            })
-            .detach();
-            None
-        });
-        let query = self.query.clone();
-        let controller = self.controller.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let input = name.clone();
-            let error = error.clone();
-            let query = query.clone();
-            let controller = controller.clone();
-            dialog
-                .title("Save smart folder")
-                .centered()
-                .close_button(false)
-                .entrance(DialogEntrance::None)
-                .child(
-                    Input::new(&name)
-                        .id("folder-name")
-                        .aria_label("Folder name"),
-                )
-                .when_some(error.read(cx).clone(), |dialog, message| {
-                    dialog.child(
-                        div()
-                            .id("folder-error")
-                            .test_support()
-                            .role(gpui_kit::Role::Alert)
-                            .aria_label(message.clone())
-                            .text_color(rgb(0x983925))
-                            .child(message),
-                    )
-                })
-                .footer(
-                    DialogFooter::new()
-                        .gap(px(12.))
-                        .child(
-                            Button::new("cancel")
-                                .label("Cancel")
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .child(
-                            Button::new("save-folder")
-                                .primary()
-                                .label("Save folder")
-                                .disabled(controller.read(cx).busy)
-                                .on_click(move |_, window, cx| {
-                                    let name = input.read(cx).value().trim().to_owned();
-                                    let Some(snapshot) = controller.read(cx).snapshot() else {
-                                        return;
-                                    };
-                                    if let Err(message) =
-                                        validate_folder(&snapshot.organization, &name, &query)
-                                    {
-                                        error.update(cx, |error, cx| {
-                                            *error = Some(message);
-                                            cx.notify();
-                                        });
-                                        window.focus(&input.focus_handle(cx), cx);
-                                        return;
-                                    }
-                                    controller.update(cx, |service, cx| {
-                                        service.save_search(name, query.clone(), cx)
-                                    });
-                                    window.close_dialog(cx);
-                                }),
-                        ),
-                )
-        });
-    }
-}
-
-fn validate_folder(
-    org: &routesmith_domain::library::Organization,
-    name: &str,
-    query: &Query,
-) -> Result<(), String> {
-    use routesmith_domain::library::{Edit, Kind};
-
-    // Creating a collection depends only on the other definitions. Keep tracks
-    // and assignments out of the dialog. The worker validates the complete edit.
-    validate_collection(
-        org,
-        Edit::Create {
-            name: name.into(),
-            kind: Kind::Smart,
-            query: Some(query.clone()),
-        },
-    )
 }
 
 pub(super) fn validate_collection(

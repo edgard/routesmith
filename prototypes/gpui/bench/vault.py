@@ -103,7 +103,20 @@ def verify():
         assert not present()
         run("absent")
         assert not present()
+        run("missing-session")
         assert all(digest(p) == value for p, value in protected.items())
+        isolated()
+        # A different creator and no trusted apps simulate a rebuilt ad hoc binary.
+        assert not security("add-generic-password", "-s", "Routesmith Desktop",
+                            "-a", "komoot/990001", "-w", "fixture", "-T", "", vault).returncode
+        assert present()
+        run("restricted-session")
+        assert present()
+        # Refresh publishes progress even when discovery cannot read the session.
+        current = {p: digest(p) for p in home.glob("Library/**/*.sqlite")}
+        changed = {p for p in current.keys() | protected.keys() if current.get(p) != protected.get(p)}
+        assert changed == {home / "Library/Application Support/Routesmith Desktop/progress.sqlite"}, changed
+        print("Only temporary refresh progress changed")
         assert not (home / "Library/LaunchAgents").exists()
     assert not base.exists()
     print("Verified native save, Preview isolation, native restart, removal and cleanup")

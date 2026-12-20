@@ -100,7 +100,7 @@ def p95(values):
     return sorted(values)[math.ceil(len(values) * 0.95) - 1]
 
 
-def analyze(lines, view, fixture="overview"):
+def analyze(lines, view, fixture="overview", *, legacy_grid=False):
     groups = defaultdict(list)
     for line in lines:
         tag, *fields = line.split()
@@ -131,7 +131,7 @@ def analyze(lines, view, fixture="overview"):
     begin, end, samples = map(float, groups["SCROLL"][0])
     require(10000 <= end - begin < 11000, "Incomplete scroll path")
     result.update(validate_actions(groups, changes, view, fixture, begin))
-    moves, skipped = scroll_positions(groups, changes, begin, end, samples, view)
+    moves, skipped = scroll_positions(groups, changes, begin, end, samples, view, legacy_grid)
     intervals = [b[0] - a[0] for a, b in zip(moves, moves[1:])]
     result.update(
         scroll_ms=p95(intervals),
@@ -204,7 +204,7 @@ def validate_actions(groups, changes, view, fixture, end):
     return result
 
 
-def scroll_positions(groups, changes, begin, end, samples, view):
+def scroll_positions(groups, changes, begin, end, samples, view, legacy_grid):
     steps = [(float(t), int(index)) for t, index in groups["STEP"]]
     require(
         len(steps) == samples
@@ -214,10 +214,11 @@ def scroll_positions(groups, changes, begin, end, samples, view):
         "Missing scroll inputs",
     )
     require(all(a[0] < b[0] for a, b in zip(steps, steps[1:])), "Reordered scroll inputs")
-    # 940 client pixels minus cover, toolbar, column headings and footer.
+    # Grid starts at 252 and ends at 856. Each 190 px card has a 14 px gutter.
+    # Older recordings used 236 px cards and a 576 px scroll viewport.
     # A leading gap in Grid makes the next card the first visible result.
     columns, stride, gap, height, bottom = {
-        "grid": (3, 250, 14, 576, 9993),
+        "grid": (3, 250, 14, 576, 9993) if legacy_grid else (3, 204, 14, 604, 9993),
         "list": (1, 64, 0, 576, 9991),
         "map": (1, 96, 0, 288, 9997),
     }[view]
@@ -259,8 +260,23 @@ def scroll_positions(groups, changes, begin, end, samples, view):
     return moves, len(requested) - len(moves)
 
 
-def read(directory, key):
-    return gzip.decompress((directory / (key + ".txt.gz")).read_bytes()).decode().splitlines()
+# Only the three archived preview builds use the previous grid. Select one
+# layout before reading positions so an invalid trial cannot retry another.
+LEGACY_GRID_BUILDS = {
+    "d8e9b4d91109e2f61a10fd8fa2a84001c97e66c2a99953f571da31881a258753",
+    "5f1be1366c80c9270ff163e77215d99238bc9cbbaa6811282d1feba9f5aa6e3b",
+    "daee02ffed7954e0db2b0bd13fcdcc9247376e46bbf5bfcba99b6abb51ef7755",
+}
+
+
+def analyze_trial(directory, key, view, fixture):
+    legacy = False
+    if view == "grid":
+        meta = json.loads((directory / "environment.json").read_text())
+        binary = str(APPS["gpui"].relative_to(ROOT))
+        legacy = meta["sha256"][binary] in LEGACY_GRID_BUILDS
+    lines = gzip.decompress((directory / (key + ".txt.gz")).read_bytes()).decode().splitlines()
+    return analyze(lines, view, fixture, legacy_grid=legacy)
 
 
 def report(directory):
@@ -273,7 +289,7 @@ def report(directory):
     for _, fixture, view, app, key in workloads(phase, native=meta.get("native") is True):
         ordered.append(key)
         try:
-            result = analyze(read(directory, key), view, fixture)
+            result = analyze_trial(directory, key, view, fixture)
         except (ValueError, IndexError, OSError) as exc:
             print(key, "INVALID", exc)
             failures.append(key)

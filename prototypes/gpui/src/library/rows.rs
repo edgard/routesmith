@@ -1,4 +1,4 @@
-use super::{Library, Results, caption};
+use super::{ActionStyle, Library, Results, caption};
 use crate::{
     model::{Row, Thumbnail},
     theme::*,
@@ -46,6 +46,12 @@ pub(super) fn drawing(
     profile: bool,
     selected: bool,
 ) -> impl IntoElement + use<> {
+    colored_drawing(strokes, profile, if selected { ACCENT } else { MOSS })
+}
+pub(super) fn queue_trace(strokes: &Thumbnail, current: bool) -> impl IntoElement + use<> {
+    colored_drawing(strokes, false, if current { ACCENT } else { MIST })
+}
+fn colored_drawing(strokes: &Thumbnail, profile: bool, color: u32) -> impl IntoElement + use<> {
     // Only copy the reduced strokes for visible rows. Track data stays on the snapshot.
     let strokes = strokes.clone();
     canvas(
@@ -61,7 +67,11 @@ pub(super) fn drawing(
                 let Some((&start, rest)) = stroke.split_first() else {
                     continue;
                 };
-                let mut line = PathBuilder::stroke(px(if profile { 1.5 } else { 1.9 }));
+                let mut line = PathBuilder::stroke(px(if profile {
+                    1.5
+                } else {
+                    (f32::from(bounds.size.height) * 0.052).clamp(2., 4.)
+                }));
                 line.move_to(map(start));
                 let mut area = PathBuilder::fill();
                 if profile {
@@ -82,7 +92,7 @@ pub(super) fn drawing(
                     }
                 }
                 if let Ok(path) = line.build() {
-                    window.paint_path(path, rgb(if selected { ACCENT } else { MOSS }));
+                    window.paint_path(path, rgb(color));
                 }
             }
         },
@@ -142,7 +152,7 @@ fn tags(tag: &str) -> impl IntoElement + use<> {
                 .py(px(4.))
                 .rounded(px(8.))
                 .text_size(text_units(13.))
-                .bg(rgb(0xe4ede0))
+                .bg(rgb(SOFT))
                 .text_color(rgb(MOSS))
                 .font_weight(FontWeight::MEDIUM)
                 .child(tag.to_owned()),
@@ -153,6 +163,7 @@ fn tags(tag: &str) -> impl IntoElement + use<> {
 // Use the same widths for labels and virtual rows. The name takes the remaining space.
 #[derive(Clone, Copy)]
 struct Columns {
+    compact: bool,
     distance: f32,
     ascent: f32,
     profile: f32,
@@ -162,14 +173,15 @@ struct Columns {
 impl Columns {
     fn new(width: f32, scale: f32) -> Self {
         Self {
+            compact: width < 1040.,
             distance: 112.,
-            ascent: 110.,
-            profile: (width * 0.24 / scale).clamp(128., 254.),
-            tags: (if width < 900. { 112. } else { 148. }) * scale,
+            ascent: 112.,
+            profile: (width * 0.244 / scale).clamp(128., 254.),
+            tags: (if width < 900. { 112. } else { 146. }) * scale,
         }
     }
 
-    fn header(self, select: Checkbox, grid: bool, count: usize) -> impl IntoElement {
+    fn header(self, select: Checkbox) -> impl IntoElement {
         div()
             .h(text_units(32.))
             .flex_none()
@@ -177,19 +189,12 @@ impl Columns {
             .items_center()
             .text_color(rgb(SLATE))
             .child(div().w(px(40.)).child(select))
-            .map(|header| {
-                if grid {
-                    header.child(format!("Select all · {count} routes"))
-                } else {
-                    header
-                        .child(div().flex_1().child(caption("ROUTE")))
-                        .child(div().w(px(self.distance)).child(caption("DISTANCE")))
-                        .child(div().w(px(self.ascent)).child(caption("ASCENT")))
-                        .child(div().w(px(self.profile)).child(caption("PROFILE")))
-                        .child(div().w(px(self.tags)).child(caption("TAGS")))
-                        .child(div().w(px(40.)))
-                }
-            })
+            .child(div().flex_1().child(caption("ROUTE")))
+            .child(div().w(px(self.distance)).child(caption("DISTANCE")))
+            .child(div().w(px(self.ascent)).child(caption("ASCENT")))
+            .child(div().w(px(self.profile)).child(caption("PROFILE")))
+            .child(div().w(px(self.tags)).child(caption("TAGS")))
+            .child(div().w(px(40.)))
     }
 }
 
@@ -206,8 +211,67 @@ struct List {
     stats: RowStats,
 }
 
+pub(super) fn route_button(
+    key: String,
+    row: &Row,
+    origin: Option<&FocusHandle>,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+) -> Button {
+    let focus = origin.cloned().unwrap_or_else(|| {
+        window
+            .use_keyed_state(key.clone(), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone()
+    });
+    let label = format!("{} · {}", row.title, row.subtitle);
+    Button::new(key)
+        .ghost()
+        .p_0()
+        .track_focus(&focus)
+        .tooltip(label.clone())
+        .when(
+            focus.is_focused(window) && window.last_input_was_keyboard(),
+            |b| {
+                b.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_full()
+                        .child(gpui_kit::deferred(
+                            gpui_kit::anchored()
+                                .snap_to_window_with_margin(px(10.))
+                                .child(
+                                    div()
+                                        .id("focused-route-name")
+                                        .test_support()
+                                        .role(Role::Label)
+                                        .aria_label(label.clone())
+                                        .bg(rgb(PAPER))
+                                        .text_color(rgb(INK))
+                                        .border_1()
+                                        .border_color(rgb(RULE))
+                                        .shadow_md()
+                                        .rounded(px(8.))
+                                        .max_w(px(480.))
+                                        .p(px(10.))
+                                        .text_size(text_units(14.))
+                                        .whitespace_normal()
+                                        .child(label),
+                                ),
+                        )),
+                )
+            },
+        )
+}
+
 impl List {
-    fn row(&self, position: usize) -> impl IntoElement + use<> {
+    fn row(
+        &self,
+        position: usize,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::App,
+    ) -> impl IntoElement + use<> {
         let row = self.results.index.row(self.results.matches.rows[position]);
         let id = row.route.id.clone();
         let columns = self.columns;
@@ -260,6 +324,7 @@ impl List {
             .on_change(move |_, _, cx| {
                 let _ = owner.update(cx, |v, cx| {
                     if v.selection.toggle(&data, &id) {
+                        v.dismiss_undo(cx);
                         cx.notify();
                     }
                 });
@@ -267,14 +332,13 @@ impl List {
         let owner = self.owner.clone();
         let id = row.route.id.clone();
         let data = self.results.clone();
-        let details = Button::new(format!("details-{id}"))
-            .ghost()
-            .p_0()
+        let origin = self
+            .origin
+            .as_ref()
+            .filter(|(route, _)| *route == id)
+            .map(|(_, handle)| handle);
+        let details = route_button(format!("details-{id}"), &row, origin, window, cx)
             .accessibility_label(format!("View {} {}", row.title, row.subtitle))
-            .when_some(
-                self.origin.as_ref().filter(|(route, _)| *route == id),
-                |b, (_, handle)| b.track_focus(handle),
-            )
             .on_click(move |_, window, cx| {
                 let _ = owner.update(cx, |v, cx| {
                     if v.selection.current(&data) {
@@ -298,20 +362,21 @@ impl List {
             .aria_position_in_set(position + 1)
             .aria_size_of_set(self.results.matches.rows.len())
             .flex()
-            .when(checked, |el| el.bg(rgb(0xedf4e9)));
+            .when(checked, |el| el.bg(rgb(SOFT)));
         if self.grid {
+            let extra = if self.columns.compact { 15. } else { 0. };
             return item
                 .h(px(self.height - 14.))
                 .flex_1()
                 .min_w_0()
                 .flex_col()
                 .relative()
-                .rounded(px(16.))
+                .rounded(px(14.))
                 .overflow_hidden()
                 .border_1()
                 .border_color(rgb(if checked { PINE } else { RULE }))
                 .child(
-                    details.w_full().h(px(self.height - 60.)).child(
+                    details.w_full().h(px(self.height - 56. - extra)).child(
                         div()
                             .size_full()
                             .flex()
@@ -335,7 +400,7 @@ impl List {
                             .child(
                                 div()
                                     .flex_none()
-                                    .h(text_units(64.))
+                                    .h(text_units(56.))
                                     .px(px(16.))
                                     .flex()
                                     .items_center()
@@ -371,35 +436,44 @@ impl List {
                 .child(
                     div()
                         .px(px(16.))
-                        .h(px(44.))
+                        .h(px(40. + extra))
                         .flex()
                         .items_center()
-                        .gap(px(16.))
+                        .gap(px(10.))
                         .font_weight(FontWeight::BOLD)
-                        .child(row.distance.to_owned())
-                        .child(row.ascent.to_owned())
-                        .child(div().flex_1().min_w_0().h(px(24.)).child(drawing(
-                            row.profile,
-                            true,
-                            false,
-                        ))),
+                        .child(div().flex_1().min_w_0().child(row.distance.to_owned()))
+                        .child(
+                            div()
+                                .id(format!("grid-ascent-{}", row.route.id))
+                                .test_support()
+                                .flex_1()
+                                .min_w_0()
+                                .child(row.ascent.to_owned()),
+                        )
+                        .child(
+                            div()
+                                .w(gpui_kit::relative(0.32))
+                                .min_w_0()
+                                .h(px(24.))
+                                .child(drawing(row.profile, true, false)),
+                        ),
                 )
                 .child(
                     div()
                         .absolute()
                         .left(px(12.))
-                        .top(px(12.))
-                        .bg(rgb(PAPER))
-                        .rounded(px(6.))
-                        .p(px(4.))
-                        .child(select),
+                        .top(px(8.))
+                        .h(px(40.))
+                        .flex()
+                        .items_center()
+                        .child(div().bg(rgb(PAPER)).rounded(px(6.)).p(px(4.)).child(select)),
                 )
                 .child(
                     div()
                         .absolute()
                         .right(px(8.))
                         .top(px(8.))
-                        .bg(rgb(PAPER))
+                        .when(checked, |el| el.bg(rgb(PAPER)))
                         .rounded_full()
                         .child(favorite),
                 );
@@ -442,65 +516,142 @@ impl List {
 }
 
 impl Library {
+    pub(super) fn select_all(&self, results: &Rc<Results>, cx: &Context<Self>) -> Checkbox {
+        let count = results.matches.rows.len();
+        let selected = self.selection.ids();
+        let data = results.clone();
+        Checkbox::new("select-all")
+            .accessibility_label("Select all matching routes")
+            .checked(selected.len() == count)
+            .indeterminate(!selected.is_empty() && selected.len() < count)
+            .on_change(cx.listener(move |view, checked: &bool, _, cx| {
+                if view.selection.select_all(&data, *checked) {
+                    view.dismiss_undo(cx);
+                    cx.notify();
+                }
+            }))
+    }
+
     pub(super) fn list(&self, width: f32, cx: &Context<Self>) -> impl IntoElement {
         let area = div().flex_1().min_h_0().flex().flex_col();
         let service = self.controller.read(cx);
         let data = self.results.as_ref();
         let Some(results) = data.filter(|data| !data.matches.rows.is_empty()) else {
-            let message = match data {
-                None if service.error.is_some() => "Couldn’t open the library. Try again.",
-                None => "Opening library…",
-                Some(_)
-                    if (self.query.near || self.query.base == "near")
-                        && service
-                            .snapshot()
-                            .is_some_and(|s| s.preferences.home.is_none()) =>
-                {
-                    "Set a home location in Settings to see nearby routes."
-                }
-                Some(data) if data.index.snapshot.inventory.refreshed.is_none() => {
-                    "No downloads available. Refresh to load your Komoot library."
-                }
-                Some(data) if data.index.snapshot.inventory.routes.is_empty() => {
-                    "Save a planned route in Komoot, then choose Refresh."
-                }
-                Some(_) if self.query != super::blank(&self.query.base) => {
-                    "No matching routes. Clear the search or reset your filters."
-                }
-                Some(_) if self.query.base == "favorites" => {
-                    "Pick a heart in All routes to add a favorite."
-                }
-                Some(data) if data.index.shelf(&self.query.base).archived => {
-                    "No archived routes in this collection."
-                }
-                Some(_) => "No routes in this collection.",
+            let filtered = self.query != super::blank(&self.query.base);
+            let needs_home = (self.query.near || self.query.base == "near")
+                && !self.empty_inventory()
+                && service
+                    .snapshot()
+                    .is_some_and(|s| s.preferences.home.is_none());
+            let (heading, message) = match data {
+                None if service.error.is_some() => (
+                    "Couldn’t open the library",
+                    "Try again to reload your routes.",
+                ),
+                None => ("Opening library", ""),
+                Some(data) if data.index.snapshot.inventory.refreshed.is_none() => (
+                    "Connected to Komoot",
+                    "Refresh to load your planned routes. This only reads Komoot. You can set up AI later.",
+                ),
+                Some(_) if self.empty_inventory() => (
+                    "No planned routes yet",
+                    "Save a route in Komoot, then refresh your library to see it here.",
+                ),
+                Some(_) if needs_home => (
+                    "Choose a home location",
+                    "Choose a town or coordinates to find routes that pass nearby.",
+                ),
+                Some(_) if filtered => (
+                    "No matching routes",
+                    "Try another search or clear the filters in this collection.",
+                ),
+                Some(_) if self.query.base == "favorites" => (
+                    "No favorites yet",
+                    "Pick a heart in All routes to add a favorite.",
+                ),
+                Some(data) if data.index.shelf(&self.query.base).archived => (
+                    "No archived routes",
+                    "Archived routes stay in Komoot and are excluded from updates.",
+                ),
+                Some(_) => (
+                    "No routes in this collection",
+                    "Choose another collection or return to All routes.",
+                ),
             };
-            return area
+            let mut content = div()
+                .flex()
+                .flex_col()
                 .items_center()
-                .justify_center()
-                .text_color(rgb(SLATE))
+                .text_center()
+                .gap(px(12.))
+                .py(px(20.))
+                .child(
+                    div()
+                        .id("empty-heading")
+                        .test_support()
+                        .role(Role::Heading)
+                        .aria_label(heading)
+                        .text_size(text_units(26.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(heading),
+                )
                 .child(
                     div()
                         .id("empty")
                         .test_support()
                         .role(Role::Status)
                         .aria_label(message)
+                        .text_color(rgb(SLATE))
                         .child(message),
                 );
+            let actions = div()
+                .flex()
+                .flex_wrap()
+                .justify_center()
+                .gap(px(12.))
+                .when(needs_home, |el| {
+                    el.child(
+                        Button::new("home-settings")
+                            .main_action()
+                            .label("Choose home")
+                            .disabled(service.busy || service.revoking)
+                            .on_click(cx.listener(|v, _, w, cx| v.setup_home(w, cx))),
+                    )
+                })
+                .when(filtered && data.is_some(), |el| {
+                    el.child(
+                        Button::new("clear-filters")
+                            .secondary_action()
+                            .label("Clear search and filters")
+                            .on_click(cx.listener(|v, _, w, cx| {
+                                v.reset_query(&v.query.base.clone(), w, cx)
+                            })),
+                    )
+                })
+                .when(self.query.base != "all", |el| {
+                    el.child(
+                        Button::new("all-routes")
+                            .inline_action()
+                            .label("Back to all routes")
+                            .on_click(cx.listener(|v, _, w, cx| {
+                                v.sort = 0;
+                                v.reset_query("all", w, cx)
+                            })),
+                    )
+                });
+            content = content.child(actions);
+            return area.child(
+                div()
+                    .id("empty-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(content.pt(px(48.))),
+            );
         };
         let columns = Columns::new(width, text_scale(cx));
         let count = results.matches.rows.len();
         let selected = self.selection.ids().clone();
-        let data = results.clone();
-        let select = Checkbox::new("select-all")
-            .accessibility_label("Select all matching routes")
-            .checked(selected.len() == count)
-            .indeterminate(!selected.is_empty() && selected.len() < count)
-            .on_change(cx.listener(move |view, checked: &bool, _, cx| {
-                if view.selection.select_all(&data, *checked) {
-                    cx.notify();
-                }
-            }));
         let list = List {
             owner: cx.weak_entity(),
             origin: self.position.origin.clone(),
@@ -517,14 +668,14 @@ impl Library {
         let rows = uniform_list(
             if self.grid { "cards" } else { "rides" },
             count.div_ceil(cols),
-            move |range, _, _| {
+            move |range, window, cx| {
                 range
                     .map(|i| {
                         let start = i * cols;
                         let mut line = div().w_full().h(px(list.height)).flex().gap(px(14.));
                         for j in start..start + cols {
                             line = if j < count {
-                                line.child(list.row(j))
+                                line.child(list.row(j, window, cx))
                             } else {
                                 line.child(div().flex_1())
                             };
@@ -536,7 +687,11 @@ impl Library {
         )
         .track_scroll(&self.position.scroll)
         .size_full();
-        area.child(columns.header(select, self.grid, count)).child(
+        area.when(!self.grid, |area| {
+            area.child(columns.header(self.select_all(results, cx)))
+        })
+        .when(self.grid, |area| area.pt(px(4.)))
+        .child(
             div()
                 .id("list-area")
                 .test_support()

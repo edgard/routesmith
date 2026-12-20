@@ -345,25 +345,31 @@ impl Job<'_> {
         if self.stopped() {
             return Ok(None);
         }
-        if let Some(update) = request {
+        let changed = request.is_some_and(|update| {
             // Validate the full selected set before fetching any paid evidence.
             let selected = |r: &&Route| update.ids.contains(&r.id);
-            let before = launch
+            let mut before = launch
                 .inventory
                 .routes
                 .iter()
                 .filter(selected)
                 .map(|r| (&r.id, r))
                 .collect::<std::collections::BTreeMap<_, _>>();
-            let fresh = routes
-                .iter()
-                .filter(selected)
-                .map(|r| (&r.id, r))
-                .collect::<std::collections::BTreeMap<_, _>>();
-            if before != fresh {
-                return Err("Selected routes changed on Komoot. Refresh and select again.".into());
-            }
-        }
+            let changed = routes.iter().filter(selected).any(|fresh| {
+                let Some(cached) = before.remove(&fresh.id) else {
+                    return true;
+                };
+                // Older downloads lack elevation evidence. Compare every other field on repair.
+                if cached.elevation_fingerprint.is_none() && fresh.elevation_fingerprint.is_some() {
+                    let mut repaired = cached.clone();
+                    repaired.elevation_fingerprint = fresh.elevation_fingerprint;
+                    repaired != *fresh
+                } else {
+                    cached != fresh
+                }
+            });
+            changed || !before.is_empty()
+        });
         if auto || routes != launch.inventory.routes || launch.inventory.refreshed.is_none() {
             writer.write(
                 &launch.account,
@@ -375,6 +381,10 @@ impl Job<'_> {
             )?;
         }
         let pending = analysis::observe(store, writer, &launch.account)?;
+        // Keep the discovery result, but never transfer approval to a changed route.
+        if changed {
+            return Err(UPDATE_CHANGED.into());
+        }
         let fresh = self.app.snapshot()?.ok_or(STALE)?;
         if fresh.account != launch.account || fresh.preferences != *prefs {
             return Err(STALE.into());
@@ -396,6 +406,7 @@ impl Job<'_> {
         let mut changes = vec![];
         let active = request.map_or(active, |u| u.ids.len());
         if editing {
+            self.update("Analysis", 0, active);
             changes = analysis::evaluate(
                 store,
                 writer,
@@ -431,7 +442,8 @@ impl Job<'_> {
             usage.status = "unchanged".into();
             return Ok(None);
         }
-        let plan = mutations::prepare_automatic(store, &rechecked, usage, changes, removals)?;
+        let plan =
+            mutations::prepare_automatic(store, &rechecked, usage, request, changes, removals)?;
         self.dispatch(writer, &rechecked, plan, usage).map(Some)
     }
 }

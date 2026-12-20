@@ -17,12 +17,13 @@ pub(super) struct Review {
     account: String,
     snapshot: std::sync::Weak<Snapshot>,
     scope: Option<routesmith_application::RouteUpdate>,
+    analysis_id: Option<String>,
     queue: Vec<usize>,
     pairs: Vec<Pair>,
     drafts: HashMap<String, Draft>,
     // A comparison can sit on top of Review. Preserve both the route ID and
     // the scroll position while the rider reads the two copies.
-    route: Option<String>,
+    pub(super) route: Option<String>,
     pair: Option<Pair>,
     origin: Option<Return>,
     pub trigger: Option<FocusHandle>,
@@ -87,12 +88,18 @@ impl Choices {
 }
 
 impl Review {
+    pub(super) fn has_more(r: &Route, s: &Suggestion) -> bool {
+        let [title, description, stops] = Choices::available(r, s).selected;
+        stops || (title && (description || s.alternate.is_some()))
+    }
+
     pub(super) fn scope_update(
         &mut self,
-        scope: Option<routesmith_application::RouteUpdate>,
+        scope: Option<(routesmith_application::RouteUpdate, &str)>,
         snapshot: &Arc<Snapshot>,
     ) {
-        self.scope = scope;
+        (self.scope, self.analysis_id) =
+            scope.map(|(request, id)| (request, id.to_owned())).unzip();
         self.snapshot = Default::default();
         self.reconcile(snapshot);
     }
@@ -197,6 +204,13 @@ impl Review {
         )
     }
 
+    pub(super) fn can_advance_after(&self, edited: &str, s: &Snapshot) -> bool {
+        self.editing()
+            && self
+                .position(s)
+                .is_some_and(|at| self.route.as_deref() != Some(edited) || at + 1 < self.len())
+    }
+
     fn position(&self, s: &Snapshot) -> Option<usize> {
         let id = self.route.as_ref()?;
         self.queue
@@ -206,6 +220,11 @@ impl Review {
 
     pub(super) fn editing(&self) -> bool {
         self.route.is_some() && self.pair.is_none()
+    }
+
+    pub(super) fn pair_position(&self) -> Option<usize> {
+        let pair = self.pair.as_ref()?;
+        self.pairs.iter().position(|p| p == pair)
     }
 
     pub(super) fn comparing(&self) -> bool {
@@ -364,5 +383,27 @@ impl Library {
             return true;
         }
         false
+    }
+}
+
+impl Library {
+    pub(super) fn after_save(&mut self, edited: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.review.editing() {
+            return;
+        }
+        if self.review.route.as_deref() != Some(edited) {
+            w.focus(&self.review.origin.as_ref().unwrap().queue, cx);
+            return;
+        }
+        let next = self
+            .review
+            .position(self.controller.read(cx).snapshot().unwrap())
+            .unwrap_or_default()
+            + 1;
+        if next < self.review.len() {
+            self.queue_entry(next, w, cx);
+        } else {
+            self.back_from_review(w, cx);
+        }
     }
 }

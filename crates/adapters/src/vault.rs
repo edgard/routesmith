@@ -13,21 +13,50 @@ const UNVERIFIED: &str = "Secure storage could not verify the change. Reconnect 
 const INVALID: &str = "Check the service, account and HTTPS address.";
 static UNATTENDED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::LOCKED;
+    use std::sync::Mutex;
+
+    // The file-based Keychain interaction flag can affect other threads.
+    pub(super) static ACCESS: Mutex<()> = Mutex::new(());
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecKeychainGetUserInteractionAllowed(allow: *mut u8) -> i32;
+        fn SecKeychainSetUserInteractionAllowed(allow: u8) -> i32;
+    }
+
+    pub(super) fn set(allow: u8) -> Result<(), String> {
+        // SAFETY: Security.framework takes a Boolean by value.
+        match unsafe { SecKeychainSetUserInteractionAllowed(allow) } {
+            0 => Ok(()),
+            _ => Err(LOCKED.into()),
+        }
+    }
+
+    pub(super) fn quiet<T>(read: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let _guard = ACCESS.lock().map_err(|_| LOCKED)?;
+        let mut allowed = 0;
+        // SAFETY: allowed is valid writable storage for a Boolean.
+        if unsafe { SecKeychainGetUserInteractionAllowed(&mut allowed) } != 0 {
+            return Err(LOCKED.into());
+        }
+        if allowed == 0 {
+            return read();
+        }
+        set(0)?;
+        let result = read();
+        set(allowed)?;
+        result
+    }
+}
+
 /// One-way mode for the private worker process. Any provider reads from helper
 /// threads must also be non-interactive. The desktop never enables this mode.
 pub fn unattended() -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    {
-        #[link(name = "Security", kind = "framework")]
-        unsafe extern "C" {
-            fn SecKeychainSetUserInteractionAllowed(allow: u8) -> i32;
-        }
-        // SAFETY: Security.framework takes a Boolean by value. Deny access
-        // altogether if non-interactive operation could not be established.
-        if unsafe { SecKeychainSetUserInteractionAllowed(0) } != 0 {
-            return Err(LOCKED.into());
-        }
-    }
+    macos::set(0)?;
     UNATTENDED.store(true, Ordering::SeqCst);
     Ok(())
 }
@@ -61,7 +90,21 @@ fn read_slot(slot: &str) -> Result<Option<String>, String> {
             String::from_utf8(item.get_secret().map_err(|_| LOCKED)?).map_err(|_| UNVERIFIED)?;
         return validate_secret(secret).map(Some);
     }
-    Entry::new(SERVICE, slot).map_err(|_| LOCKED)?.read()
+    let entry = Entry::new(SERVICE, slot).map_err(|_| LOCKED)?;
+    #[cfg(target_os = "macos")]
+    return macos::quiet(|| entry.read()).map_err(|message| {
+        if message != LOCKED || UNATTENDED.load(Ordering::SeqCst) {
+            return message;
+        }
+        let service = match slot.split('/').next() {
+            Some("ai") => "AI",
+            Some("nextgis") => "NextGIS",
+            _ => "Komoot",
+        };
+        format!("Keychain access required for {service}. Open Settings → Connections and choose Check for {service}.")
+    });
+    #[cfg(not(target_os = "macos"))]
+    entry.read()
 }
 
 fn validate_secret(secret: String) -> Result<String, String> {
@@ -115,6 +158,8 @@ fn replace(entry: &impl Credential, value: &str) -> Result<(), String> {
     if value.chars().any(char::is_control) {
         return Err("The key contains control characters.".into());
     }
+    #[cfg(target_os = "macos")]
+    let _guard = macos::ACCESS.lock().map_err(|_| LOCKED)?;
     if entry.read()?.as_deref() != Some(value) {
         entry.write(value)?;
         if entry.read()?.as_deref() != Some(value) {
@@ -125,6 +170,8 @@ fn replace(entry: &impl Credential, value: &str) -> Result<(), String> {
 }
 
 fn erase(entry: &impl Credential) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let _guard = macos::ACCESS.lock().map_err(|_| LOCKED)?;
     entry.remove()?;
     if entry.read()?.is_some() {
         return Err(UNVERIFIED.into());
@@ -192,8 +239,18 @@ pub fn save_provider_key(
     replace(&provider_entry(account, provider, endpoint)?, key)
 }
 
-pub fn has_provider_key(account: &str, provider: &str, endpoint: &str) -> Result<bool, String> {
-    Ok(load_provider_key(account, provider, endpoint)?.is_some())
+/// Only an explicit Settings check may prompt for access to an existing item.
+pub fn check_credential(account: &str, service: &str, endpoint: &str) -> Result<bool, String> {
+    if UNATTENDED.load(Ordering::SeqCst) {
+        return Err(LOCKED.into());
+    }
+    let entry = match service {
+        "komoot" => komoot(account)?,
+        _ => provider_entry(account, service, endpoint)?,
+    };
+    #[cfg(target_os = "macos")]
+    let _guard = macos::ACCESS.lock().map_err(|_| LOCKED)?;
+    Ok(entry.read()?.is_some())
 }
 
 pub fn load_provider_key(

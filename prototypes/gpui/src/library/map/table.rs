@@ -1,7 +1,11 @@
 use super::*;
 use gpui_kit::{
     WeakEntity,
-    component::{checkbox::Checkbox, scroll::Scrollbar},
+    component::{
+        checkbox::Checkbox,
+        menu::{DropdownMenu, PopupMenuItem},
+        scroll::Scrollbar,
+    },
     uniform_list,
 };
 
@@ -9,7 +13,7 @@ pub(super) fn color(pos: usize) -> u32 {
     [MOSS, 0x855338, 0x5c4681, 0x146f80][pos % 4]
 }
 
-fn difference(data: &Results, i: usize, reference: usize) -> String {
+pub(in crate::library) fn difference(data: &Results, i: usize, reference: usize) -> String {
     let tracks = &data.index.snapshot.inventory.routes;
     let imperial = data.index.snapshot.preferences.imperial;
     let km = tracks[i].distance - tracks[reference].distance;
@@ -35,6 +39,10 @@ fn difference(data: &Results, i: usize, reference: usize) -> String {
     format!("{length}\n{gain}")
 }
 
+fn comparison_column() -> gpui_kit::Div {
+    div().w(px(206.)).min_w(text_units(176.)).flex_none()
+}
+
 struct Table {
     data: Rc<Results>,
     owner: WeakEntity<Library>,
@@ -48,7 +56,7 @@ struct Table {
 }
 
 impl Table {
-    fn row(&self, n: usize) -> impl IntoElement + use<> {
+    fn row(&self, n: usize, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
         let i = self.data.matches.rows[n];
         let row = self.data.index.row(i);
         let id = &row.route.id;
@@ -134,46 +142,46 @@ impl Table {
             )
             .child(
                 div().flex_1().min_w_0().pr(px(10.)).child(
-                    Button::new(format!("inspect-{id}"))
-                        .when(self.origin == Some(Origin::Row(n)), |b| {
-                            b.track_focus(&self.trigger)
-                        })
-                        .ghost()
-                        .p_0()
-                        .w_full()
-                        .h(text_units(56.))
-                        .accessibility_label(format!("Inspect {}", row.title))
-                        .tooltip(row.title.to_owned())
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_size(text_units(17.))
-                                        .font_weight(FontWeight::BOLD)
-                                        .child(row.title.to_owned()),
-                                )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_color(rgb(SLATE))
-                                        .child(row.subtitle.to_owned()),
-                                ),
-                        )
-                        .on_click(move |_, window, cx| {
-                            #[cfg(any(test, feature = "window-check"))]
-                            let _ = &guard;
-                            let _ = owner.update(cx, |v, cx| {
-                                if v.selection.current(&data) {
-                                    v.open_detail(Origin::Row(n), vec![i], window, cx);
-                                }
-                            });
-                        }),
+                    rows::route_button(
+                        format!("inspect-{id}"),
+                        &row,
+                        (self.origin == Some(Origin::Row(n))).then_some(&self.trigger),
+                        window,
+                        cx,
+                    )
+                    .w_full()
+                    .h(text_units(56.))
+                    .accessibility_label(format!("Inspect {}", row.title))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(text_units(17.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(row.title.to_owned()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_color(rgb(SLATE))
+                                    .child(row.subtitle.to_owned()),
+                            ),
+                    )
+                    .on_click(move |_, window, cx| {
+                        #[cfg(any(test, feature = "window-check"))]
+                        let _ = &guard;
+                        let _ = owner.update(cx, |v, cx| {
+                            if v.selection.current(&data) {
+                                v.open_detail(Origin::Row(n), vec![i], window, cx);
+                            }
+                        });
+                    }),
                 ),
             )
             .child(
@@ -194,40 +202,45 @@ impl Table {
             )
             .child(
                 div()
-                    .w(px(156.))
+                    .w(px(156. / text_scale(cx)))
                     .pr(px(16.))
                     .h(px(38.))
                     .child(rows::drawing(row.profile, true, false)),
             )
             .child(
-                div()
-                    .w(px(172.))
-                    .min_w(text_units(142.))
-                    .text_color(rgb(SLATE))
-                    .text_right()
-                    .pr(px(6.))
-                    .child(status),
-            )
-            .child(
-                Button::new(format!("reference-{id}"))
-                    .ghost()
-                    .icon(IconName::Target)
-                    .accessibility_label(format!("Use {} as reference", row.title))
-                    .tooltip("Use as reference")
-                    .toggled(reference)
-                    .disabled(!available)
-                    .when(reference, |b| b.bg(rgb(TINT)))
-                    .on_click(move |_, _, cx| prefer(cx)),
+                comparison_column()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(rgb(SLATE))
+                            .text_right()
+                            .pr(px(6.))
+                            .child(status),
+                    )
+                    .child(
+                        Button::new(format!("reference-{id}"))
+                            .ghost()
+                            .icon(IconName::Target)
+                            .accessibility_label(format!("Use {} as reference", row.title))
+                            .tooltip("Use as reference")
+                            .toggled(reference)
+                            .disabled(!available)
+                            .when(reference, |b| b.bg(rgb(TINT)))
+                            .on_click(move |_, _, cx| prefer(cx)),
+                    ),
             )
     }
 }
 
-pub(in crate::library) fn footer(large: bool) -> impl IntoElement + ParentElement {
+pub(in crate::library) fn footer() -> impl IntoElement + ParentElement + Styled {
     div()
         .id("footer")
         .test_support()
         .flex_none()
-        .h(px(if large { 84. } else { 72. }))
+        .h(px(84.))
         .flex()
         .items_center()
         .gap(px(12.))
@@ -248,16 +261,37 @@ impl Library {
         let count = p.rows.len();
         let tracks = p.available.len();
         let snapshot = &data.index.snapshot;
+        let shelf = data.index.shelf(&self.query.base);
         let pair = snapshot.pairs.iter().find_map(|pair| {
             let find = |id: &str| snapshot.inventory.routes.iter().position(|r| r.id == id);
             let rows = [find(&pair.keeper)?, find(&pair.copy)?];
-            (rows.iter().any(|i| p.shown.contains(i)) && self.review.has_pair(pair)).then_some(rows)
+            (!shelf.archived
+                && rows.iter().any(|i| p.shown.contains(i))
+                && self.review.has_pair(pair))
+            .then_some(rows)
         });
+        let other = if large
+            && text_scale(cx) == 1.
+            && self.selection.ids().is_empty()
+            && !shelf.archived
+        {
+            p.rows.iter().copied().find(|i| {
+                Some(*i) != p.reference
+                    && !pair.is_some_and(|rows| rows.contains(i))
+                    && p.shown.contains(i)
+                    && data.index.row(*i).title.chars().count() <= 22
+            })
+        } else {
+            None
+        };
         let mut status = format!("{} of {tracks} tracks shown", p.shown.len());
         if tracks < count {
             status.push_str(&format!(" · {} unavailable", count - tracks));
         }
-        let title = data.index.shelf(&self.query.base).label.clone();
+        let title = p.reference.filter(|_| !shelf.archived).map_or_else(
+            || shelf.label.clone(),
+            |i| data.index.row(i).title.to_string(),
+        );
         let vs = p
             .reference
             .map(|i| format!("vs. {}", data.index.row(i).title))
@@ -274,25 +308,71 @@ impl Library {
             stats: self.rows.clone(),
         };
         let scroll = &self.map.position.scroll;
-        let rows = uniform_list("map-rows", count, move |range, _, _| {
-            range.map(|n| table.row(n)).collect()
+        let rows = uniform_list("map-rows", count, move |range, window, cx| {
+            range.map(|n| table.row(n, window, cx)).collect()
         })
         .track_scroll(scroll)
         .size_full();
         let reference = p.reference;
+        let owner = cx.weak_entity();
+        let displayed = data.clone();
+        let picker = Button::new("compare-against")
+            .h(px(32.))
+            .w_full()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(rgb(RULE))
+            .accessibility_label(vs.clone())
+            .tooltip(vs.clone())
+            .child(div().flex_1().truncate().child(vs))
+            .child(Icon::new(IconName::ChevronDown).with_size(px(14.)))
+            .disabled(p.shown.len() < 2)
+            .dropdown_menu(move |mut menu, _, cx| {
+                let Some(view) = owner.upgrade() else {
+                    return menu;
+                };
+                let v = view.read(cx);
+                if !v.selection.current(&displayed) {
+                    return menu;
+                }
+                let panel = &v.map.panel;
+                for &i in panel.rows.iter().filter(|i| panel.shown.contains(i)) {
+                    let owner = owner.clone();
+                    let data = displayed.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(data.index.row(i).title.to_string())
+                            .checked(panel.reference == Some(i))
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |v, cx| {
+                                    if v.selection.current(&data) && v.map.panel.shown.contains(&i)
+                                    {
+                                        v.map.panel.show(Change::Reference, i, &data.index.geo);
+                                        cx.notify();
+                                    }
+                                });
+                            }),
+                    );
+                }
+                menu
+            });
         let service = self.controller.read(cx);
-        let message = if let Some(error) = &service.error {
-            error.clone()
-        } else if service.busy {
-            "Updating library…".into()
+        let message = if service.busy {
+            "Updating library".into()
         } else if let Some(text) = service.notice.as_ref().filter(|s| s.starts_with("Update ")) {
             text.clone()
-        } else if let Some([a, _]) = pair {
-            format!("{} has one exact copy.", data.index.row(a).title)
-        } else if reference.is_none() {
-            "Choose a track to inspect it.".into()
+        } else if shelf.archived {
+            "This view is for comparison only.".into()
+        } else if let Some(rows) = pair {
+            let i = if p.shown.contains(&rows[0]) {
+                rows[0]
+            } else {
+                rows[1]
+            };
+            format!("{} has an exact copy.", data.index.row(i).title)
+        } else if let Some(i) = reference {
+            format!("{} is the reference route.", data.index.row(i).title)
         } else {
-            "Map visibility leaves your Library selection unchanged.".into()
+            "Choose a track to inspect it.".into()
         };
         div()
             .flex_1()
@@ -334,17 +414,28 @@ impl Library {
                             .text_color(rgb(SLATE))
                             .child(status),
                     )
+                    .when(!self.selection.ids().is_empty(), |el| {
+                        el.child(
+                            div()
+                                .id("map-selected")
+                                .test_support()
+                                .role(Role::Label)
+                                .aria_label(format!("{} selected", self.selection.ids().len()))
+                                .font_weight(FontWeight::BOLD)
+                                .child(format!("{} selected", self.selection.ids().len())),
+                        )
+                    })
                     .child(
                         Button::new("refresh-map")
+                            .command()
                             .icon(IconName::RefreshCw)
                             .accessibility_label("Refresh")
                             .disabled(service.busy)
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                v.controller.update(cx, |c, cx| c.refresh(cx))
-                            })),
+                            .on_click(cx.listener(|v, _, _, cx| v.retry_read(cx))),
                     )
                     .child(
                         Button::new("show-all")
+                            .command()
                             .label("Show all")
                             .icon(IconName::Layers)
                             .disabled(
@@ -379,15 +470,8 @@ impl Library {
                             .min_w(text_units(76.))
                             .child(caption("ASCENT")),
                     )
-                    .child(div().w(px(156.)).child(caption("PROFILE")))
-                    .child(
-                        div()
-                            .w(px(206.))
-                            .min_w(text_units(176.))
-                            .truncate()
-                            .text_right()
-                            .child(vs),
-                    ),
+                    .child(div().w(px(156. / text_scale(cx))).child(caption("PROFILE")))
+                    .child(comparison_column().child(picker)),
             )
             .child(
                 div()
@@ -411,21 +495,20 @@ impl Library {
                     }),
             )
             .child(
-                footer(large)
+                footer()
+                    .when(pair.is_some(), |bar| {
+                        bar.gap(px(8.))
+                            .child(Icon::new(IconName::Copy).with_size(px(16.)))
+                    })
                     .child(
                         div()
                             .id("map-status")
-                            .flex_1()
+                            .flex_shrink(1.)
                             .min_w_0()
                             .max_h(px(64.))
                             .overflow_y_scroll()
                             .line_height(text_units(20.))
                             .child(message),
-                    )
-                    .when(
-                        !self.selection.ids().is_empty()
-                            && !data.index.shelf(&self.query.base).archived,
-                        |bar| bar.child(self.update_button(cx)),
                     )
                     .when_some(pair, |el, rows| {
                         el.child(
@@ -433,31 +516,60 @@ impl Library {
                                 .when(self.map.origin == Some(Origin::Copies), |b| {
                                     b.track_focus(&self.map.trigger)
                                 })
-                                .ghost()
-                                .icon(IconName::Copy)
+                                .inline_action()
                                 .label("Compare copies")
                                 .on_click(cx.listener(move |v, _, window, cx| {
                                     v.open_detail(Origin::Copies, rows.to_vec(), window, cx);
                                 })),
                         )
                     })
-                    .when_some(
-                        reference.filter(|_| !data.index.shelf(&self.query.base).archived),
-                        |el, i| {
-                            el.child(
-                                Button::new("review")
-                                    .when(self.map.origin == Some(Origin::Review), |b| {
-                                        b.track_focus(&self.map.trigger)
-                                    })
-                                    .primary()
-                                    .label("Review route")
-                                    .icon(IconName::ArrowRight)
-                                    .on_click(cx.listener(move |v, _, window, cx| {
-                                        v.open_detail(Origin::Review, vec![i], window, cx);
-                                    })),
-                            )
-                        },
-                    ),
+                    .child(div().flex_1())
+                    .when(!self.selection.ids().is_empty() && !shelf.archived, |bar| {
+                        bar.child(self.update_button(cx))
+                    })
+                    .when_some(other, |el, i| {
+                        el.child(
+                            Button::new("review-other")
+                                .secondary_action()
+                                .when(self.map.origin == Some(Origin::Other), |b| {
+                                    b.track_focus(&self.map.trigger)
+                                })
+                                .label(format!("Review {}", data.index.row(i).title))
+                                .child(Icon::new(IconName::ArrowRight).with_size(px(16.)))
+                                .on_click(cx.listener(move |v, _, w, cx| {
+                                    v.open_detail(Origin::Other, vec![i], w, cx)
+                                })),
+                        )
+                    })
+                    .when_some(reference.filter(|_| !shelf.archived), |el, i| {
+                        el.child(
+                            Button::new("review")
+                                .when(self.map.origin == Some(Origin::Review), |b| {
+                                    b.track_focus(&self.map.trigger)
+                                })
+                                .map(|b| {
+                                    if self.selection.ids().is_empty() {
+                                        b.main_action()
+                                    } else {
+                                        b.secondary_action()
+                                    }
+                                })
+                                .label(
+                                    if large
+                                        && self.selection.ids().is_empty()
+                                        && data.index.row(i).title.chars().count() <= 28
+                                    {
+                                        format!("Review {}", data.index.row(i).title)
+                                    } else {
+                                        "Review route".to_string()
+                                    },
+                                )
+                                .child(Icon::new(IconName::ArrowRight).with_size(px(16.)))
+                                .on_click(cx.listener(move |v, _, window, cx| {
+                                    v.open_detail(Origin::Review, vec![i], window, cx);
+                                })),
+                        )
+                    }),
             )
     }
 
@@ -520,6 +632,7 @@ impl Library {
                     .when(pair, |el| {
                         el.child(
                             Button::new(format!("trace-{pos}"))
+                                .inline_action()
                                 .label(if reference { "Reference" } else { "Compare" })
                                 .icon(IconName::Target)
                                 .disabled(reference)
@@ -574,18 +687,18 @@ impl Library {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .children(entries)
+                    .when(!self.review.comparing(), |el| el.children(entries))
                     .when(self.review.comparing(), |el| {
-                        el.child(self.duplicate_info(&data, &p.rows))
+                        el.child(self.duplicate_info(&data, &p.rows, cx))
                     })
                     .children(detail),
             )
             .when(self.review.comparing(), |el| {
-                el.child(self.duplicate_footer(large, cx))
+                el.child(self.duplicate_footer(cx))
             })
             .when(!self.review.comparing(), |el| {
                 el.child(
-                    footer(large)
+                    footer()
                         .child(if pair {
                             "Duplicates · Read-only comparison"
                         } else {
@@ -594,7 +707,7 @@ impl Library {
                         .child(div().flex_1())
                         .child(
                             Button::new("return-map")
-                                .primary()
+                                .main_action()
                                 .label("Back to Map")
                                 .on_click(cx.listener(Self::back_to_map)),
                         ),

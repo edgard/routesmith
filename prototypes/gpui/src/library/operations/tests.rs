@@ -98,10 +98,38 @@ fn nine_step_offline_workflow(cx: &mut TestAppContext) {
     route.revision.clone_from(&river(&edited).revision);
     assert_eq!(edited.inventory.routes, expected);
 
-    p.click("History", cx);
+    click(&p, "result-history", cx);
     p.check(cx, |w, _| {
-        assert_eq!(w.find(format!("run-{}", run.id)).focused(), Some(true))
+        assert_eq!(w.find(format!("run-{}", run.id)).focused(), Some(true));
+        assert!(w.try_find("restore-scope").is_none());
+        assert!(w.find("back-library").visible());
+        assert!(w.find("restore").visible());
+        assert!(w.find("history-compare").visible());
     });
+    click(&p, "show-changes", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("restore-scope").label(),
+            Some("Restore 1 field on 1 route")
+        );
+        assert_eq!(
+            w.find("Route · 1000").label(),
+            Some("River meadows · Route 1000")
+        );
+    });
+    click(&p, "Field · title", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("restore-scope").label(),
+            Some("Choose fields and routes to restore")
+        );
+        assert!(w.try_find("restore").is_none());
+        assert_eq!(
+            w.find("status").label(),
+            Some("Select at least one route and field to restore.")
+        );
+    });
+    click(&p, "Field · title", cx);
     click(&p, "restore", cx);
     p.check(cx, |w, cx| {
         let c = p.view.read(cx).controller.read(cx);
@@ -121,6 +149,7 @@ fn nine_step_offline_workflow(cx: &mut TestAppContext) {
         assert_eq!(w.find("cancel-change").focused(), Some(true));
         w.click("confirm-change", cx);
     });
+    click(&p, "result-done", cx);
     let restored = snapshot(&p, cx);
     assert_eq!(restored.history.len(), 3);
     let restore = &restored.history[0];
@@ -130,7 +159,12 @@ fn nine_step_offline_workflow(cx: &mut TestAppContext) {
     );
     assert_eq!(restore.changes[0].status, "applied");
     p.check(cx, |w, _| {
-        assert_eq!(w.find(format!("run-{}", restore.id)).focused(), Some(true))
+        assert_eq!(w.find(format!("run-{}", restore.id)).focused(), Some(true));
+        assert_eq!(
+            w.find("status").label(),
+            Some("Route IDs, tracks and visibility stayed the same.")
+        );
+        assert!(w.find("source-run").visible());
     });
     let mut expected = before.inventory.routes.clone();
     expected
@@ -140,7 +174,7 @@ fn nine_step_offline_workflow(cx: &mut TestAppContext) {
         .revision
         .clone_from(&river(&restored).revision);
     assert_eq!(restored.inventory.routes, expected);
-    p.click("Library", cx);
+    p.click("All routes, 9", cx);
     p.click("History", cx);
     p.check(cx, |w, cx| {
         assert_eq!(w.find("run-id").label(), Some(restore.id.as_str()));
@@ -168,7 +202,7 @@ fn nine_step_offline_workflow(cx: &mut TestAppContext) {
     p.check(cx, |w, _| {
         assert_eq!(w.find("run-id").label(), Some(run.id.as_str()))
     });
-    p.click("Library", cx);
+    p.click("All routes, 9", cx);
     for id in ["update", "submit-update"] {
         click(&p, id, cx);
     }
@@ -191,7 +225,7 @@ fn update_prompts_once_and_never_uses_daily_deletion_permission(cx: &mut TestApp
     for id in [
         "grant",
         "confirm-change",
-        "Library",
+        "shelf-all",
         "select-all",
         "update",
         "update-auto",
@@ -211,10 +245,15 @@ fn update_prompts_once_and_never_uses_daily_deletion_permission(cx: &mut TestApp
         "update-title",
         "update-description",
         "update-stops",
-        "submit-update",
     ] {
         click(&p, id, cx);
     }
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("update-review").disabled(), Some(true));
+        assert_eq!(w.find("update-auto").disabled(), Some(true));
+        assert_eq!(w.find("submit-update").label(), Some("Check 9 routes"));
+    });
+    click(&p, "submit-update", cx);
     let after = snapshot(&p, cx);
     let run = &after.history[0];
     assert_eq!(
@@ -227,14 +266,34 @@ fn update_prompts_once_and_never_uses_daily_deletion_permission(cx: &mut TestApp
         ),
         (9, 1, 0, 0, 0)
     );
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("sheet-heading").label(),
+            Some("Route check complete")
+        )
+    });
     assert_eq!(after.inventory.routes, before.inventory.routes);
     assert_eq!(after.preferences, before.preferences);
-    for id in ["update", "update-auto", "submit-update"] {
+    for id in ["result-done", "update", "update-auto", "submit-update"] {
         click(&p, id, cx);
     }
     let done = snapshot(&p, cx);
-    assert!(done.policy.enabled && done.history[0].updated > 0);
+    assert!(done.policy.enabled && done.history[0].updated > 1);
     assert_eq!(done.history[0].deleted, 0);
+    click(&p, "result-history", cx);
+    p.check(cx, |w, _| {
+        assert!(w.try_find("restore").is_none());
+        assert_eq!(
+            w.find("show-changes").label(),
+            Some("Choose what to restore")
+        );
+        assert_eq!(
+            w.find("back-library").bounds().right(),
+            w.find("footer").bounds().right()
+        );
+    });
+    click(&p, "show-changes", cx);
+    p.check(cx, |w, _| assert!(w.find("restore").visible()));
     assert!(done.inventory.routes.iter().any(|r| r.id == "994"));
     click(&p, "Settings", cx);
     p.scroll_updates(cx);
@@ -253,7 +312,6 @@ fn an_interrupted_run_opens_in_history_and_check_status_only_reads_back(cx: &mut
         p.click("Update preferences", cx);
         p.click("Route titles", cx);
         p.click("Stops", cx);
-        click(&p, "save-settings", cx);
         let start = snapshot(&p, cx);
         assert!(
             start.synthetic && std::path::Path::new(&start.data).starts_with(std::env::temp_dir())
@@ -281,7 +339,7 @@ fn an_interrupted_run_opens_in_history_and_check_status_only_reads_back(cx: &mut
                 .update(cx, Controller::reopen)
         });
         for id in [
-            "Library",
+            "shelf-all",
             "select-all",
             "update",
             "update-auto",
@@ -304,7 +362,8 @@ fn an_interrupted_run_opens_in_history_and_check_status_only_reads_back(cx: &mut
         click(&p, "open-run", cx);
         p.check(cx, |w, cx| {
             assert_eq!(w.find("run-id").label(), Some(run.id.as_str()));
-            w.click("check-status", cx);
+            assert!(w.find("verify-now").visible());
+            w.click("verify-now", cx);
         });
         let checked = snapshot(&p, cx);
         assert_eq!(checked.history.len(), 1);
@@ -321,6 +380,7 @@ fn an_interrupted_run_opens_in_history_and_check_status_only_reads_back(cx: &mut
             updated
         );
         if updated == 1 {
+            click(&p, "show-changes", cx);
             click(&p, "restore", cx);
             p.check(cx, |w, cx| {
                 assert_eq!(w.find("cancel-change").focused(), Some(true));
@@ -366,8 +426,12 @@ fn compact_history_and_library_actions_fit_the_smallest_window(cx: &mut TestAppC
                 status.top() >= footer.top() && status.bottom() <= footer.bottom(),
                 "{status:?} {footer:?}"
             );
-            let actions = w.find("organize").bounds();
-            assert!(actions.right() <= footer.right() && actions.left() >= status.right());
+            let actions = w.find("selection-actions").bounds();
+            assert!(
+                actions.left() >= status.right()
+                    && actions.right() <= w.find("update").bounds().left()
+            );
+            assert!(actions.top() >= footer.top() && actions.bottom() <= footer.bottom());
             assert!(
                 w.find("update").bounds().right() <= footer.right()
                     && w.try_find("review").is_none()
@@ -382,6 +446,30 @@ fn compact_history_and_library_actions_fit_the_smallest_window(cx: &mut TestAppC
             assert_eq!(w.find("footer").bounds().bottom(), px(height));
         });
     }
+}
+
+#[gpui_kit::test]
+fn history_explains_a_checks_only_update(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for id in [
+        "select-all",
+        "update",
+        "update-title",
+        "update-description",
+        "update-stops",
+        "submit-update",
+        "result-history",
+    ] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("status").label(),
+            Some("No changes were sent to Komoot.")
+        );
+        assert!(w.try_find("restore").is_none());
+    });
 }
 
 #[gpui_kit::test]
@@ -404,6 +492,11 @@ fn one_route_review_never_inherits_cached_fields_or_other_routes(cx: &mut TestAp
     }
     p.check(cx, |w, cx| {
         assert_eq!(w.find("queue").label(), Some("Selected · 1 of 1"));
+        assert!(w.try_find("review-next").is_none());
+        assert_eq!(
+            w.find("review-skip").bounds().size.height,
+            gpui_kit::px(48.)
+        );
         assert!(w.try_find("review-title").is_none() && w.try_find("review-stop").is_none());
         assert_eq!(w.find("review-description").checked(), Some(true));
         assert_eq!(p.view.read(cx).review.len(), 1);
@@ -416,6 +509,9 @@ fn one_route_review_never_inherits_cached_fields_or_other_routes(cx: &mut TestAp
     for id in ["review-apply", "confirm-change"] {
         click(&p, id, cx);
     }
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("result-next").label(), Some("Back to library"))
+    });
     let done = snapshot(&p, cx);
     assert_eq!(done.history[0].changes.len(), 1);
     let change = &done.history[0].changes[0];
@@ -431,8 +527,7 @@ fn filtered_select_all_uses_saved_defaults_without_expanding_the_scope(cx: &mut 
         "update-preferences",
         "Apply automatically",
         "Route titles",
-        "save-settings",
-        "Library",
+        "shelf-all",
     ] {
         click(&p, id, cx);
     }
@@ -442,7 +537,7 @@ fn filtered_select_all_uses_saved_defaults_without_expanding_the_scope(cx: &mut 
             && !saved.preferences.titles
             && saved.history.is_empty()
     );
-    p.click("Gravel under 50 km, 2", cx);
+    p.click("No folder, 2", cx);
     for id in ["select-all", "Grid", "update"] {
         click(&p, id, cx);
     }
@@ -482,8 +577,289 @@ fn changed_selection_cannot_confirm_the_open_update(cx: &mut TestAppContext) {
         cx.notify();
     });
     p.check(cx, |w, cx| {
-        assert_eq!(w.find("submit-update").disabled(), Some(true));
-        w.press("escape", cx);
+        assert!(w.try_find("submit-update").is_none());
+        assert_eq!(
+            w.find("sheet-heading").label(),
+            Some("Review your selection")
+        );
+        w.click("recheck-selection", cx);
     });
     assert!(snapshot(&p, cx).history.is_empty());
+}
+
+#[gpui_kit::test]
+fn progress_floats_without_moving_content_or_taking_focus(cx: &mut TestAppContext) {
+    for (width, height, scale) in [(1440., 940., 1.), (860., 560., 1.5)] {
+        let p = Preview::open(width, height, cx);
+        cx.update(|cx| set_text_scale(scale, cx));
+        let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+        let mut before = None;
+        p.check(cx, |w, cx| {
+            w.press("/", cx);
+            before = Some(w.find("cover").bounds());
+        });
+        controller.update(cx, |c, cx| {
+            c.busy = true;
+            c.progress = Some(routesmith_application::Progress {
+                account: "test".into(),
+                job: "sync".into(),
+                sequence: 1,
+                completed: 2,
+                total: 71,
+                finished: false,
+                failed: false,
+                phase: "Updating routes".into(),
+                verified: 1,
+            });
+            cx.notify();
+        });
+        p.check(cx, |w, _| {
+            let cover = w.find("cover").bounds();
+            assert_eq!(Some(cover), before);
+            assert_eq!(w.find("search").focused(), Some(true));
+            let card = w.find("activity-card").bounds();
+            assert!(card.bottom() <= cover.bottom());
+            let progress = w.find("activity-progress").bounds();
+            let expected = (f32::from(card.size.width) - 34.) * 2. / 71.;
+            assert!((f32::from(progress.size.width) - expected).abs() < 1.);
+            assert!(progress.bottom() <= w.find("stop").bounds().top());
+            let heading = w.find("heading").bounds();
+            let totals = w.find("totals").bounds();
+            assert!(
+                card.left() >= heading.right(),
+                "{width} {card:?} {heading:?} {totals:?}"
+            );
+            assert!(card.bottom() <= totals.top() || card.left() >= totals.right());
+            assert!(w.find("stop").bounds().right() <= card.right());
+            if let Some(menu) = w.try_find("browse") {
+                assert!(card.right() <= menu.bounds().left());
+            }
+        });
+        controller.update(cx, |c, cx| {
+            let progress = c.progress.as_mut().unwrap();
+            progress.phase = "Discovery".into();
+            progress.verified = 0;
+            cx.notify();
+        });
+        p.check(cx, |w, _| {
+            let status = w.find("activity");
+            let activity = status.label().unwrap();
+            assert!(activity.starts_with("Checking library") && activity.ends_with("2 of 71"));
+        });
+        controller.update(cx, |c, cx| {
+            c.busy = false;
+            c.progress = None;
+            cx.notify();
+        });
+        p.check(cx, |w, _| {
+            assert!(w.try_find("activity-card").is_none());
+            assert_eq!(Some(w.find("cover").bounds()), before);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn update_rechecks_komoot_after_failed_refresh_without_a_separate_retry(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+    controller.update(cx, |c, _| c.fail_next_refresh());
+    for id in ["refresh", "dismiss", "select-1000"] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, _| {
+        assert!(w.try_find("retry").is_none());
+        assert_eq!(w.find("status").label(), Some("Offline · 1 selected"));
+    });
+    for id in ["update", "update-title", "update-stops", "submit-update"] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, cx| {
+        assert!(p.view.read(cx).ops.refresh_error.is_none());
+        assert_eq!(w.find("review-apply").label(), Some("Apply 1 edit"));
+    });
+    for id in ["review-apply", "confirm-change"] {
+        click(&p, id, cx);
+    }
+    let done = snapshot(&p, cx);
+    assert_eq!(done.history.len(), 2);
+    assert_eq!(done.history[0].updated, 1);
+    assert_eq!(done.history[0].changes[0].field, "description");
+}
+
+#[gpui_kit::test]
+fn changed_route_reopens_choices_without_replaying_update(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    click(&p, "select-1000", cx);
+    let request = routesmith_application::RouteUpdate {
+        ids: ["1000".into()].into(),
+        fields: [false, true, false],
+        automatic: true,
+    };
+    p.update(cx, |w, cx| {
+        p.view.update(cx, |v, cx| {
+            v.open_update(
+                Some((request, routesmith_application::UPDATE_CHANGED.into())),
+                w,
+                cx,
+            )
+        });
+    });
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("update-intro").label(),
+            Some(routesmith_application::UPDATE_CHANGED)
+        );
+        assert_eq!(w.find("update-title").checked(), Some(false));
+        assert_eq!(w.find("update-description").checked(), Some(true));
+        assert_eq!(w.find("update-stops").checked(), Some(false));
+        assert_eq!(w.find("submit-update").label(), Some("Update 1 route"));
+    });
+    assert!(snapshot(&p, cx).history.is_empty());
+    click(&p, "submit-update", cx);
+    let done = snapshot(&p, cx);
+    assert_eq!(done.history.len(), 1);
+    assert_eq!(done.history[0].updated, 1);
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("sheet-heading").label(), Some("Updated 1 route"))
+    });
+}
+
+#[gpui_kit::test]
+fn automatic_update_explains_a_previous_restore(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let before = snapshot(&p, cx);
+    for id in [
+        "select-1000",
+        "update",
+        "update-auto",
+        "update-title",
+        "update-stops",
+        "submit-update",
+        "result-history",
+        "show-changes",
+        "restore",
+        "confirm-change",
+        "result-done",
+        "back-library",
+        "update",
+        "update-auto",
+        "submit-update",
+    ] {
+        click(&p, id, cx);
+    }
+    let after = snapshot(&p, cx);
+    assert_eq!(river(&before).description, river(&after).description);
+    assert_eq!(after.history[2].updated, 1);
+    assert_eq!(after.history[1].source, "Restore");
+    let run = &after.history[0];
+    assert_eq!(
+        (run.checked, run.updated, run.deferred, run.requests),
+        (1, 0, 0, 0)
+    );
+    assert!(
+        run.message
+            .contains("A restore paused description and stop edits")
+    );
+    assert!(run.message.contains("Review before applying"));
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("sheet-heading").label(),
+            Some("Kept existing values")
+        );
+        assert_eq!(w.find("update-reasons").label(), Some(run.message.as_str()));
+    });
+}
+
+#[gpui_kit::test]
+fn deferred_update_explains_what_was_left_unchanged(cx: &mut TestAppContext) {
+    let p = Preview::open(860., 560., cx);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        set_text_scale(1.5, cx);
+    });
+    let run = routesmith_application::Run {
+        status: "completed".into(),
+        source: "Analysis".into(),
+        checked: 1,
+        deferred: 1,
+        requests: 3,
+        gaps: [(
+            "1000".into(),
+            vec!["Title unavailable".into(), "No verified stop".into()],
+        )]
+        .into(),
+        ..Default::default()
+    };
+    p.update(cx, |w, cx| {
+        p.view
+            .update(cx, |v, cx| v.update_result(&run, false, w, cx))
+    });
+    p.check(cx, |w, cx| {
+        assert_eq!(
+            w.find("sheet-heading").label(),
+            Some("No verified edits available")
+        );
+        assert_eq!(
+            w.find("update-reasons").label(),
+            Some("No verified stop\nTitle unavailable")
+        );
+        assert!(
+            w.find("update-summary")
+                .label()
+                .unwrap()
+                .contains("3 AI requests")
+        );
+        assert!(w.try_find("review-apply").is_none());
+        assert!(w.find("result-done").bounds().bottom() <= w.viewport_size().height);
+        w.click("result-done", cx);
+    });
+}
+
+#[gpui_kit::test]
+fn unavailable_ai_can_return_to_the_same_selection_without_retrying(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    click(&p, "select-1000", cx);
+    let initial = snapshot(&p, cx);
+    p.update(cx, |w, cx| {
+        p.view.update(cx, |v, cx| {
+            v.provider_issue(
+                "Set up an AI key for this destination in Connections before analyzing titles."
+                    .into(),
+                routesmith_application::RouteUpdate {
+                    ids: ["1000".into()].into(),
+                    fields: [true, true, false],
+                    automatic: false,
+                },
+                w,
+                cx,
+            )
+        });
+    });
+    click(&p, "change-update-options", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("update-title").checked(), Some(false));
+        assert_eq!(w.find("update-description").checked(), Some(true));
+        assert_eq!(w.find("update-stops").checked(), Some(false));
+        assert_eq!(w.find("submit-update").label(), Some("Review 1 route"));
+    });
+    assert_eq!(snapshot(&p, cx).version, initial.version);
+    click(&p, "submit-update", cx);
+    let done = snapshot(&p, cx);
+    assert_eq!(done.preferences, initial.preferences);
+    assert_eq!(
+        (
+            done.history.len(),
+            done.history[0].checked,
+            done.history[0].requests,
+            done.history[0].updated
+        ),
+        (1, 1, 0, 0)
+    );
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("review-description").checked(), Some(true))
+    });
 }

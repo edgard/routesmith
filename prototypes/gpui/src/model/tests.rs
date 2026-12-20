@@ -86,7 +86,9 @@ fn select_all_then_narrow_after_reordering_ten_thousand_routes() {
     let query = Query {
         search: "krakow".into(),
         near: true,
-        ..blank("gravel")
+        sport: "Gravel".into(),
+        distance: "lt50".into(),
+        ..blank("all")
     };
     let mut selection = Selection::default();
     let before = Arc::new(LibraryIndex::new(Arc::new(snapshot(routes))));
@@ -146,7 +148,6 @@ fn standard_sidebar_counts_and_order() {
             ("favorites", 3),
             ("archive", 2),
             ("near", 0),
-            ("gravel", 2),
             ("unfiled", 2),
             ("city", 4),
             ("trips", 3),
@@ -159,15 +160,11 @@ fn standard_sidebar_counts_and_order() {
         index.search("all", "").summary,
         "9 routes   ·   426.3 km   ·   4,092 m ascent"
     );
-    assert_eq!(
-        index.search("gravel", "").summary,
-        "2 routes   ·   68.2 km   ·   757 m ascent"
-    );
     assert_eq!(index.search("archive", "").rows, [9, 10]);
     assert_eq!(index.search("favorites", "").rows, [0, 2, 5]);
     assert_eq!(index.search("unfiled", "").rows, [6, 8]);
     assert_eq!(index.shelf("trips").label, "Day trips");
-    assert_eq!(index.shelf("gravel").group, Group::Smart);
+    assert_eq!(index.shelf("unfiled").group, Group::Smart);
 }
 
 #[test]

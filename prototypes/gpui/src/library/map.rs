@@ -15,9 +15,10 @@ use gpui_kit::{Bounds, Pixels, Point, Role, canvas, point};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Origin {
+pub(super) enum Origin {
     Row(usize),
     Review,
+    Other,
     Copies,
 }
 
@@ -132,7 +133,7 @@ pub(super) struct Panel {
     available: Rc<HashSet<usize>>,
     pub shown: Rc<HashSet<usize>>,
     preferred: Option<usize>,
-    reference: Option<usize>,
+    pub(super) reference: Option<usize>,
     sample: Option<usize>,
     zoom: f64,
     pan: XY,
@@ -162,12 +163,6 @@ impl Panel {
         };
         p.choose_reference(geo);
         p
-    }
-
-    pub(super) fn compare_from(&mut self, row: usize, geo: &Geo) {
-        self.clear(geo);
-        self.preferred = Some(row);
-        self.choose_reference(geo);
     }
 
     fn choose_reference(&mut self, geo: &Geo) {
@@ -299,12 +294,19 @@ impl Library {
         let size = content_size(window);
         let width = f32::from(size.width) - if expanded { 0. } else { rail };
         let height = f32::from(size.height);
+        let chart_h = if large { 94. } else { 84. };
+        let scale = text_scale(cx);
+        let row_min = 72. * scale;
+        let table_chrome = (if large { 120_f32 } else { 88_f32 }).max(76. * scale) + 36. + 84.;
         let map_h = if expanded {
-            height - 94.
+            height - chart_h
         } else if large {
             412.
         } else {
-            (height * 0.41).min(412.)
+            // Keep at least one complete comparison row visible, even at 150% text.
+            (height * 0.41)
+                .clamp(280., 412.)
+                .min(height - table_chrome - row_min)
         };
         let pad = if large { 40. } else { 24. };
         let data = self.results.as_ref().unwrap().clone();
@@ -315,7 +317,8 @@ impl Library {
             .fit(geo, width, map_h, window.scale_factor());
         let raster = self.controller.update(cx, |c, cx| c.raster(layout, cx));
         let controls = self.map_controls(rail == 0., raster.credit.as_deref(), cx);
-        let chart = (detail || expanded).then(|| self.profile(&data, pad, cx));
+        let chart = (expanded || (detail && !self.review.comparing()))
+            .then(|| self.profile(&data, pad, chart_h, cx));
         let surface = self.map_surface(data.clone(), raster, cx);
         let map = div()
             .id("map")
@@ -335,7 +338,7 @@ impl Library {
         div()
             .flex_1()
             .min_w_0()
-            .h_full()
+            .min_h_0()
             .flex()
             .flex_col()
             .child(map)
@@ -349,9 +352,9 @@ impl Library {
                     let row = if large {
                         96.
                     } else {
-                        ((height * 0.59 - 208.) / 3.).clamp(72., 96.)
+                        ((height - map_h - table_chrome) / 3.).min(96.)
                     };
-                    self.map.position.layout(1, row.max(72. * text_scale(cx)));
+                    self.map.position.layout(1, row.max(row_min));
                     col.child(self.comparison(data, large, pad, cx))
                 }
             })

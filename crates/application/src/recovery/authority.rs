@@ -274,7 +274,9 @@ fn selected_updates_reject_empty_archived_unknown_and_changed_targets_before_wor
     }
     request.ids = ["1000".into()].into();
     let mut routes = provider.readback()?;
-    routes.iter_mut().find(|r| r.id == "1000").unwrap().title = "Changed remotely".into();
+    let changed = routes.iter_mut().find(|r| r.id == "1000").unwrap();
+    changed.elevation_fingerprint = Some([1; 32]);
+    changed.title = "Changed remotely".into();
     provider.save(&routes);
     let run = app.update_routes(&s, &request, |_| {})?;
     assert_eq!(
@@ -283,12 +285,52 @@ fn selected_updates_reject_empty_archived_unknown_and_changed_targets_before_wor
     );
     assert!(app.update_routes(&s, &request, |_| {}).is_err());
     assert_eq!(provider.requests(), "");
+    assert_eq!(run.message, crate::UPDATE_CHANGED);
+    let refreshed = snapshot(&app);
+    assert_eq!(refreshed.inventory.routes, routes);
+    let retry = app.update_routes(&scope(&refreshed), &request, |_| {})?;
+    assert_eq!(retry.checked, 1);
+    Ok(())
+}
+
+#[test]
+fn update_accepts_missing_elevation_evidence_once_and_rejects_later_changes() -> Test {
+    let (app, provider) = setup();
+    let request = crate::RouteUpdate {
+        ids: ["1000".into()].into(),
+        fields: [false, true, false],
+        automatic: false,
+    };
+    let mut routes = provider.readback()?;
+    let index = routes.iter().position(|r| r.id == "1000").unwrap();
+    assert_eq!(routes[index].elevation_fingerprint, None);
+    routes[index].elevation_fingerprint = Some([1; 32]);
+    provider.save(&routes);
+    let started = Cell::new(false);
+    let run = app.update_routes(&scope(&snapshot(&app)), &request, |event| {
+        if event.phase == "Analysis" && event.completed == 0 {
+            assert_eq!(event.total, 1);
+            started.set(true);
+        }
+    })?;
+    assert!(started.get());
+    assert_eq!((run.status.as_str(), run.checked), ("completed", 1));
+    let refreshed = snapshot(&app);
+    assert_eq!(refreshed.inventory.routes, routes);
+
+    routes[index].elevation_fingerprint = Some([2; 32]);
+    provider.save(&routes);
+    let run = app.update_routes(&scope(&refreshed), &request, |_| {})?;
+    assert_eq!(run.message, crate::UPDATE_CHANGED);
+    assert_eq!(run.checked, 0);
+    assert_eq!(provider.requests(), "");
     Ok(())
 }
 
 #[test]
 fn update_excludes_new_arrivals_and_unselected_routes_even_with_deletion_permission() -> Test {
     let (app, provider) = setup();
+    configure(&app, false);
     grant(&app);
     let before = snapshot(&app);
     let mut routes = provider.readback()?;

@@ -141,7 +141,7 @@ impl Tiles {
         }
         let credit = match self.credit.as_ref() {
             _ if self.failed => "Local map unavailable · Tracks only".into(),
-            _ if images.is_empty() && !self.settled => "Loading local map…".into(),
+            _ if images.is_empty() && !self.settled => "Loading local map".into(),
             _ if images.is_empty() => "No local tiles here · Tracks only".into(),
             Some(text) if images.len() < self.visible.len() => format!("Partial map · {text}"),
             Some(text) => text.clone(),

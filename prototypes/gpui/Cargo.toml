@@ -20,6 +20,7 @@ required-features = ["preview"]
 
 [features]
 default = ["preview"]
+connected = ["dep:kqueue", "dep:libc"]
 preview = ["routesmith-application/synthetic"]
 window-check = ["preview", "gpui-kit/test-support", "objc2-app-kit/NSApplication", "objc2-app-kit/NSWindow", "dep:objc2", "dep:sha2"]
 
@@ -44,5 +45,7 @@ rusqlite = { version = "0.41", default-features = false }
 tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+kqueue = { version = "1.2", optional = true }
+libc = { version = "0.2", optional = true }
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAccessibility", "NSWorkspace"] }

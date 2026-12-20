@@ -85,7 +85,7 @@ impl Panel {
 }
 
 impl Library {
-    pub(super) fn open_detail(
+    pub(in crate::library) fn open_detail(
         &mut self,
         origin: Origin,
         rows: Vec<usize>,
@@ -245,7 +245,7 @@ impl Library {
         let imperial = data.index.snapshot.preferences.imperial;
         let (bar, label) = scale(p.layout.unwrap(), imperial);
         let inset = if cfg!(target_os = "macos") && (compact || expanded) {
-            36.
+            30.
         } else {
             24.
         };
@@ -269,10 +269,55 @@ impl Library {
             .items_center()
             .child(
                 div()
-                    .occlude()
                     .flex()
                     .gap(px(8.))
                     .items_center()
+                    .when(detail && !expanded, |el| {
+                        el.child(
+                            Button::new("back-map")
+                                .floating()
+                                .min_w(px(85.))
+                                .track_focus(&self.map.back)
+                                .label("Back")
+                                .icon(IconName::ArrowLeft)
+                                .on_click(cx.listener(Self::back_to_map)),
+                        )
+                    })
+                    .when(detail && !expanded, |el| el.flex_1())
+                    .when(self.review.editing() && !expanded, |el| {
+                        el.child(self.queue_button(cx))
+                    })
+                    .when_some(
+                        self.review.pair_position().filter(|_| !expanded),
+                        |el, pos| {
+                            let count = self.review.pair_count();
+                            el.child(
+                                div()
+                                    .id("pair-position")
+                                    .test_support()
+                                    .role(Role::Label)
+                                    .aria_label(format!("Exact pair {} of {count}", pos + 1))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .h(px(40.))
+                                    .px(px(14.))
+                                    .bg(rgb(PINE))
+                                    .text_color(rgb(PAPER))
+                                    .rounded(px(11.))
+                                    .child(
+                                        Icon::new(IconName::Copy)
+                                            .with_size(px(16.))
+                                            .text_color(rgb(ACCENT)),
+                                    )
+                                    .child(caption(format!(
+                                        "EXACT MATCH  /  {:02} OF {count:02}",
+                                        pos + 1
+                                    ))),
+                            )
+                        },
+                    )
+                    .when(detail && !expanded, |el| el.child(div().flex_1()))
                     .when(compact && !expanded, |el| {
                         el.child(
                             div()
@@ -281,20 +326,9 @@ impl Library {
                                 .child(self.drawer_button(cx)),
                         )
                     })
-                    .when(detail && !expanded, |el| {
-                        el.child(
-                            Button::new("back-map")
-                                .track_focus(&self.map.back)
-                                .label("Back")
-                                .icon(IconName::ArrowLeft)
-                                .on_click(cx.listener(Self::back_to_map)),
-                        )
-                    })
-                    .when(self.review.editing() && !expanded, |el| {
-                        el.child(self.queue_button(cx))
-                    })
                     .child(
                         div()
+                            .occlude()
                             .flex()
                             .p(px(4.))
                             .gap(px(2.))
@@ -343,7 +377,7 @@ impl Library {
                                 )
                             })
                             .child(
-                                tool("offline-map", IconName::Layers, "Choose offline MBTiles…")
+                                tool("offline-map", IconName::Layers, "Choose offline MBTiles")
                                     .on_click(cx.listener(|v, _, _, cx| {
                                         v.controller.update(cx, |c, cx| c.choose_map(cx));
                                     })),
@@ -409,9 +443,8 @@ impl Library {
         let action = Button::new("area")
             .icon(IconName::SquareDashed)
             .label(area)
-            .primary()
-            .bg(rgb(PINE))
-            .h(px(42.))
+            .main_action()
+            .h(px(40.))
             .disabled(p.available.is_empty())
             .tooltip("Arrow keys move the box. Shift resizes it. Enter applies it.")
             .on_click(cx.listener(|v, _, w, cx| {

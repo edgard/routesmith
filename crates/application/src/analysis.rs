@@ -17,6 +17,8 @@ mod remote;
 pub(crate) use remote::fallback_url;
 type Result<T> = std::result::Result<T, String>;
 type Proposals = BTreeMap<String, Suggestion>;
+const PAUSED: &str =
+    "A restore paused description and stop edits until the track or sport changes.";
 const MONTH: i64 = 30 * 24 * 60 * 60 * 1000;
 const STALE: &str =
     "The proposal or supporting evidence changed. Select the route and choose Update again.";
@@ -367,6 +369,7 @@ pub(crate) fn selected(
 #[derive(Default)]
 struct Response {
     suggestion: Suggestion,
+    title_gap: Option<&'static str>,
     deferred: [bool; 3],
 }
 trait Source {
@@ -462,6 +465,7 @@ impl Context<'_> {
         let mut changes = vec![];
         let mut dirty = false;
         let mut failure = None;
+        let mut protections = BTreeSet::new();
         for r in
             s.inventory.routes.iter().filter(|r| {
                 active(&s.organization, r) && request.is_none_or(|u| u.ids.contains(&r.id))
@@ -473,7 +477,9 @@ impl Context<'_> {
             let deferred = if self.pending.contains(&r.id) {
                 Some("Check status in History before analyzing this route.")
             } else if !usable(r) {
-                Some("The recorded track is unavailable. Refresh before retrying.")
+                Some(
+                    "Komoot did not provide a usable track. Check that you can open the route in Komoot.",
+                )
             } else {
                 None
             };
@@ -501,6 +507,28 @@ impl Context<'_> {
                 !o.paused && !o.manual_description && r.description.is_empty(),
                 !o.paused && !o.manual_stops,
             ];
+            if request.is_some() {
+                if policy[0] && !allowed[0] {
+                    protections.insert(match o.title.owner {
+                        Ownership::Rider => "Automatic updates keep existing titles. Choose Review before applying to check for suggestions.",
+                        _ => "Manual and restored titles stay protected until the track or sport changes.",
+                    });
+                }
+                if policy[1] && !allowed[1] {
+                    protections.insert(if o.paused {
+                        PAUSED
+                    } else {
+                        "Existing descriptions are preserved."
+                    });
+                }
+                if policy[2] && !allowed[2] {
+                    protections.insert(if o.paused {
+                        PAUSED
+                    } else {
+                        "Manually edited stops are preserved."
+                    });
+                }
+            }
             let mut due = [false; 3];
             for i in 0..3 {
                 if request.is_some() && !policy[i] {
@@ -538,9 +566,11 @@ impl Context<'_> {
                 for (i, missing) in response.deferred.into_iter().enumerate() {
                     if missing && due[i] {
                         let reason = [
-                            "Title · more verified place or naming evidence needed",
-                            "Description · incomplete route measurements",
-                            "Stops · missing or ambiguous map coverage",
+                            response.title_gap.unwrap_or(
+                                "Title · Couldn’t verify a distinctive name for this route.",
+                            ),
+                            "Description · Route measurements are incomplete.",
+                            "Stops · Couldn’t verify a new stop along the track.",
                         ][i];
                         run.gaps
                             .entry(r.id.clone())
@@ -593,9 +623,7 @@ impl Context<'_> {
                 q.description = None
             }
             let preserve = if o.paused {
-                Some(
-                    "A restore paused description and stop edits until the track or sport changes.",
-                )
+                Some(PAUSED)
             } else if o.manual_description && o.manual_stops {
                 Some("Keeping your description and stop edits.")
             } else if o.manual_description {
@@ -664,6 +692,9 @@ impl Context<'_> {
             (self.progress)(run.checked);
         }
         run.proposed = queued.len();
+        if changes.is_empty() && (auto || queued.is_empty()) && !protections.is_empty() {
+            run.message = protections.into_iter().collect::<Vec<_>>().join(" ");
+        }
         if dirty {
             self.writer.write(&s.account, Record::Evidence, &saved)?;
         }

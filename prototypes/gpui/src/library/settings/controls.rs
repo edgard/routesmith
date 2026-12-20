@@ -1,218 +1,289 @@
-use super::{Fields, Library};
+use super::{Library, Preferences};
+use crate::library::ActionStyle;
 use crate::{
     model::{ascent, distance},
     theme::*,
 };
 use gpui_kit::{
-    Context, FontWeight,
-    component::{Disableable, Selectable, Side, Sizable, button::Button, switch::Switch},
+    Context, FontWeight, Role, TestSupportExt,
+    component::{
+        Disableable, Side, Sizable,
+        button::Button,
+        menu::{DropdownMenu, PopupMenuItem},
+        radio::Radio,
+        switch::Switch,
+    },
     div,
     prelude::*,
     px, rgb,
 };
-use routesmith_application::{Home, Snapshot};
+use routesmith_application::Snapshot;
 
-impl Fields {
-    pub(super) fn controls(
+impl Library {
+    pub(super) fn preference_controls(
         &self,
-        library: &Library,
         snapshot: &Snapshot,
+        updates: bool,
         disabled: bool,
-        cx: &Context<Library>,
+        large: bool,
+        cx: &Context<Self>,
     ) -> impl IntoElement {
+        let p = &snapshot.preferences;
         let content = div();
-        match self {
-            Fields::Browsing {
-                view,
-                imperial,
-                home,
-            } => {
-                let browsing = |mode: &str, imperial: bool, home| Fields::Browsing {
-                    view: mode.into(),
-                    imperial,
-                    home,
-                };
-                let choice = |name: &'static str, label: String, next: Fields| {
-                    let active = self == &next;
-                    Button::new(name)
-                        .label(label)
-                        .toggled(active)
-                        .selected(active)
-                        .disabled(disabled)
-                        .h(px(40.))
-                        .px(px(15.))
-                        .when(active, |b| b.bg(rgb(PINE)).text_color(rgb(0xffffff)))
-                        .on_click(
-                            cx.listener(move |view, _, _, cx| view.edit_form(next.clone(), cx)),
-                        )
-                };
-                let modes = options().children(
-                    [("list", "List"), ("grid", "Grid"), ("map", "Map")].map(|(key, name)| {
-                        choice(key, name.into(), browsing(key, *imperial, home.clone()))
-                    }),
-                );
-                let units = options().children(
-                    [
-                        ("metric", "Kilometers & meters", false),
-                        ("imperial", "Miles & feet", true),
-                    ]
-                    .map(|(id, name, miles)| {
-                        choice(id, name.into(), browsing(view, miles, home.clone()))
-                    }),
-                );
-                let radius = options().children(
-                    [
-                        ("home-off", 0),
-                        ("home-5", 5),
-                        ("home-10", 10),
-                        ("home-20", 20),
-                        ("home-30", 30),
-                        ("home-50", 50),
-                    ]
-                    .map(|(id, radius)| {
-                        let label = if radius == 0 {
-                            "Off".to_string()
-                        } else if *imperial {
-                            distance(radius.into(), true)
-                        } else {
-                            format!("{radius} km")
-                        };
-                        let home = (radius != 0).then(|| Home {
-                            radius,
-                            ..home.clone().unwrap_or(Home {
-                                name: "Kraków".into(),
-                                lat: 50.061,
-                                lon: 19.937,
-                                radius,
-                            })
-                        });
-                        choice(id, label, browsing(view, *imperial, home))
-                    }),
-                );
-                content
-                    .child(section("Browsing"))
-                    .child(row(
+        if !updates {
+            let home = p.home.as_ref();
+            let choice = |name: &'static str,
+                          current: String,
+                          choices: Vec<String>,
+                          apply: fn(&mut Preferences, usize)| {
+                let controller = self.controller.downgrade();
+                let version = (snapshot.account.clone(), snapshot.version.clone());
+                Button::new(name)
+                    .accessibility_label(format!("{name}, {current}"))
+                    .child(div().flex_1().truncate().child(current))
+                    .child(
+                        gpui_kit::component::Icon::new(gpui_kit::assets::IconName::ChevronDown)
+                            .with_size(px(15.)),
+                    )
+                    .w(text_units(if name == "Radius" { 106. } else { 212. }))
+                    .h(px(40.))
+                    .rounded(px(9.))
+                    .border_1()
+                    .border_color(rgb(RULE))
+                    .disabled(disabled || (name == "Radius" && home.is_none()))
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for (i, label) in choices.iter().enumerate() {
+                            let controller = controller.clone();
+                            let version = version.clone();
+                            menu = menu.item(PopupMenuItem::new(label.clone()).on_click(
+                                move |_, _, cx| {
+                                    let _ = controller.update(cx, |c, cx| {
+                                        if c.snapshot().is_some_and(|s| {
+                                            s.account == version.0 && s.version == version.1
+                                        }) {
+                                            c.save_preferences(|p| apply(p, i), cx);
+                                        } else {
+                                            c.error = Some(
+                                                "Settings changed. Reload and choose again.".into(),
+                                            );
+                                            cx.notify();
+                                        }
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    })
+            };
+            const MODES: [(&str, &str); 3] = [("list", "List"), ("grid", "Grid"), ("map", "Map")];
+            let mode = MODES
+                .iter()
+                .find(|(k, _)| *k == p.view)
+                .map_or("List", |(_, v)| *v);
+            let modes = choice(
+                "Opening view",
+                mode.into(),
+                MODES.iter().map(|(_, label)| (*label).into()).collect(),
+                |p, i| p.view = MODES[i].0.into(),
+            );
+            let units = ["Kilometers & meters", "Miles & feet"];
+            let units = choice(
+                "Units",
+                units[p.imperial as usize].into(),
+                units.into_iter().map(String::from).collect(),
+                |p, i| p.imperial = i == 1,
+            );
+            let radius_label = |r: u8| {
+                if r == 0 {
+                    "Off".to_string()
+                } else if p.imperial {
+                    distance(r.into(), true)
+                } else {
+                    format!("{r} km")
+                }
+            };
+            const RADII: [u8; 6] = [0, 5, 10, 20, 30, 50];
+            let radius = choice(
+                "Radius",
+                radius_label(home.map_or(0, |h| h.radius)),
+                RADII.into_iter().map(radius_label).collect(),
+                |p, i| {
+                    if RADII[i] == 0 {
+                        p.home = None;
+                    } else if let Some(home) = &mut p.home {
+                        home.radius = RADII[i];
+                    }
+                },
+            );
+            let height = if large { 80. } else { 68. };
+            content
+                .child(section("Browsing"))
+                .child(
+                    compact_row(
                         "Opening view",
-                        "Start with a list, cards or a map.",
-                        modes,
-                    ))
-                    .child(row(
-                        "Distance and elevation",
-                        example(snapshot, *imperial),
-                        units,
-                    ))
-                    .child(row(
-                        "Near home",
                         format!(
-                            "Choose a radius around {} for Near home.",
-                            home.as_ref().map_or("Kraków", |h| &h.name)
+                            "Show routes {} when you open the library.",
+                            match mode {
+                                "Grid" => "in a grid",
+                                "Map" => "on the map",
+                                _ => "in a list",
+                            }
                         ),
-                        radius,
-                    ))
-                    .child(library.home_button(self.clone(), disabled, cx))
-                    .child(library.data_controls(snapshot, disabled, cx))
-            }
-            Fields::Automatic {
-                titles,
-                descriptions,
-                stops,
-                automatic: approval,
-                notifications,
-                time,
-            } => {
-                let service = library.controller.read(cx);
-                let deletion = service.deletion_enabled();
-                let (titles, descriptions, stops) = (*titles, *descriptions, *stops);
-                let automatic = |titles, descriptions, stops| Fields::Automatic {
-                    titles,
-                    descriptions,
-                    stops,
-                    automatic: *approval,
-                    notifications: *notifications,
-                    time: time.clone(),
-                };
-                let toggle = |label: &'static str, detail: &'static str, on: bool, next: Fields| {
-                    let switch = Switch::new(label)
-                        .checked(on)
-                        .disabled(disabled)
-                        .accessibility_label(label)
-                        .label(if on { "On" } else { "Off" })
-                        .label_side(Side::Left)
-                        .large()
-                        .on_change(
-                            cx.listener(move |view, _, _, cx| view.edit_form(next.clone(), cx)),
-                        );
-                    row(label, detail, switch)
-                };
-                content
-                    .child(section("Default changes"))
-                    .child("Update starts with these categories. Daily sync uses the saved categories for every active route.")
-                    .child(toggle(
-                        "Route titles",
-                        "Keep manual and restored titles protected.",
-                        titles,
-                        automatic(!titles, descriptions, stops),
-                    ))
-                    .child(toggle(
-                        "Descriptions",
-                        "Fill gaps and refresh generated text. Keep handwritten notes.",
-                        descriptions,
-                        automatic(titles, !descriptions, stops),
-                    ))
-                    .child(toggle(
-                        "Stops",
-                        "Add points of interest while preserving stops you’ve edited.",
-                        stops,
-                        automatic(titles, descriptions, !stops),
-                    ))
-                    .when(!titles && !descriptions && !stops, |el|el.child("Inventory and duplicate checks only. Only separately permitted daily removals can still change Komoot."))
-                    .child(toggle("Apply automatically","Start Update with automatic approval selected. You still confirm each run.",*approval,{
-                        let mut next = self.clone();
-                        if let Fields::Automatic { automatic, .. } = &mut next {
-                            *automatic = !*approval;
-                        }
-                        next
-                    }))
-                    .child(section("Daily sync"))
-                    .child(toggle("Run notifications","Show a notification when the scheduled job finishes.",*notifications,{
-                        let mut next = self.clone();
-                        if let Fields::Automatic { notifications, .. } = &mut next {
-                            *notifications = !*notifications;
-                        }
-                        next
-                    }))
-                    .child(library.schedule_controls(snapshot, self, disabled, cx))
-                    .child(row(
-                        "Scheduled deletion",
-                        "Only daily sync may automatically remove exact copies. Update never deletes routes.",
+                        modes,
+                    )
+                    .min_h(px(height)),
+                )
+                .child(
+                    compact_row(
+                        "Distance and elevation",
+                        example(snapshot, p.imperial),
+                        units,
+                    )
+                    .min_h(px(height)),
+                )
+                .child(
+                    compact_row(
+                        "Near home",
+                        home.as_ref().map_or_else(
+                            || "Choose a home location to set a radius.".to_string(),
+                            |h| {
+                                format!(
+                                    "Find routes passing near {}. Off removes your home location.",
+                                    h.name
+                                )
+                            },
+                        ),
                         div()
                             .flex()
-                            .items_center()
-                            .gap(px(14.))
-                            .child(status(deletion))
-                            .map(|el| {
-                                if deletion
-                                    && service.progress.as_ref().is_some_and(|p| !p.finished)
-                                {
-                                    el
-                                } else if deletion {
-                                    el.child(library.withdraw_button(cx))
-                                } else {
-                                    el.child(
-                                        library
-                                            .preview_button(
-                                                "grant",
-                                                "Review permission…",
-                                                crate::controller::Intent::Grant,
-                                                &library.ops.grant,
-                                                cx,
-                                            )
-                                            .disabled(disabled),
-                                    )
-                                }
-                            }),
-                    ))
+                            .flex_wrap()
+                            .gap(px(8.))
+                            .child(self.home_button(home, disabled, cx))
+                            .child(radius),
+                    )
+                    .min_h(px(height)),
+                )
+                .child(self.data_controls(snapshot, disabled, height, cx))
+        } else {
+            let service = self.controller.read(cx);
+            let deletion = service.deletion_enabled();
+            let toggle = |label: &'static str,
+                          detail: &'static str,
+                          on: bool,
+                          apply: fn(&mut Preferences, bool)| {
+                let switch = Switch::new(label)
+                    .checked(on)
+                    .disabled(disabled)
+                    .accessibility_label(label)
+                    .label(if on { "On" } else { "Off" })
+                    .label_side(Side::Left)
+                    .large()
+                    .on_change(cx.listener(move |view, value: &bool, _, cx| {
+                        view.controller
+                            .update(cx, |c, cx| c.save_preferences(|p| apply(p, *value), cx))
+                    }));
+                compact_row(label, detail, switch)
+            };
+            let check_only = !p.titles && !p.descriptions && !p.stops;
+            let mut modes = div().flex().flex_wrap().items_center().gap(px(16.));
+            for (label, on) in [
+                ("Review before applying", false),
+                ("Apply automatically", true),
+            ] {
+                modes = modes.child(
+                    Radio::new(label)
+                        .label(label)
+                        .accessibility_label(label)
+                        .disabled(disabled || check_only)
+                        .checked(!check_only && p.automatic_updates == on)
+                        .on_change(cx.listener(move |view, _, _, cx| {
+                            view.controller.update(cx, |c, cx| {
+                                c.save_preferences(|p| p.automatic_updates = on, cx)
+                            })
+                        })),
+                );
             }
+            let summary = saved_defaults(&snapshot.preferences);
+            content
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(16.))
+                        .child(section("Update defaults"))
+                        .child(
+                            div()
+                                .id("settings-summary")
+                                .test_support()
+                                .role(Role::Label)
+                                .aria_label(summary.clone())
+                                .text_color(rgb(SLATE))
+                                .text_size(text_units(14.))
+                                .child(summary),
+                        ),
+                )
+                .child(toggle(
+                    "Route titles",
+                    "Suggest distinctive names. Keep manual and restored titles protected.",
+                    p.titles,
+                    |p, value| p.titles = value,
+                ))
+                .child(toggle(
+                    "Descriptions",
+                    "Fill empty descriptions. Keep existing notes.",
+                    p.descriptions,
+                    |p, value| p.descriptions = value,
+                ))
+                .child(toggle(
+                    "Stops",
+                    "Add points of interest while preserving stops you’ve edited.",
+                    p.stops,
+                    |p, value| p.stops = value,
+                ))
+                .child(compact_row(
+                    "When you choose Update",
+                    if check_only {
+                        "Checks only. Daily sync can still remove exact copies with permission."
+                    } else {
+                        "You confirm this choice for each selection."
+                    },
+                    modes,
+                ))
+                .child(self.schedule_controls(snapshot, disabled, cx))
+                .child(toggle(
+                    "Run notifications",
+                    "Notify me when daily sync finishes.",
+                    p.notifications,
+                    |p, value| p.notifications = value,
+                ))
+                .child(compact_row(
+                    "Remove older exact duplicates",
+                    "Daily sync only. Permanent removal requires separate permission.",
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(14.))
+                        .child(status(deletion))
+                        .map(|el| {
+                            if deletion && service.progress.as_ref().is_some_and(|p| !p.finished) {
+                                el
+                            } else if deletion {
+                                el.child(self.withdraw_button(cx))
+                            } else {
+                                el.child(
+                                    self.preview_button(
+                                        "grant",
+                                        "Review permission",
+                                        crate::controller::Intent::Grant,
+                                        &self.ops.grant,
+                                        cx,
+                                    )
+                                    .inline_action()
+                                    .disabled(disabled),
+                                )
+                            }
+                        }),
+                ))
         }
     }
 }
@@ -235,33 +306,37 @@ fn example(snapshot: &Snapshot, imperial: bool) -> String {
     )
 }
 
-fn options() -> impl IntoElement + ParentElement {
-    div().flex().flex_wrap().gap(px(6.))
-}
-
-fn section(title: &'static str) -> impl IntoElement {
+pub(in crate::library) fn section(title: &'static str) -> impl IntoElement {
     div()
         .flex()
         .items_center()
         .min_h(px(68.))
         .pt(px(8.))
-        .text_size(text_units(21.))
+        .text_size(text_units(19.))
         .font_weight(FontWeight::BOLD)
         .child(title)
 }
 
-fn row(
+pub(in crate::library) fn row(
     title: &'static str,
     detail: impl Into<String>,
     control: impl IntoElement,
 ) -> impl IntoElement {
+    compact_row(title, detail, control).min_h(px(80.))
+}
+
+pub(in crate::library) fn compact_row(
+    title: &'static str,
+    detail: impl Into<String>,
+    control: impl IntoElement,
+) -> gpui_kit::Div {
     div()
         .flex()
         .items_center()
         .justify_between()
         .gap(px(16.))
-        .min_h(px(80.))
-        .py(px(12.))
+        .min_h(px(68.))
+        .py(px(8.))
         .border_t_1()
         .border_color(rgb(RULE))
         .child(
@@ -277,6 +352,7 @@ fn row(
                 .child(
                     div()
                         .mt(px(4.))
+                        .text_size(text_units(14.))
                         .line_height(text_units(20.))
                         .text_color(rgb(SLATE))
                         .child(detail.into()),
@@ -289,4 +365,26 @@ fn status(on: bool) -> impl IntoElement {
     div()
         .font_weight(FontWeight::BOLD)
         .child(if on { "On" } else { "Off" })
+}
+
+fn saved_defaults(p: &routesmith_application::Preferences) -> String {
+    let names = [
+        ("Route titles", p.titles),
+        ("Descriptions", p.descriptions),
+        ("Stops", p.stops),
+    ]
+    .into_iter()
+    .filter_map(|(name, on)| on.then_some(name))
+    .collect::<Vec<_>>();
+    let summary = if names.is_empty() {
+        "Check inventory and duplicates only".to_owned()
+    } else {
+        let mode = if p.automatic_updates {
+            "Apply automatically"
+        } else {
+            "Review before applying"
+        };
+        format!("{} · {mode}", names.join(", "))
+    };
+    format!("Saved · {summary}")
 }

@@ -11,7 +11,7 @@ use crate::{model::LibraryIndex, tiles::Tiles};
 use async_channel::bounded;
 use gpui_kit::{BackgroundExecutor, Context, DedicatedExecutor, Task};
 use routesmith_application::{Desktop, Preferences, Progress, Scope, Snapshot};
-use routesmith_domain::library::{Edit, Kind, Query};
+use routesmith_domain::library::Edit;
 use std::{rc::Rc, sync::Arc};
 
 type Publication = (Arc<Desktop>, Option<Arc<LibraryIndex>>);
@@ -20,10 +20,19 @@ enum Outcome {
     Snapshot,
     Notice(String),
     Bulk(String),
+    Local(LocalChange),
+    Undone(String),
     Session(Option<String>),
     Prepared(Confirmation),
     Run(String),
+    UpdateRejected(String),
     Grant,
+}
+
+pub(crate) struct LocalChange {
+    pub(crate) first: String,
+    pub(crate) bulk_message: Option<String>,
+    receipt: Box<routesmith_application::LocalUndo>,
 }
 
 enum Failure {
@@ -71,6 +80,8 @@ pub(crate) struct Controller {
     pub(crate) busy: bool,
     pub(crate) notice: Option<String>,
     pub(crate) bulk_complete: bool,
+    pub(crate) undo: Option<LocalChange>,
+    pub(crate) restored_route: Option<String>,
     pub(crate) error: Option<String>,
     pub(crate) progress: Option<Progress>,
     pub(crate) pending: Option<Confirmation>,
@@ -144,6 +155,8 @@ impl Controller {
             busy: false,
             notice: None,
             bulk_complete: false,
+            undo: None,
+            restored_route: None,
             error: None,
             progress: None,
             pending: None,
@@ -177,6 +190,10 @@ impl Controller {
 
     pub(crate) fn snapshot(&self) -> Option<&Arc<Snapshot>> {
         self.index.as_ref().map(|index| &index.snapshot)
+    }
+
+    pub(crate) fn needs_record(&self) -> bool {
+        self.awaiting_run.is_some()
     }
 
     pub(crate) fn retry(&mut self, cx: &mut Context<Self>) {
@@ -229,20 +246,69 @@ impl Controller {
     }
 
     pub(crate) fn organize(&mut self, edit: Edit, cx: &mut Context<Self>) {
-        let n = match &edit {
-            Edit::Move { ids, .. } | Edit::Tag { ids, .. } | Edit::Archive { ids, .. } => ids.len(),
-            _ => 0,
+        let (first, bulk_message) = match &edit {
+            Edit::CreateAndAssign { ids, .. }
+            | Edit::Move { ids, .. }
+            | Edit::Tag { ids, .. }
+            | Edit::Archive { ids, .. }
+                if !ids.is_empty() =>
+            {
+                let routes = format!(
+                    "{} route{}",
+                    ids.len(),
+                    if ids.len() == 1 { "" } else { "s" }
+                );
+                let message = match &edit {
+                    Edit::Move { .. }
+                    | Edit::CreateAndAssign {
+                        kind: routesmith_domain::library::Kind::Folder,
+                        ..
+                    } => format!("Moved {routes}."),
+                    Edit::Archive { value: true, .. } => format!("Archived {routes}."),
+                    Edit::Archive { value: false, .. } => {
+                        format!("Returned {routes} from Archive.")
+                    }
+                    Edit::Tag { add: false, .. } => format!("Removed a tag from {routes}."),
+                    _ => format!("Tagged {routes}."),
+                };
+                (ids[0].clone(), Some(message))
+            }
+            Edit::Favorite { id, value: false } => (id.clone(), None),
+            _ => return self.write(cx, move |d, s| d.edit(s, edit)),
         };
-        if n == 0 {
-            self.write(cx, move |d, s| d.edit(s, edit));
-        } else if let (Some(d), Some(s)) = (self.desktop.clone(), self.snapshot()) {
+        if let (Some(d), Some(s)) = (self.desktop.clone(), self.snapshot()) {
             let scope = scope(s);
             self.command(cx, move |_| {
-                d.edit(&scope, edit)?;
-                Ok((d, Outcome::Bulk(format!("Updated {n} selected routes."))))
+                let receipt = Box::new(d.edit_with_undo(&scope, edit)?);
+                Ok((
+                    d,
+                    Outcome::Local(LocalChange {
+                        first,
+                        bulk_message,
+                        receipt,
+                    }),
+                ))
             });
         }
     }
+
+    pub(crate) fn undo_local(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.revoking {
+            return;
+        }
+        let (Some(d), Some(s)) = (self.desktop.clone(), self.snapshot()) else {
+            return;
+        };
+        let scope = scope(s);
+        let Some(change) = self.undo.take() else {
+            return;
+        };
+        self.command(cx, move |_| {
+            d.undo_edit(&scope, *change.receipt)?;
+            Ok((d, Outcome::Undone(change.first)))
+        });
+    }
+
     pub(crate) fn favorite(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(snapshot) = self.snapshot() else {
             return;
@@ -254,15 +320,6 @@ impl Controller {
                 .assignments
                 .get(id)
                 .is_some_and(|a| a.favorite),
-        };
-        self.organize(edit, cx);
-    }
-
-    pub(crate) fn save_search(&mut self, name: String, query: Query, cx: &mut Context<Self>) {
-        let edit = Edit::Create {
-            name,
-            kind: Kind::Smart,
-            query: Some(query),
         };
         self.organize(edit, cx);
     }
@@ -296,7 +353,11 @@ impl Controller {
         };
         let current = scope(snapshot);
         self.command(cx, move |_| {
-            let name = if provider == "ai" { "AI" } else { "NextGIS" };
+            let name = match provider {
+                "komoot" => "Komoot",
+                "ai" => "AI",
+                _ => "NextGIS",
+            };
             let present = desktop
                 .provider(&current, provider, change, key)
                 .map_err(|message| format!("{name} · {message}"))?;
@@ -305,6 +366,17 @@ impl Controller {
                 desktop,
                 Outcome::Notice(format!("{name} credential {status}")),
             ))
+        });
+    }
+
+    pub(crate) fn backup(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        let (Some(desktop), Some(snapshot)) = (self.desktop.clone(), self.snapshot()) else {
+            return;
+        };
+        let scope = scope(snapshot);
+        self.command(cx, move |_| {
+            desktop.backup(&scope, &path)?;
+            Ok((desktop, Outcome::Notice("Library backup saved.".into())))
         });
     }
 
@@ -406,6 +478,8 @@ impl Controller {
         self.generation += 1;
         self.notice = None;
         self.bulk_complete = false;
+        self.undo = None;
+        self.restored_route = None;
         self.error = None;
         self.progress = None;
         let generation = self.generation;

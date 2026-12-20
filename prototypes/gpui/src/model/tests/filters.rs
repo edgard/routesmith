@@ -63,7 +63,14 @@ fn all_filters_observe_physical_boundaries_before_unit_conversion() {
         assert_eq!(status("suggestion"), ["1"]);
         assert_eq!(status("protected"), ["2"]);
         assert_eq!(status("unanalyzed"), ["3", "4", "5"]);
-        assert_eq!(matches(blank("gravel")), ["1", "2", "4"]);
+        assert_eq!(
+            matches(Query {
+                sport: "Gravel".into(),
+                distance: "lt50".into(),
+                ..blank("all")
+            }),
+            ["1", "2", "4"]
+        );
         assert_eq!(
             matches(Query {
                 search: "krakow".into(),
@@ -85,7 +92,6 @@ fn all_filters_observe_physical_boundaries_before_unit_conversion() {
             if imperial { "1,640 ft" } else { "500 m" }
         );
         if imperial {
-            assert_eq!(index.shelf("gravel").label, "Gravel under 31.1 mi");
             assert_eq!(
                 index.search("all", "Ride 3").summary,
                 "1 route   ·   31.1 mi   ·   1,640 ft ascent"

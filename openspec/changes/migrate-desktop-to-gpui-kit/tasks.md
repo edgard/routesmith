@@ -18,7 +18,7 @@ Follow the [workspace delta](specs/desktop-workspace/spec.md) and [design](desig
 - [x] 2.4 Complete List, Grid, Map, Library details, filters, sorting, smart folders and explicit selection. Compare ordered IDs, counts, totals, focus and scroll against the expected fixture through a 10,000-route refresh and a changed query.
 - [x] 2.5 Add collection management, bulk actions and Archive. Reopen a temporary native profile and verify stable IDs, tag membership, protected references and reversible exclusions.
 - [x] 2.6 Complete map comparison, profile inspection and local MBTiles selection. Verify segment gaps, data attribution, tile limits, original elevation samples and preserved selection across expansion and return.
-- [x] 2.7 Complete Library & data settings, offline home search, unit previews, Save, Revert and cache clearing. Verify persistence after native restart and preservation of records outside the cache.
+- [x] 2.7 Complete Library & data settings, offline home search, automatic preference saving and cache clearing. Verify failure feedback, separate confirmation for sensitive actions, persistence after native restart and preservation of records outside the cache.
 - [x] 2.8 Implement GPX export and organization backup and replacement through native pickers. Test cancellation, filename conflicts, track fidelity, changed inventory, wrong accounts and Archive impact. Document the file and recovery boundaries in the guide.
 
 ## 3. M2 — Review, verify and recover

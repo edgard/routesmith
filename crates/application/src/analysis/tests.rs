@@ -26,6 +26,7 @@ impl Source for Fixture {
         }
         Ok(Response {
             deferred: self.deferred,
+            title_gap: None,
             suggestion: Suggestion {
                 title: Some("New proposal".into()),
                 description: Some("Grounded description".into()),

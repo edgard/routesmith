@@ -6,7 +6,7 @@ fn invalid_folder_name_stays_editable_and_correction_saves_the_original_scope(
     cx: &mut TestAppContext,
 ) {
     let p = Preview::open(1440., 940., cx);
-    p.click("Gravel under 50 km, 2", cx);
+    p.click("No folder, 2", cx);
     p.click("Filters", cx);
     p.click("Save smart folder", cx);
     p.check(cx, |window, cx| {
@@ -32,7 +32,7 @@ fn invalid_folder_name_stays_editable_and_correction_saves_the_original_scope(
         assert!(window.try_find("folder-error").is_none());
         assert_eq!(window.find("folder-name").value(), Some("KRAKOW gravel"));
     });
-    p.click("Save folder", cx);
+    p.check(cx, |w, cx| w.press("enter", cx));
     p.check(cx, |window, cx| {
         assert!(window.try_find("folder-name").is_none());
         let state = p.view.read(cx).controller.read(cx);
@@ -44,7 +44,7 @@ fn invalid_folder_name_stays_editable_and_correction_saves_the_original_scope(
             .last()
             .unwrap();
         assert_eq!(saved.name, "KRAKOW gravel");
-        assert_eq!(saved.query.as_ref().unwrap().base, "gravel");
+        assert_eq!(saved.query.as_ref().unwrap().base, "unfiled");
         assert_eq!(state.index.as_ref().unwrap().shelf(&saved.id).count, 2);
     });
 }

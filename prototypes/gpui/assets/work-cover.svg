@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1344" height="336" viewBox="0 0 672 168" fill="none">
+<g transform="translate(0 -307) scale(.85)" opacity=".55">
+<defs>
+<path id="isobar" d="M-470 233 Q-394 72 -321 80 C-235 91 -261 -95 -146 -106 S-116 -364 -6 -348 S84 -152 182 -197 386 -292 352 -91 479 0 472 169 257 145 206 290 112 435 -16 384 -174 235 -256 344 -491 309 -470 233Z" fill="none" stroke="#c5dbd1" vector-effect="non-scaling-stroke">
+</path>
+</defs>
+<g transform="translate(698 8) rotate(25)" opacity=".21">
+<use href="#isobar" transform="rotate(0) scale(0.120)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(0.5) scale(0.157)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(1) scale(0.194)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(1.5) scale(0.231)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(2) scale(0.268)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(2.5) scale(0.305)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(3) scale(0.342)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(3.5) scale(0.379)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(4) scale(0.416)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(4.5) scale(0.453)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(5) scale(0.490)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(5.5) scale(0.527)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(6) scale(0.564)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(6.5) scale(0.601)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(7) scale(0.638)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(7.5) scale(0.675)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(8) scale(0.712)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(8.5) scale(0.749)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(9) scale(0.786)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(9.5) scale(0.823)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(10) scale(0.860)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(10.5) scale(0.897)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(11) scale(0.934)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(11.5) scale(0.971)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(12) scale(1.008)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(12.5) scale(1.045)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(13) scale(1.082)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(13.5) scale(1.119)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(14) scale(1.156)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(14.5) scale(1.193)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(15) scale(1.230)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(15.5) scale(1.267)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(16) scale(1.304)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(16.5) scale(1.341)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(17) scale(1.378)" stroke-width="0.57">
+</use>
+</g>
+<g transform="translate(67 939) rotate(-17)" opacity=".21">
+<use href="#isobar" transform="rotate(0) scale(0.120)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(0.5) scale(0.157)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(1) scale(0.194)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(1.5) scale(0.231)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(2) scale(0.268)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(2.5) scale(0.305)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(3) scale(0.342)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(3.5) scale(0.379)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(4) scale(0.416)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(4.5) scale(0.453)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(5) scale(0.490)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(5.5) scale(0.527)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(6) scale(0.564)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(6.5) scale(0.601)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(7) scale(0.638)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(7.5) scale(0.675)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(8) scale(0.712)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(8.5) scale(0.749)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(9) scale(0.786)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(9.5) scale(0.823)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(10) scale(0.860)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(10.5) scale(0.897)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(11) scale(0.934)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(11.5) scale(0.971)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(12) scale(1.008)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(12.5) scale(1.045)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(13) scale(1.082)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(13.5) scale(1.119)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(14) scale(1.156)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(14.5) scale(1.193)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(15) scale(1.230)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(15.5) scale(1.267)" stroke-width="1.15">
+</use>
+<use href="#isobar" transform="rotate(16) scale(1.304)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(16.5) scale(1.341)" stroke-width="0.57">
+</use>
+<use href="#isobar" transform="rotate(17) scale(1.378)" stroke-width="0.57">
+</use>
+</g>
+</g>
+<path d="M66 180l84-46 17 2 14-14 40-4q18-1 35-13l53-39 49-10c11-2 17 10 5 16l-36 17c-14 7-8 22 7 19l100-24 64-39 69-2 17-28 53-32" stroke="#04352e" stroke-width="12" stroke-linejoin="round">
+</path>
+<path d="M66 180l84-46 17 2 14-14 40-4q18-1 35-13l53-39 49-10c11-2 17 10 5 16l-36 17c-14 7-8 22 7 19l100-24 64-39 69-2 17-28 53-32" stroke="#ffd234" stroke-width="4" stroke-linejoin="round">
+</path>
+<circle cx="434" cy="84" r="13" fill="#ffd234" stroke="#04352e" stroke-width="4">
+</circle>
+<path d="m429 81 10 1-5 8Z" fill="#04352e">
+</path>
+<circle cx="221" cy="118" r="7" stroke="#fcfcf7" fill="#04352e" stroke-width="3">
+</circle>
+</svg>
