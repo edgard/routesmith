@@ -67,6 +67,7 @@ if args[3] == "vault" {
         Thread.sleep(forTimeInterval: 0.25)
     }
     press("Settings")
+    press("Connections")
     let action = args[4]
     switch action {
     case "unavailable":

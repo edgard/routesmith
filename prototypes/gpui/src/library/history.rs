@@ -128,7 +128,7 @@ impl Library {
             return page.child(
                 div()
                     .pt(px(32.))
-                    .child("Analyze routes to see your first run here."),
+                    .child("Select routes and choose Update to see your first run here."),
             );
         };
         let mut runs = div()

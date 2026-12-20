@@ -57,6 +57,19 @@ impl Preview {
         });
     }
 
+    pub(crate) fn scroll_updates(&self, cx: &mut TestAppContext) {
+        self.check(cx, |w, cx| {
+            w.scroll(
+                "update-form",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-800.),
+                )),
+                cx,
+            )
+        });
+    }
+
     pub(crate) fn click(&self, label: &'static str, cx: &mut TestAppContext) {
         self.update(cx, |window, cx| {
             window.render_frame(cx);

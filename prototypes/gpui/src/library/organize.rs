@@ -204,7 +204,7 @@ impl Library {
                             if v.controller.read(cx).snapshot().is_none_or(|s|!Arc::ptr_eq(s,&snapshot)){return}
                             let edit=make(ids.as_ref().clone());
                             if let Edit::Archive{value,ref ids}=edit{
-                                v.prompt(Prompt{title,action:title,danger:false},format!("{} routes · {}",ids.len(),if value{"Exclude from analysis and Full Auto without deleting them from Komoot."}else{"Include in analysis and Full Auto again."}),[],w,cx,move |v,[],cx|{
+                                v.prompt(Prompt{title,action:title,danger:false},format!("{} routes · {}",ids.len(),if value{"Exclude from Update and daily sync without deleting them from Komoot."}else{"Include in Update and daily sync again."}),[],w,cx,move |v,[],cx|{
                                     v.controller.update(cx,|c,cx|c.organize(edit.clone(),cx));Ok(())
                                 });
                             }else{

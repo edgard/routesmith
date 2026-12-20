@@ -1,23 +1,23 @@
 # Apple silicon desktop parity
 
-The scenario names below come from the six production specifications and the migration delta. The modified workspace requirement replaces its original block. The reference column points to native tests and shared service checks. The final column identifies the strongest evidence from the Apple silicon run. Use the [test names](measurements/migration/checks.json), [layouts](measurements/migration/layouts.txt), [events](measurements/migration/events.txt), [installed checks](measurements/migration/installation.txt) and [decision](READINESS.md) together.
+The scenario names below come from the six production specifications and the migration delta. The migration deltas replace superseded requirements. Two inherited scenario names retain the earlier terminology for traceability. The reference column points to native tests and shared service checks. The final column identifies the strongest evidence from the Apple silicon run. Use the [test names](measurements/migration/checks.json), [layouts](measurements/migration/layouts.txt), [events](measurements/migration/events.txt), [installed checks](measurements/migration/installation.txt) and [decision](READINESS.md) together.
 
-- **Installed** exercises the direct executable and isolated profile in signed local copies with disposable profiles. **Window** exercises a real Preview window. **Native** exercises GPUI or its controller using the same Rust views with simulated services.
-- **Shared** exercises the Rust service or adapter used by both interfaces. It covers the indicated business rule only. A service result alone cannot certify interaction with a native control or a live provider.
-- **Partial** records a specific boundary that was not proved. These cases prevent a passing parity decision. **Deferred** is outside the Apple silicon target. No reference link alone counts as evidence.
+- **Installed** exercises the directly launched executable in locally signed copies with disposable profiles. **Window** exercises a real Preview window. **Native** exercises GPUI or its controller using the same Rust views with simulated services.
+- **Shared** exercises the Rust service or adapter used by the connected desktop and worker. It covers the indicated business rule only. A service result alone cannot certify interaction with a native control or a live provider.
+- **Decision** checks the scoring and mandatory evidence rules. **Deferred** is outside the Apple silicon target. No reference link alone counts as evidence.
 
 ## daily-sync
 
 | Phase | Requirement | Scenario | Reference tests | Apple silicon evidence |
 | --- | --- | --- | --- | --- |
-| M3 | Optional daily Full Auto | Schedule an account | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
-| M3 | Optional daily Full Auto | Independent preferences | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
-| M3 | Optional daily Full Auto | Local date changes | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
-| M3 | Optional daily Full Auto | Change a schedule | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
-| M3 | Optional daily Full Auto | Delayed trigger | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
-| M3 | Optional daily Full Auto | Concurrent or interrupted trigger | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
-| M3 | Optional daily Full Auto | Scheduler unavailable | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
-| M3 | Optional daily Full Auto | Remove a schedule | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
+| M3 | Optional daily updates | Schedule an account | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
+| M3 | Optional daily updates | Independent preferences | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
+| M3 | Optional daily updates | Local date changes | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
+| M3 | Optional daily updates | Change a schedule | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
+| M3 | Optional daily updates | Delayed trigger | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
+| M3 | Optional daily updates | Concurrent or interrupted trigger | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
+| M3 | Optional daily updates | Scheduler unavailable | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
+| M3 | Optional daily updates | Remove a schedule | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · schedule registration, local dates and claims |
 | M3 | Bound unattended operation | Shared Full Auto scope | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · scheduled job scope, bindings and results |
 | M3 | Bound unattended operation | Paused or incomplete restore | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · scheduled job scope, bindings and results |
 | M3 | Bound unattended operation | Locked vault or account mismatch | [tests.rs](../../crates/application/src/schedule/tests.rs) | Shared · locked vault simulation and wrong binding |
@@ -41,6 +41,7 @@ The scenario names below come from the six production specifications and the mig
 | M2 | Analyze without applying | Results are ready | [maintenance](src/library/operations/tests.rs) | Native · Analyze and nine-step workflow |
 | M2 | Analyze without applying | Cancel, fail or refresh | [maintenance](src/library/operations/tests.rs) | Native · Analyze and nine-step workflow |
 | M2 | Contextual review queue | One queue across the library | [review](src/library/review/tests.rs) | Native · Review order, drafts and queue focus |
+| M2 | Contextual review queue | Review selected suggestions | [scoped Review](src/library/operations/tests.rs) | Native · one ID and one field with other cached suggestions |
 | M2 | Contextual review queue | Jump and return | [review](src/library/review/tests.rs) | Native · Review order, drafts and queue focus |
 | M2 | Contextual review queue | Return to a draft | [review](src/library/review/tests.rs) | Native · Review order, drafts and queue focus |
 | M2 | Contextual review queue | Continue after a verified save | [review](src/library/review/tests.rs) | Native · Review order, drafts and queue focus |
@@ -56,14 +57,14 @@ The scenario names below come from the six production specifications and the mig
 | M2 | Interactive review | Ambiguous dependencies | [maintenance](src/library/operations/tests.rs) | Shared · dependency and rename policy |
 | M2 | Interactive review | Rename dependencies and cycles | [maintenance](src/library/operations/tests.rs) | Shared · dependency and rename policy |
 | M2 | Interactive review | Leaving review | [maintenance](src/library/operations/tests.rs) | Native · Review cancellation and focus |
-| M3 | Full Auto | Check scope before starting | [maintenance](src/library/operations/tests.rs) | Native · Full Auto and category choices |
-| M3 | Full Auto | Disabled categories | [maintenance](src/library/operations/tests.rs) | Native · Full Auto and category choices |
-| M3 | Full Auto | Mixed automatic categories | [maintenance](src/library/operations/tests.rs) | Shared · Full Auto category subsets |
-| M3 | Full Auto | Default unattended behavior | [maintenance](src/library/operations/tests.rs) | Native · Full Auto and category choices |
-| M3 | Full Auto | Separate consent and visible count | [maintenance](src/library/operations/tests.rs) | Native · Full Auto and category choices |
-| M3 | Full Auto | All reversible categories off | [maintenance](src/library/operations/tests.rs) | Native · Full Auto and category choices |
-| M3 | Full Auto | Re-enable a category | [maintenance](src/library/operations/tests.rs) | Native · Full Auto and category choices |
-| M3 | Full Auto | No changes due | [maintenance](src/library/operations/tests.rs) | Native · Full Auto and category choices |
+| M3 | Automatic Update | Check scope before starting | [maintenance](src/library/operations/tests.rs) | Native · selected Update and category choices |
+| M3 | Automatic Update | Disabled categories | [maintenance](src/library/operations/tests.rs) | Native · selected Update and category choices |
+| M3 | Automatic Update | Mixed automatic categories | [maintenance](src/library/operations/tests.rs) | Shared · automatic category subsets |
+| M3 | Automatic Update | Default unattended behavior | [maintenance](src/library/operations/tests.rs) | Native · selected Update and category choices |
+| M3 | Automatic Update | Separate consent and visible count | [maintenance](src/library/operations/tests.rs) | Native · selected Update and category choices |
+| M3 | Automatic Update | All reversible categories off | [maintenance](src/library/operations/tests.rs) | Native · selected Update and category choices |
+| M3 | Automatic Update | Re-enable a category | [maintenance](src/library/operations/tests.rs) | Native · selected Update and category choices |
+| M3 | Automatic Update | No changes due | [maintenance](src/library/operations/tests.rs) | Native · selected Update and category choices |
 | M2 | Rider-controlled names | Manual edit after a verified title | [maintenance](src/library/operations/tests.rs) | Shared · analysis, privacy and field ownership |
 | M2 | Rider-controlled names | Keep current | [maintenance](src/library/operations/tests.rs) | Shared · analysis, privacy and field ownership |
 | M2 | Grounded changes | Existing rider contributions | [maintenance](src/library/operations/tests.rs) | Shared · analysis, privacy and field ownership |
@@ -138,25 +139,25 @@ The scenario names below come from the six production specifications and the mig
 | M1 | Library and data settings | Preview before saving | [settings](src/library/settings/tests.rs) | Native · Library settings, validation and cache |
 | M1 | Library and data settings | Set a home area | [settings](src/library/settings/tests.rs) | Native · Library settings, validation and cache |
 | M1 | Library and data settings | Clear downloads | [settings](src/library/settings/tests.rs) | Native · Library settings, validation and cache |
-| M3 | Automation settings | Edit ordinary preferences | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
-| M3 | Automation settings | Navigate while saving preferences | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
-| M3 | Automation settings | View the effective schedule | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
-| M3 | Automation settings | No automatic categories selected | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
-| M3 | Automation settings | Inspect permission | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
-| M1 | Independent service setup | Change one provider | [settings](src/library/settings/tests.rs) | Partial · provider and vault doubles only |
-| M1 | Independent service setup | Credentials unavailable | [settings](src/library/settings/tests.rs) | Partial · provider and vault doubles only |
-| M1 | Independent service setup | Review connections | [settings](src/library/settings/tests.rs) | Partial · provider and vault doubles only |
-| M1 | Advanced connections | Review charges and destinations | [settings](src/library/settings/tests.rs) | Partial · provider and vault doubles only |
-| M1 | Advanced connections | Authorize location sharing | [settings](src/library/settings/tests.rs) | Partial · provider and vault doubles only |
+| M3 | Update preferences | Edit ordinary preferences | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
+| M3 | Update preferences | Navigate while saving preferences | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
+| M3 | Update preferences | View the effective schedule | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
+| M3 | Update preferences | No automatic categories selected | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
+| M3 | Update preferences | Inspect permission | [settings](src/library/settings/tests.rs) | Native · automation preferences and grants |
+| M1 | Independent service setup | Change one provider | [vault](bench/vault.py) | Installed · saved a test key and left it blank on reopen. Shared tests cover endpoint isolation. |
+| M1 | Independent service setup | Credentials unavailable | [vault](bench/vault.py) | Installed · unavailable Keychain produced a service error in a separate disposable profile |
+| M1 | Independent service setup | Review connections | [window checks](bench/close.swift) | Installed · inspected connection controls, cancelled setup and opened request History |
+| M1 | Advanced connections | Review charges and destinations | [window checks](bench/close.swift) | Installed · pricing and address dialogs opened and cancelled. Native and shared tests cover field validation and rebinding. |
+| M1 | Advanced connections | Authorize location sharing | [service tests](../../crates/application/src/schedule/tests.rs) | Shared · location consent, private point restrictions and changed destinations with simulated providers |
 | M1 | Switch account safely | Switch Komoot account | [settings](src/library/settings/tests.rs) | Native · switch, stale approval and reconnect |
 | M1 | Switch account safely | Busy, canceled or failed switch | [settings](src/library/settings/tests.rs) | Native · switch, stale approval and reconnect |
 | M1 | Switch account safely | Switch back to a known account | [settings](src/library/settings/tests.rs) | Native · switch, stale approval and reconnect |
 | M1 | Independent disconnection | Disconnect Komoot | [settings](src/library/settings/tests.rs) | Native · switch, stale approval and reconnect |
 | M1 | Independent disconnection | Cancel or fail disconnection | [settings](src/library/settings/tests.rs) | Shared · inaccessible session after cleanup failure |
-| M1 | Independent disconnection | Remove one provider credential | [settings](src/library/settings/tests.rs) | Partial · simulated provider key removal |
+| M1 | Independent disconnection | Remove one provider credential | [vault](bench/vault.py) | Installed · verified removal and absence after restart. Adapter tests check unrelated entries. |
 | M4 | Direct native startup | Open a fresh installation | [installation](bench/candidate.py) | Installed · direct startup and journal reopen |
 | M4 | Direct native startup | Reopen after interruption | [installation](bench/candidate.py) | Installed · direct startup and journal reopen |
-| M4 | Desktop profile continuity | Reopen a returning profile | [installation](bench/candidate.py) | Partial · organization round trip, no isolated Keychain |
+| M4 | Desktop profile continuity | Reopen a returning profile | [profile tests](../../crates/application/tests/upgrade.rs) | Installed · favorite and isolated Keychain round trips. Shared reopen tests cover worker, approvals and journal. |
 | M4 | Desktop profile continuity | Damaged evidence or unavailable credentials | [installation](bench/candidate.py) | Shared · damaged storage and locked vault failures |
 | M4 | Desktop profile continuity | Open during scheduled work | [installation](bench/candidate.py) | Shared · concurrent worker and desktop |
 | M4 | Desktop profile continuity | Practice while a desktop account exists | [installation](bench/candidate.py) | Installed · isolated Preview with existing profile |
@@ -187,11 +188,11 @@ The scenario names below come from the six production specifications and the mig
 | M2 | Explicit duplicate review | Confirm one removal | [review](src/library/review/tests.rs) | Native · exact pair and scoped removal |
 | M2 | Explicit duplicate review | Local losses change during confirmation | [review](src/library/review/tests.rs) | Shared · pair selection, approval, losses and expiry |
 | M2 | Explicit duplicate review | A previously pending pair leaves scope | [review](src/library/review/tests.rs) | Shared · pair selection, approval, losses and expiry |
-| M3 | Separate Full Auto consent | Enabling automation | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
-| M3 | Separate Full Auto consent | Keep reviewing | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
-| M3 | Separate Full Auto consent | Consent enabled | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
-| M3 | Separate Full Auto consent | Revoke from a running job | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
-| M3 | Separate Full Auto consent | Permission revoked | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
+| M3 | Separate scheduled deletion consent | Enabling automation | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
+| M3 | Separate scheduled deletion consent | Keep reviewing | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
+| M3 | Separate scheduled deletion consent | Consent enabled | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
+| M3 | Separate scheduled deletion consent | Revoke from a running job | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
+| M3 | Separate scheduled deletion consent | Permission revoked | [review](src/library/review/tests.rs) | Native · grant, revocation and active work |
 | M2 | Fail closed before and after deletion | Verify absence independently | [review](src/library/review/tests.rs) | Shared · preflight, withdrawal, deletion and recovery |
 | M2 | Fail closed before and after deletion | Review a run with automatic deletion | [review](src/library/review/tests.rs) | Shared · preflight, withdrawal, deletion and recovery |
 | M2 | Fail closed before and after deletion | Withdraw after dispatch | [review](src/library/review/tests.rs) | Shared · preflight, withdrawal, deletion and recovery |
@@ -203,6 +204,8 @@ The scenario names below come from the six production specifications and the mig
 
 | Phase | Requirement | Scenario | Reference tests | Apple silicon evidence |
 | --- | --- | --- | --- | --- |
+| M1 | Update selected routes | Freeze a filtered selection | [Update](src/library/operations/tests.rs) | Native · filtered Select All, saved defaults, cancellation and overrides |
+| M1 | Update selected routes | Reject changed scope | [service authority](../../crates/application/src/recovery/authority.rs) | Shared · empty, unknown, archived, stale, changed and newly discovered IDs |
 | M1 | Account library and collections | Open a collection | [library](src/library/tests.rs) | Native · account, collections and refresh state |
 | M1 | Account library and collections | Refresh with the same route ID | [library](src/library/tests.rs) | Installed · reopen favorite with fixed IDs |
 | M1 | Account library and collections | Refresh from Komoot | [library](src/library/tests.rs) | Native · account, collections and refresh state |

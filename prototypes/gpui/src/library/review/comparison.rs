@@ -2,7 +2,7 @@ use super::*;
 
 fn policy(enabled: bool) -> &'static str {
     if enabled {
-        "Automatic deletion is on. Keeping both now only defers this decision. Full Auto can still permanently remove the older copy."
+        "Automatic deletion is on. Keeping both now only defers this decision. Daily sync can still permanently remove the older copy."
     } else {
         "Automatic deletion is off. Both routes stay in your library until you confirm a removal."
     }

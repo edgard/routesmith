@@ -12,12 +12,25 @@ from unittest.mock import patch
 import resources
 from report import ALL_ROUTES, AREAS, analyze, cursor_targets, expected, integrated, p95, report
 from run import APPS, ROOT, fixtures, matched_rate, run, workloads
-
-
-from qualification import decision
+from qualification import EVIDENCE, assessment_for, decision, evidence
 
 
 class NativeQualificationTests(unittest.TestCase):
+    def test_assessment_is_bound_to_the_run_and_installed_checks(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "resources").mkdir()
+            for name in EVIDENCE:
+                (root / name).write_text(name)
+            (root / "assessment.json").write_text(json.dumps({"sha256": evidence(root)}))
+            self.assertEqual(assessment_for(root)["sha256"], evidence(root))
+            (root / "resources/build.json").write_text("another candidate")
+            with self.assertRaises(ValueError):
+                assessment_for(root)
+            (root / "installation.txt").unlink()
+            with self.assertRaises(FileNotFoundError):
+                assessment_for(root)
+
     def test_require_complete_evidence_and_score(self):
         ratings = dict(responsiveness=4, memory=4, architecture=4, native_experience=4)
         checks = dict(capabilities=True, installed=True, credentials=True, recovery=True, runtime=True)

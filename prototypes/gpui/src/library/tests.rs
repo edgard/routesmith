@@ -198,10 +198,10 @@ fn returning_after_compact_resize_reveals_the_focused_route(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-fn archive_and_selected_footers_never_offer_maintenance(cx: &mut TestAppContext) {
+fn update_requires_an_active_selection(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);
     p.click("Archive, 2", cx);
-    p.check(cx, |w, _| assert!(w.try_find("analyze").is_none()));
+    p.check(cx, |w, _| assert!(w.try_find("update").is_none()));
     p.click("Select all matching routes", cx);
     p.check(cx, |w, _| {
         assert!(w.find("totals").label().unwrap().ends_with("2 selected"));
@@ -214,7 +214,7 @@ fn archive_and_selected_footers_never_offer_maintenance(cx: &mut TestAppContext)
     p.click("All routes, 9", cx);
     p.click("Select Lakeside gravel", cx);
     p.check(cx, |w, cx| {
-        assert!(w.try_find("analyze").is_none());
+        assert_eq!(w.find("update").label(), Some("Update 1…"));
         let v = p.view.read(cx);
         let ids = v.selection.ids().iter().cloned().collect();
         v.controller.clone().update(cx, |c, cx| {
@@ -226,7 +226,7 @@ fn archive_and_selected_footers_never_offer_maintenance(cx: &mut TestAppContext)
     });
     p.check(cx, |w, cx| {
         assert!(p.view.read(cx).selection.ids().is_empty());
-        assert!(w.find("analyze").visible());
+        assert!(w.try_find("update").is_none());
         assert!(w.find("status").label().unwrap().contains("Updated 1"));
     });
 }

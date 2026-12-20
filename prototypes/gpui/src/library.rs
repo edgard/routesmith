@@ -14,6 +14,7 @@ mod settings;
 mod sidebar;
 #[cfg(test)]
 mod tests;
+mod update;
 
 use crate::{
     Search,
@@ -42,7 +43,6 @@ use std::{rc::Rc, sync::Arc};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Library,
-    Auto,
     History,
     Settings,
 }
@@ -383,7 +383,6 @@ impl Library {
                         match self.page {
                             Page::Library => "OFFLINE PREVIEW / LIBRARY",
                             Page::History => "OFFLINE PREVIEW / ACTIVITY",
-                            Page::Auto => "OFFLINE PREVIEW / AUTOMATION",
                             Page::Settings => "OFFLINE PREVIEW / PREFERENCES",
                         }
                     })),
@@ -438,7 +437,14 @@ impl Library {
             (_, true, true) if crate::PREVIEW => "Updating offline library…".to_string(),
             (_, true, true) => "Updating library…".to_string(),
             (Some(message), false, _) => message.clone(),
-            _ if selected => self.selection.summary(self.results.as_ref().unwrap()),
+            _ if selected => {
+                let mut summary = self.selection.summary(self.results.as_ref().unwrap());
+                if let Some(text) = service.notice.as_ref().filter(|s| s.starts_with("Update ")) {
+                    summary.push_str(" · ");
+                    summary.push_str(text);
+                }
+                summary
+            }
             _ if service.notice.is_some() => service.notice.clone().unwrap(),
             _ if crate::PREVIEW => "Offline preview · Changes last until you quit".to_string(),
             _ => match service.snapshot().and_then(|s| s.inventory.refreshed) {
@@ -472,7 +478,7 @@ impl Library {
             return footer.child(self.history_actions(cx));
         }
         if self.page != Page::Library {
-            return footer.child(self.form_actions(self.page == Page::Auto, cx));
+            return footer.child(self.form_actions(cx));
         }
         footer
             .text_color(rgb(if failed { 0x983925 } else { SLATE }))
@@ -530,23 +536,25 @@ impl Library {
                         })),
                 )
             })
-            .child(
-                Button::new("summary")
-                    .label(if inner < 920. {
-                        "Summary…"
-                    } else {
-                        "Route summary…"
-                    })
-                    .accessibility_label("Route summary…")
-                    .track_focus(&self.trigger)
-                    .disabled(self.results.is_none())
-                    .h(px(44.))
-                    .rounded(px(12.))
-                    .on_click(move |_, window, cx| {
-                        window.focus(&trigger, cx);
-                        show_summary(summary.clone(), window, cx);
-                    }),
-            )
+            .when(!selected, |bar| {
+                bar.child(
+                    Button::new("summary")
+                        .label(if inner < 920. {
+                            "Summary…"
+                        } else {
+                            "Route summary…"
+                        })
+                        .accessibility_label("Route summary…")
+                        .track_focus(&self.trigger)
+                        .disabled(self.results.is_none())
+                        .h(px(44.))
+                        .rounded(px(12.))
+                        .on_click(move |_, window, cx| {
+                            window.focus(&trigger, cx);
+                            show_summary(summary.clone(), window, cx);
+                        }),
+                )
+            })
             .children(self.operation_buttons(cx))
     }
 }
@@ -643,10 +651,6 @@ impl Render for Library {
         };
 
         let (title, summary) = match (&self.results, self.page) {
-            (_, Page::Auto) => (
-                "Full Auto".into(),
-                "Choose which edits can run automatically.".into(),
-            ),
             (_, Page::History) => (
                 "History".into(),
                 "Inspect changes, check pending work and restore edits.".into(),
@@ -688,7 +692,7 @@ impl Render for Library {
                     } else if self.page == Page::History {
                         column.child(self.history(rail == 0., cx))
                     } else {
-                        column.child(self.form(self.page == Page::Auto, rail == 0., cx))
+                        column.child(self.form(rail == 0., cx))
                     }
                 })
                 .child(self.footer(foot, inner / scale, summary.clone(), cx));

@@ -6,9 +6,22 @@ import statistics
 import sys
 
 from report import analyze, integrated, read, require
-from run import PHASES
+from run import PHASES, digest
 
 WEIGHTS = {"responsiveness": 30, "memory": 30, "architecture": 20, "native_experience": 20}
+
+
+EVIDENCE = ("checks.json", "layouts.txt", "events.txt", "installation.txt", "resources/build.json")
+
+
+def evidence(root):
+    return {name: digest(root / name) for name in EVIDENCE}
+
+
+def assessment_for(root):
+    assessment = json.loads((root / "assessment.json").read_text())
+    require(assessment.get("sha256") == evidence(root), "Assessment does not match the candidate evidence")
+    return assessment
 
 
 def decision(ratings, checks):
@@ -92,7 +105,7 @@ if __name__ == "__main__":
             "Expected native measurements")
     result = qualification(root)
     if (root / "assessment.json").exists():
-        assessment = json.loads((root / "assessment.json").read_text())
+        assessment = assessment_for(root)
         checks = assessment["checks"]
         checks["runtime"] = not result["mandatory_failed"]
         result.update(decision(assessment["ratings"], checks))

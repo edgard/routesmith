@@ -23,16 +23,16 @@ Follow the [workspace delta](specs/desktop-workspace/spec.md) and [design](desig
 
 ## 3. M2 — Review, verify and recover
 
-- [x] 3.1 Connect Analyze and contextual Review. Compare queue order, route evidence, coverage, cost reporting, drafts and protected titles against the deterministic fixture. Verify inspection never dispatches an edit.
+- [x] 3.1 Implement the selected Update dialog and contextual Review for one, many or all matching routes. Bind the account, version, route IDs and field choices at the service boundary. Reject stale or archived targets. Preserve library-wide naming checks. Compare queue order, route evidence, coverage, cost reporting, drafts and protected titles against the deterministic fixture. Verify inspection never dispatches an edit.
 - [x] 3.2 Complete field selection, alternate titles, dependencies and partial saves. Simulate changed tracks, planner mismatches and stale or reused confirmations. Assert zero unauthorized requests and independent verification of accepted fields.
 - [x] 3.3 Complete exact duplicate review and manual removal. Test highest-ID keeper selection, archived members, loss disclosures, changed evidence and cancellation. Verify a removal only after independent absence and survivor checks.
 - [x] 3.4 Complete History, Check status, selective restore, Resume and End remaining work. Verify approvals, skipped fields, protections, original run links and unresolved outcomes survive reopening in the native app.
 - [x] 3.5 Test explicit Stop separately from ordinary native close and Quit. Interrupt native work at all three journal checkpoints and both persistence failures. Assert original send counts of 0, 1 and 1, zero replays and no double credit. Update recovery guidance.
 
-## 4. M3 — Full Auto and the existing worker
+## 4. M3 — Update preferences and the existing worker
 
-- [x] 4.1 Complete Full Auto and Automation settings. Test category combinations, all-active scope, Archive exclusions, payment disclosure and pair counts under restrictive filters. Verify saving preferences alone starts no run.
-- [x] 4.2 Exercise the independent automatic deletion grant and withdrawal during foreground and scheduled work. Verify no approval transfers to replacement pairs and no unsent removal proceeds after revocation.
+- [x] 4.1 Replace the Full Auto destination with Update preferences. Test category combinations, review and automatic approval, temporary overrides, Archive exclusions and payment disclosure under restrictive filters. Verify saving preferences alone starts no run.
+- [x] 4.2 Verify foreground Update never removes duplicates. Exercise the independent scheduled deletion grant and withdrawal. Verify no approval transfers to replacement pairs and no unsent removal proceeds after revocation.
 - [x] 4.3 Connect daily sync, notifications and verified registration status. With an isolated scheduler, test local time changes, stale triggers, concurrent claims, account and endpoint rebinding, locked vaults, repair and removal. Assert at most one claim per local date.
 - [x] 4.4 Run concurrent desktop and worker sessions against one temporary store. Verify busy refusal, consistent reads, targeted Stop, live progress, independent withdrawal and worker survival after window exit. Document ownership and recovery in the native app.
 
@@ -43,11 +43,13 @@ Follow the [workspace delta](specs/desktop-workspace/spec.md) and [design](desig
 - [x] 5.3 Reopen the installed app on interrupted and damaged profiles. Verify preservation, no replay and no automatic restart.
 - [x] 5.4 Verify installed profile and vault continuity using isolated accounts and test entries. Compare organization, worker binding, history, approvals, credential access and outstanding evidence across native restarts. Prove Preview isolation.
 - [x] 5.5 Run the automated layout and native event matrix in design decision 6. Check keyboard, accessible status events, visible counts, IME, focus, destructive dialogs, gestures and window behavior. Retain machine-readable results and diagnostic captures.
-- [ ] 5.6 Reconcile the six-capability inventory with executed native results, record candidate hashes and withhold release for missing or failed evidence.
+- [x] 5.6 Reconcile the six-capability inventory with executed native results, record candidate hashes and withhold release for missing or failed evidence.
 
 ## 6. M5 — Qualify the replacement
 
-- [x] 6.1 Freeze the additional synthetic library. Run 34 native-only trials as defined in design decision 6. Replay the archive and verify hashes, rates, frame correctness and whole-process attribution.
+Run performance trials last, after functional, recovery and installed checks on the unified workflow.
+
+- [ ] 6.1 Freeze the additional synthetic library. Run 34 native-only trials as defined in design decision 6. Replay the archive and verify hashes, rates, frame correctness and whole-process attribution.
 - [ ] 6.2 Record absolute limits and desired native targets. Justify the 0–5 ratings and verify the 30/30/20/20 calculation. Build time and size have zero weight.
 - [x] 6.3 Verify the staged app retains current data, worker identity and read-only reconciliation after an interrupted save without restoring a stale backup.
 - [ ] 6.4 Deliver an Apple silicon readiness report with raw evidence, known risks, distribution implications and recovery instructions. Require all mandatory checks and at least 80/100. Leave publication for separate approval.

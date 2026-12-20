@@ -9,13 +9,12 @@ mod tests;
 
 pub(super) struct Operations {
     dialog: Option<(u64, DialogId)>,
-    pub(super) analyzing: bool,
-    analyze: FocusHandle,
+    pub(super) updating: Option<routesmith_application::RouteUpdate>,
+    pub(super) update: FocusHandle,
     review: FocusHandle,
     duplicates: FocusHandle,
     pub(super) restore: FocusHandle,
     pub(super) grant: FocusHandle,
-    pub(super) auto: FocusHandle,
     pub(super) history_focus: FocusHandle,
     pub(super) history_id: Option<String>,
     pub(super) restore_selection: history::RestoreSelection,
@@ -26,13 +25,12 @@ impl Operations {
         let button = || cx.focus_handle().tab_stop(true);
         Self {
             dialog: None,
-            analyzing: false,
-            analyze: button(),
+            updating: None,
+            update: button(),
             review: button(),
             duplicates: button(),
             restore: button(),
             grant: button(),
-            auto: button(),
             history_focus: button(),
             history_id: None,
             restore_selection: Default::default(),
@@ -44,13 +42,15 @@ impl Library {
     pub(super) fn operation_buttons(&self, cx: &Context<Self>) -> Vec<Button> {
         let service = self.controller.read(cx);
         let mut buttons = vec![];
-        if !self.selection.ids().is_empty()
-            || self
-                .results
-                .as_ref()
-                .is_some_and(|data| data.index.shelf(&self.query.base).archived)
+        if self
+            .results
+            .as_ref()
+            .is_some_and(|data| data.index.shelf(&self.query.base).archived)
         {
             return buttons;
+        }
+        if !self.selection.ids().is_empty() {
+            return vec![self.update_button(cx)];
         }
         if self.review.pair_count() > 0 {
             buttons.push(
@@ -74,47 +74,6 @@ impl Library {
         } else {
             0
         };
-        buttons.push(
-            Button::new("analyze")
-                .label("Analyze")
-                .track_focus(&self.ops.analyze)
-                .h(px(44.))
-                .disabled(
-                    service.busy
-                        || self
-                            .results
-                            .as_ref()
-                            .is_none_or(|d| d.index.shelf("all").count == 0),
-                )
-                .when(count == 0, |b| b.primary().bg(rgb(PINE)).min_w(px(122.)))
-                .on_click(cx.listener(|v, _, window, cx| {
-                    window.focus(&v.ops.analyze, cx);
-                    if crate::PREVIEW {
-                        v.ops.analyzing = true;
-                        v.controller.update(cx, |c, cx| c.analyze(cx));
-                    } else if let Some(s) = v.controller.read(cx).snapshot() {
-                        v.prompt(
-                            Prompt {
-                                title: "Analyze routes?",
-                                action: "Analyze routes",
-                                danger: false,
-                            },
-                            format!(
-                                "Suggestions only. No edits or deletions. {}",
-                                crate::controller::disclosure(s, true)
-                            ),
-                            [],
-                            window,
-                            cx,
-                            |v, [], cx| {
-                                v.ops.analyzing = true;
-                                v.controller.update(cx, Controller::analyze);
-                                Ok(())
-                            },
-                        );
-                    }
-                })),
-        );
         if count > 0 {
             buttons.push(
                 Button::new("review")
@@ -153,19 +112,29 @@ impl Library {
                 return;
             }
         }
-        if std::mem::take(&mut self.ops.analyzing)
-            && self.page == Page::Library
-            && !self.map.open
-            && self.ops.analyze.is_focused(window)
-            && service.snapshot().is_some_and(|s| {
-                s.history.iter().any(|r| {
-                    Some(&r.id) == service.last_run.as_ref()
-                        && r.source == "Analysis"
-                        && r.status == "completed"
-                })
-            })
+        if let Some(request) = self.ops.updating.take()
+            && let Some(s) = service.snapshot().cloned()
+            && let Some(run) = s
+                .history
+                .iter()
+                .find(|r| Some(&r.id) == service.last_run.as_ref())
         {
-            self.enter_review(window, cx);
+            if !request.automatic && run.status == "completed" && self.page == Page::Library {
+                self.review.scope_update(Some(request), &s);
+                if self.review.len() > 0 {
+                    self.enter_review(window, cx);
+                    return;
+                }
+                self.review.scope_update(None, &s);
+            }
+            let message = format!(
+                "Update {} · {} checked · {} updated · {} deferred. {} See History.",
+                run.status, run.checked, run.updated, run.deferred, run.message
+            );
+            self.controller.update(cx, |c, cx| {
+                c.notice = Some(message);
+                cx.notify();
+            });
         }
     }
 
@@ -218,7 +187,6 @@ impl Library {
                     Intent::Grant => ("Allow automatic deletion", true),
                     Intent::Replace(_) => ("Replace organization", true),
                     Intent::Export(..) => ("Export GPX", false),
-                    Intent::Auto => ("Run Full Auto", controller.read(cx).deletion_enabled()),
                 };
                 footer = footer.child(
                     Button::new("confirm-change")

@@ -113,7 +113,7 @@ pub async fn verify(handle: AnyWindowHandle, view: Entity<Library>, cx: &mut Asy
             ("Grid", "return"),
             ("filters", "filters"),
             ("Settings", "settings"),
-            ("Full Auto", "full-auto"),
+            ("update-preferences", "update-preferences"),
             ("Descriptions", "draft"),
             ("Library", "compact"),
         ] {

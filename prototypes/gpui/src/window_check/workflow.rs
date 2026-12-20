@@ -8,7 +8,9 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
         ("large", "library"),
         ("favorite-997", ""),
         ("refresh", ""),
-        ("analyze", "review"),
+        ("select-all", ""),
+        ("update", "update"),
+        ("submit-update", "review"),
         ("review-description", ""),
         ("review-stop", ""),
         ("quick-compare", "quick"),
@@ -28,19 +30,26 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
         ("reopen", "reopened"),
         ("compact", "compact-history"),
         ("large", ""),
-        ("Full Auto", "auto"),
+        ("Settings", ""),
+        ("update-preferences", "preferences"),
+        ("scroll-updates", ""),
         ("grant", "permission"),
         ("cancel-change", ""),
-        ("auto-run", "auto-run"),
-        ("cancel-change", ""),
         ("Library", ""),
-        ("select-all", ""),
+        ("update", ""),
+        ("update-auto", "automatic"),
+        ("cancel-update", ""),
         ("smallest", "smallest"),
     ] {
         handle
             .update(cx, |_, w, cx| {
                 w.render_frame(cx);
                 match action {
+                    "scroll-updates" => w.scroll(
+                        "update-form",
+                        gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-800.))),
+                        cx,
+                    ),
                     "smallest" => w.resize(size(px(860.), px(560.))),
                     "large" => w.resize(size(px(1440.), px(940.))),
                     "compact" => w.resize(size(px(1024.), px(720.))),
@@ -78,10 +87,10 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                             assert_eq!(bounds.size, size(px(1120.), px(412.)));
                         }
                         if scene == "review" {
-                            assert_eq!(w.find("queue").label(), Some("Full queue · 1 of 8"));
+                            assert_eq!(w.find("queue").label(), Some("Selected · 1 of 8"));
                         }
                     }
-                    "history" | "restored" | "reopened" | "compact-history" | "auto" => {
+                    "history" | "restored" | "reopened" | "compact-history" | "preferences" => {
                         let header = w.find("heading").bounds();
                         let footer = w.find("footer").bounds();
                         println!("{scene} heading {header:?}, footer {footer:?}");
@@ -94,7 +103,7 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                     }
                     "smallest" => {
                         let footer = w.find("footer").bounds();
-                        assert!(w.try_find("review").is_none() && w.try_find("analyze").is_none());
+                        assert!(w.try_find("review").is_none() && w.find("update").visible());
                         let actions = w.find("organize");
                         assert!(actions.visible() && actions.bounds().right() <= footer.right());
                         assert!(w.find("status").bounds().bottom() <= footer.bottom());

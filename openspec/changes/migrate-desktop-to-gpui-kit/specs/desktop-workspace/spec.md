@@ -86,7 +86,7 @@ The app SHALL support keyboard navigation, visible focus, accessible names and s
 - **AND** a pending announcement is cancelled when the rider leaves the library or switches accounts
 
 #### Scenario: Keep decisions reachable at small sizes
-- **WHEN** a rider opens Review, History, Full Auto, Settings, map services or a destructive confirmation at 1024 × 720 or 150% text
+- **WHEN** a rider opens Review, History, Update, Settings, map services or a destructive confirmation at 1024 × 720 or 150% text
 - **THEN** the account, decision and primary and secondary actions remain accessible, a long dialog scrolls within the available viewport and the focused field stays visible above its action bar
 - **AND** a destructive confirmation starts on Cancel, exposes its description and lets the keyboard reach and scroll overflowing details even if they contain no controls
 - **AND** Home and End reach the first and last details while the scroll area has focus, without changing how those keys work inside a form control
@@ -96,3 +96,96 @@ The app SHALL support keyboard navigation, visible focus, accessible names and s
 #### Scenario: Resize or reduce motion
 - **WHEN** the rider resizes the window to 1280 × 800 or 1024 × 720, enlarges text to 150% or requests reduced motion
 - **THEN** controls and content reflow without losing actions, obscuring labels or distorting traces, and navigation and status are understandable without animation
+
+### Requirement: Library-first navigation
+The desktop SHALL use Library as the single entry for Update, with no separate Analyze or Full Auto destination. Its sidebar SHALL provide All routes, Favorites, Archive, smart folders, folders, tags, Duplicates with the pending pair count, History and Settings. Review SHALL be contextual to the library. Navigation alone MUST NOT initiate paid analysis, remote changes or permission changes.
+
+#### Scenario: Jump from another section
+- **WHEN** a rider chooses a collection from History or Settings
+- **THEN** the app opens that collection with its correct active indicator, matching membership and available actions
+- **AND** returning from route details, comparison or Review restores the prior library view, query, order, scroll and remaining valid selection
+
+#### Scenario: Navigate a review queue
+- **WHEN** the queue picker replaces collection navigation during Review
+- **THEN** the rider can identify the current route, jump within the queue and return to the library without applying a suggestion
+
+### Requirement: Consistent desktop presentation
+All screens SHALL use the Routesmith cycling identity, recognizable hairpin mark, common typography, colors, focus indicators, spacing and action hierarchy. Equivalent headers, map panels, footers, dialogs and controls SHALL retain the same alignment, size and behavior at the same window and text scale.
+
+#### Scenario: Compare section covers
+- **WHEN** the rider switches between Library List or Grid, History and Settings at 1440 × 940 and default text size
+- **THEN** the sidebar is 320 px wide, covers are 168 px high, section headings share the same 44 px type and origin at (360, 60), and action bars use the same bottom 84 px
+- **AND** changing schedule, permission or run state keeps the Settings header aligned
+
+#### Scenario: Long names and selected states
+- **WHEN** the current collection has a long name or the rider selects a row or card
+- **THEN** the header retains its 44 px type at the reference size, truncates only on overflow and exposes the full accessible name
+- **AND** a checked box and yellow trace on pine identify selected routes in List and Grid independently of favorite or map visibility
+
+#### Scenario: Compare route maps
+- **WHEN** the rider moves between Library Map, Review and Duplicates at the reference size
+- **THEN** each map occupies the same 1120 × 412 px viewport with controls inset 24 px and Review's 94 px profile outside the map
+- **AND** expansion, resizing and closing preserve proportions, alignment of route and terrain, context and accessible controls
+
+#### Scenario: Act in a dialog
+- **WHEN** a confirmation, choice or result dialog is shown
+- **THEN** secondary actions are on the left, the primary action is on the right, arrows indicate navigation only and unavailable actions cannot execute
+- **AND** dismissal never authorizes a change and focus returns to the invoker or its logical successor
+
+### Requirement: Library and data settings
+Settings SHALL include Library & data, Update preferences and Connections. Library & data SHALL offer List, Grid or Map at launch, kilometers and meters or miles and feet, a local home area and radius, downloaded data size, and links to Library and History. Save changes SHALL persist valid preferences and Revert SHALL discard uncommitted changes.
+
+#### Scenario: Save display and location preferences
+- **WHEN** the rider saves Grid, miles and feet and a valid home area and radius, then reopens Routesmith
+- **THEN** Grid opens, Near home uses the saved area locally and displays use the chosen units for filters, radii, totals, details, comparisons, map labels, profiles, Review and export previews
+- **AND** the app does not send the saved home location to a maintenance provider or change Komoot data
+
+#### Scenario: Preview before saving
+- **WHEN** the rider changes units, view or radius in Library & data
+- **THEN** sample route metrics, opening view description and 5, 10, 20, 30 and 50 km radius choices preview the changes with equivalent local units
+- **AND** committed values remain effective elsewhere until saved, Revert restores all samples and unrelated preferences can be saved with no home set
+
+#### Scenario: Set a home area
+- **WHEN** the rider searches the local place index for a home area
+- **THEN** ambiguous matches require a choice showing region, an unknown name cannot silently resolve, and clearing the optional home leaves Near home ready for setup
+- **AND** the app can set and use a home center without a network request
+
+#### Scenario: Clear downloads
+- **WHEN** the rider requests clearing downloads
+- **THEN** the app shows the size, all-account scope, discarded data, what stays and that data will download again when needed
+- **AND** cancellation changes nothing and successful clearing shows zero downloaded data with repeat clearing disabled until new downloads exist
+
+## ADDED Requirements
+
+### Requirement: Update preferences
+Update preferences SHALL offer independent automatic title, description and stop controls, daily sync, run notifications, an explanation of how they work and a separate automatic deletion permission. The three reversible categories SHALL start enabled. Saving ordinary preferences MUST NOT start a run or grant deletion permission. The default interactive approval SHALL be review before applying. Riders may save automatic approval as the initial choice. Every Update requires explicit confirmation.
+
+#### Scenario: Edit ordinary preferences
+- **WHEN** the rider changes a category, notification preference or schedule
+- **THEN** pending edits are distinguishable from saved values, Save and Revert reflect outstanding changes and leaving with pending edits does not silently commit them
+- **AND** Revert restores effective values without changing current deletion permission
+
+#### Scenario: Navigate while saving preferences
+- **WHEN** a preference save is in progress
+- **THEN** the Settings section buttons expose their disabled state and the save action reads Saving…
+- **AND** when saving finishes, the first activation of another section works and the library reflects the saved units
+
+#### Scenario: View the effective schedule
+- **WHEN** a rider edits or inspects daily sync
+- **THEN** Update preferences supports editing the local time and shows actual registration status, account, latest outcome, next date and time or reason for inactivity and any required rebinding
+- **AND** Update uses the saved edit categories without applying an unsaved draft
+
+#### Scenario: No automatic categories selected
+- **WHEN** the rider turns off titles, descriptions and stops
+- **THEN** Update preferences and Update explain that checks still run with no automatic edits, and only separately approved exact deletions can still write, including scheduled runs
+
+#### Scenario: Inspect permission
+- **WHEN** the rider opens Review permission from Settings
+- **THEN** a dedicated decision identifies the account, current scheduling effect, exact-match rule, keeper and permanent loss
+- **AND** dismissal keeps the previous permission and Turn off deletion remains accessible even with unsaved drafts or an active run, preserves pending edits and cannot be undone by Revert or Save changes
+
+## REMOVED Requirements
+
+### Requirement: Automation settings
+**Reason**: The unified Update workflow replaces this entry point.
+**Migration**: Use Update preferences with the existing account and saved data.

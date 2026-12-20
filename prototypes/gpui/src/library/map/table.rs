@@ -285,6 +285,8 @@ impl Library {
             error.clone()
         } else if service.busy {
             "Updating library…".into()
+        } else if let Some(text) = service.notice.as_ref().filter(|s| s.starts_with("Update ")) {
+            text.clone()
         } else if let Some([a, _]) = pair {
             format!("{} has one exact copy.", data.index.row(a).title)
         } else if reference.is_none() {
@@ -419,6 +421,11 @@ impl Library {
                             .overflow_y_scroll()
                             .line_height(text_units(20.))
                             .child(message),
+                    )
+                    .when(
+                        !self.selection.ids().is_empty()
+                            && !data.index.shelf(&self.query.base).archived,
+                        |bar| bar.child(self.update_button(cx)),
                     )
                     .when_some(pair, |el, rows| {
                         el.child(

@@ -4,7 +4,7 @@
 
 The native candidate closes immediately. Closing the window or quitting does not request Stop. Use **Stop** to interrupt the displayed job and prevent new sends. An independent daily worker can continue after the window closes. Classic offers Stop when closing during a foreground save. In either interface, reopen the same account and inspect History before starting another run.
 
-1. Open History for the correct Komoot account. An interrupted request may already have reached Komoot. Choose **Check status**. It reads the result and never submits the original change again. Refresh and Analyze preserve ownership of the affected fields until verification finishes.
+1. Open History for the correct Komoot account. An interrupted request may already have reached Komoot. Choose **Check status**. It reads the result and never submits the original change again. Refresh and Update preserve ownership of the affected fields until verification finishes.
 2. If verification is inconclusive, leave that run unresolved. Check your connection, reconnect the same account if needed, and check again. A timeout alone cannot show whether a save happened. Avoid another client editing that ride until you know the result.
 3. Use **Resume** only for the remaining approved restore operations you still want. Check any archived rides named in the preview. **End remaining work** releases unissued work after outstanding requests are accounted for. It leaves verified changes in place. Run details retain the reasons for any fields skipped at preview, even after a restart. A skipped field needs a new review before another restore.
 4. To undo another field, open the original run and approve that field separately. Recoverable edits require a matching current state. Permanent deletions cannot be undone. Resolved records and deletion checkpoints expire after 365 days. Unresolved evidence and active protections survive retention.
@@ -44,7 +44,7 @@ Version 1.0 starts the desktop release series. If an earlier build has a higher 
 
 ## Uninstall
 
-1. In **Settings → Automation**, disable Daily sync and confirm that no job or next run is shown. Turn off automatic deletion. If the task is stale, use the app’s repair or removal action. Each OS user with a registration should do this in their own session.
+1. In **Settings → Update preferences**, disable Daily sync and confirm that no job or next run is shown. Turn off automatic deletion. If the task is stale, use the app’s repair or removal action. Each OS user with a registration should do this in their own session.
 2. Save an organization backup and any GPX exports you want. Check History for unresolved work. Remove optional provider keys and sign out if you want to remove the current session from the vault. If cleanup reports a failure, resolve it before removing the installed app.
 3. On macOS quit and remove Routesmith from Applications. On Windows use Installed apps for the current user. The uninstaller checks removal of the owned task before deleting the worker. On Ubuntu remove the `routesmith` package after disabling the user timer.
 4. Keep the private data directory until you have accounted for outstanding changes. Removing the app does not undo remote changes or delete Komoot routes. It cannot remove a job owned by another product.

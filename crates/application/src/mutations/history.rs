@@ -109,7 +109,7 @@ fn rows(op: &Operation, fresh: &[Route]) -> Vec<Change> {
 }
 
 pub(super) fn apply_usage(run: &mut Run, usage: &Run) {
-    if matches!(run.source.as_str(), "Full Auto" | "Daily")
+    if matches!(run.source.as_str(), "Full Auto" | "Update" | "Daily")
         && (usage.checked > 0 || !usage.source.is_empty())
     {
         run.checked = usage.checked;

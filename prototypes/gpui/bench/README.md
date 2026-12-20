@@ -14,7 +14,7 @@ python3 -uB "$b/resources.py" "$out/resources"
 python3 -B "$b/report.py" "$out/p2" --matched "$out/p3" "$out/resources"
 ~~~
 
-The last command replays the traces without starting a GUI. Run `python3 -B "$b/qualification.py" "$out"` to check the native limits and combine them with the evidence ratings in assessment.json when present. Set out to prototypes/gpui/measurements/migration to replay the release evidence. Earlier prototype archives have a different format. Only replay retains support for those traces.
+The last command replays the traces without starting a GUI. Run `python3 -B "$b/qualification.py" "$out"` to check the native limits and combine them with the evidence ratings in assessment.json when present. Bind an assessment to its candidate by recording the mapping returned by `qualification.evidence(Path(out))` under `sha256`. Replay refuses a changed build or missing or altered test logs. Set out to prototypes/gpui/measurements/migration to replay the release evidence. Earlier prototype archives have a different format. Only replay retains support for those traces.
 
 ## Launch and resource traces
 

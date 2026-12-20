@@ -1,4 +1,4 @@
-//! Render the same eight views in every local size, unit and Kit text setting.
+//! Render the same nine views in every local size, unit and Kit text setting.
 use super::*;
 use gpui_kit::{px, size};
 
@@ -30,17 +30,23 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                     ("Grid", "grid"),
                     ("Map", "map"),
                     ("List", ""),
+                    ("select-all", ""),
+                    ("update", "update"),
+                    ("cancel-update", ""),
+                    ("clear-selection", ""),
                     ("review", "review"),
                     ("back-map", ""),
                     ("duplicates", ""),
                     ("full-compare", "duplicates"),
                     ("back-map", ""),
-                    ("Full Auto", "auto"),
+                    ("Settings", ""),
+                    ("update-preferences", "preferences"),
+                    ("library-data", ""),
                     ("History", "history"),
                     ("Settings", "settings"),
                     ("Library", ""),
                 ] {
-                    let nav = matches!(id, "Full Auto" | "History" | "Settings" | "Library");
+                    let nav = matches!(id, "History" | "Settings" | "Library");
                     if nav && width == 1024 {
                         handle.update(cx, |_, w, cx| w.click("browse", cx)).unwrap();
                         cx.background_executor()
@@ -81,7 +87,10 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                                 "review-removal",
                                 "save-settings",
                                 "run-id",
-                                "analyze",
+                                "update-preferences",
+                                "update-options",
+                                "cancel-update",
+                                "submit-update",
                                 "review",
                                 "search",
                             ] {
@@ -137,6 +146,30 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                             let expected = match scene {
                                 "list" | "grid" => "review",
                                 "review" => "review-apply",
+                                "update" => {
+                                    assert_eq!(w.find("cancel-update").focused(), Some(true));
+                                    for id in [
+                                        "update-title",
+                                        "update-description",
+                                        "update-stops",
+                                        "update-auto",
+                                        "update-review",
+                                        "submit-update",
+                                        "cancel-update",
+                                    ] {
+                                        let button = w.find(id);
+                                        let bounds = button.bounds();
+                                        assert!(
+                                            button.visible()
+                                                && bounds.left() >= px(0.)
+                                                && bounds.top() >= px(0.)
+                                                && bounds.right() <= px(width as f32)
+                                                && bounds.bottom() <= px(height as f32),
+                                            "{key} {id} {bounds:?}"
+                                        );
+                                    }
+                                    "submit-update"
+                                }
                                 "map" => "map",
                                 "duplicates" => "review-removal",
                                 "history" => "run-id",

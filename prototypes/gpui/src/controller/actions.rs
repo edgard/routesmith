@@ -22,7 +22,6 @@ pub(crate) enum Intent {
     Replace(std::path::PathBuf),
     Export(Vec<String>, std::path::PathBuf),
     Grant,
-    Auto,
 }
 
 #[derive(Clone)]
@@ -33,7 +32,7 @@ pub(crate) struct Confirmation {
     pub(crate) title: String,
     pub(crate) message: String,
     version: String,
-    token: Option<String>,
+    token: String,
 }
 
 impl Confirmation {
@@ -51,58 +50,40 @@ impl Confirmation {
                 alternate,
             } => (
                 "Save changes?",
-                Some(desktop.prepare_edit(request, id, fields.clone(), *alternate)?),
+                desktop.prepare_edit(request, id, fields.clone(), *alternate)?,
             ),
             Intent::Restore { run, ids, fields } => (
                 "Restore changes?",
-                Some(
-                    desktop.prepare_restore(
-                        request,
-                        run,
-                        ids.clone(),
-                        fields.clone(),
-                        snapshot
-                            .history
-                            .iter()
-                            .any(|r| &r.id == run && r.status == "paused"),
-                    )?,
-                ),
+                desktop.prepare_restore(
+                    request,
+                    run,
+                    ids.clone(),
+                    fields.clone(),
+                    snapshot
+                        .history
+                        .iter()
+                        .any(|r| &r.id == run && r.status == "paused"),
+                )?,
             ),
             Intent::Remove { copy, keeper } => (
                 "Delete older copy?",
-                Some(desktop.prepare_removal(request, copy.clone(), keeper.clone())?),
+                desktop.prepare_removal(request, copy.clone(), keeper.clone())?,
             ),
-            Intent::Grant => (
-                "Allow automatic deletion?",
-                Some(desktop.prepare_grant(request)?),
-            ),
+            Intent::Grant => ("Allow automatic deletion?", desktop.prepare_grant(request)?),
             Intent::Replace(path) => (
                 "Replace organization?",
-                Some(desktop.prepare_replace(request, path)?),
+                desktop.prepare_replace(request, path)?,
             ),
-            Intent::Export(ids, _) => (
-                "Export GPX?",
-                Some(desktop.prepare_export(request, ids.clone())?),
-            ),
-            Intent::Auto => ("Run Full Auto?", None),
-        };
-        // Full Auto has a scoped launch API, unlike the engine's tokenized
-        // previews. Bind the exact displayed settings to one controller ID.
-        let (title, message, token) = if let Some(preview) = preview {
-            (
-                preview.title.unwrap_or_else(|| title.into()),
-                preview.message,
-                Some(preview.token),
-            )
-        } else {
-            (title.into(), automatic_summary(snapshot), None)
+            Intent::Export(ids, _) => {
+                ("Export GPX?", desktop.prepare_export(request, ids.clone())?)
+            }
         };
         Ok(Self {
             id,
             intent,
-            title,
-            message,
-            token,
+            title: preview.title.unwrap_or_else(|| title.into()),
+            message: preview.message,
+            token: preview.token,
             account: snapshot.account.clone(),
             version: snapshot.version.clone(),
         })
@@ -113,17 +94,11 @@ impl Confirmation {
             account: self.account,
             version: self.version,
         };
-        if self.intent == Intent::Auto {
-            return desktop.auto(&scope, progress).map(|r| Outcome::Run(r.id));
-        }
-        let token = self
-            .token
-            .ok_or("This confirmation is no longer available.")?;
         let destination = match &self.intent {
             Intent::Export(_, path) => Some(path.as_path()),
             _ => None,
         };
-        let response = desktop.confirm_with_progress(&scope, &token, destination, progress)?;
+        let response = desktop.confirm_with_progress(&scope, &self.token, destination, progress)?;
         if matches!(self.intent, Intent::Replace(_) | Intent::Export(..)) {
             return Ok(Outcome::Bulk(response));
         }
@@ -135,31 +110,14 @@ impl Confirmation {
     }
 }
 
-pub(crate) fn disclosure(snapshot: &Snapshot, analysis: bool) -> String {
+pub(crate) fn disclosure(snapshot: &Snapshot, fields: [bool; 3]) -> String {
     let p = &snapshot.preferences;
-    let archived = snapshot
-        .inventory
-        .routes
-        .iter()
-        .filter(|r| {
-            snapshot
-                .organization
-                .assignments
-                .get(&r.id)
-                .is_some_and(|a| a.archived)
-        })
-        .count();
-    let mut text = format!(
-        "{} active routes · {} archived excluded · {} exact pairs. Filters and selection do not limit this run.",
-        snapshot.inventory.routes.len() - archived,
-        archived,
-        snapshot.pairs.len()
-    );
+    let mut text = String::new();
     if snapshot.synthetic {
         text.push_str(" Offline sample. No provider charges.");
         return text;
     }
-    if analysis || p.titles {
+    if fields[0] {
         text.push_str(&format!(" AI requests to {} ({}) can incur charges. Sport, distance, ascent and place names can reveal where you ride.",p.ai,p.model));
         if !p.geocoder.is_empty() {
             text.push_str(&format!(
@@ -173,7 +131,7 @@ pub(crate) fn disclosure(snapshot: &Snapshot, analysis: bool) -> String {
             ));
         }
     }
-    if analysis || p.titles || p.stops {
+    if fields[0] || fields[2] {
         text.push_str(&format!(
             " Approximate route areas go to {}. Public IDs go to {}.",
             p.overpass, p.wikidata
@@ -185,46 +143,11 @@ pub(crate) fn disclosure(snapshot: &Snapshot, analysis: bool) -> String {
     text
 }
 
-fn automatic_summary(snapshot: &Snapshot) -> String {
-    let prefs = &snapshot.preferences;
-    let edits = [
-        (prefs.titles, "route titles"),
-        (prefs.descriptions, "descriptions"),
-        (prefs.stops, "stops"),
-    ]
-    .into_iter()
-    .filter_map(|(on, label)| on.then_some(label))
-    .collect::<Vec<_>>();
-    let mut message = "Full Auto checks every active route, including private rides. It ignores Library filters and selections. Archived routes are excluded.\n\n".to_string();
-    if edits.is_empty() {
-        message.push_str("No automatic edits are enabled.");
-    } else {
-        message.push_str(&format!("Automatic edits can change {}.", edits.join(", ")));
-    }
-    if snapshot.policy.enabled {
-        message.push_str(
-            "\n\nAutomatic deletion is on. Older exact copies may be permanently removed.",
-        );
-        for pair in &snapshot.pairs {
-            message.push_str(&format!("\nDelete #{} · Keep #{}", pair.copy, pair.keeper));
-        }
-    } else {
-        message.push_str(
-            "\n\nAutomatic deletion is off. Both copies of any matching routes will be kept.",
-        );
-    }
-    message.push_str("\n\n");
-    message.push_str(&disclosure(snapshot, false));
-    message
-}
-
 impl Workers {
     fn cancel(&self, desktop: Arc<Desktop>, confirmation: Confirmation) {
-        if let Some(token) = confirmation.token {
-            self.controls
-                .spawn(async move { desktop.cancel(&token) })
-                .detach();
-        }
+        self.controls
+            .spawn(async move { desktop.cancel(&confirmation.token) })
+            .detach();
     }
 }
 
@@ -288,6 +211,22 @@ impl Controller {
         }
     }
 
+    pub(crate) fn update_routes(
+        &mut self,
+        request: routesmith_application::RouteUpdate,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(desktop), Some(snapshot)) = (self.desktop.clone(), self.snapshot()) else {
+            return;
+        };
+        let scope = scope(snapshot);
+        self.command(cx, move |progress| {
+            let run = desktop.update_routes(&scope, &request, progress)?;
+            Ok((desktop, Outcome::Run(run.id)))
+        });
+    }
+
+    #[cfg(any(test, feature = "window-check"))]
     pub(crate) fn analyze(&mut self, cx: &mut Context<Self>) {
         let (Some(desktop), Some(snapshot)) = (self.desktop.clone(), self.snapshot()) else {
             return;

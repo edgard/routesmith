@@ -32,6 +32,8 @@ pub struct Preferences {
     pub titles: bool,
     pub descriptions: bool,
     pub stops: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic_updates: bool,
     pub notifications: bool,
     pub time: String,
     pub ai: String,
@@ -59,6 +61,7 @@ impl Default for Preferences {
             titles: true,
             descriptions: true,
             stops: true,
+            automatic_updates: false,
             notifications: true,
             time: "08:00".into(),
             ai: "https://api.openai.com/v1".into(),
@@ -280,4 +283,13 @@ mod tests {
             assert!(p.validate().is_err());
         }
     }
+}
+
+/// One foreground decision. Account and snapshot version are checked by Scope.
+/// Field order is title, description, stops.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RouteUpdate {
+    pub ids: std::collections::BTreeSet<String>,
+    pub fields: [bool; 3],
+    pub automatic: bool,
 }

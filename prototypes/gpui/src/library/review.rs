@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Review {
     account: String,
     snapshot: std::sync::Weak<Snapshot>,
+    scope: Option<routesmith_application::RouteUpdate>,
     queue: Vec<usize>,
     pairs: Vec<Pair>,
     drafts: HashMap<String, Draft>,
@@ -86,6 +87,25 @@ impl Choices {
 }
 
 impl Review {
+    pub(super) fn scope_update(
+        &mut self,
+        scope: Option<routesmith_application::RouteUpdate>,
+        snapshot: &Arc<Snapshot>,
+    ) {
+        self.scope = scope;
+        self.snapshot = Default::default();
+        self.reconcile(snapshot);
+    }
+
+    fn visible(&self, mut choices: Choices) -> Choices {
+        if let Some(scope) = &self.scope {
+            for (choice, enabled) in choices.selected.iter_mut().zip(scope.fields) {
+                *choice &= enabled;
+            }
+        }
+        choices
+    }
+
     pub fn len(&self) -> usize {
         self.queue.len()
     }
@@ -141,9 +161,27 @@ impl Review {
         let copies: HashSet<_> = self.pairs.iter().map(|p| p.copy.as_str()).collect();
         self.queue
             .extend(routes.iter().enumerate().filter_map(|(i, r)| {
-                (revisions.contains_key(r.id.as_str())
-                    && (snapshot.suggestions.contains_key(&r.id) || copies.contains(r.id.as_str())))
-                .then_some(i)
+                if !revisions.contains_key(r.id.as_str()) {
+                    return None;
+                }
+                let suggestion = snapshot.suggestions.get(&r.id);
+                if let Some(scope) = &self.scope {
+                    if !scope.ids.contains(&r.id) {
+                        return None;
+                    }
+                    let applicable = suggestion.is_some_and(|s| {
+                        (scope.fields[0] && s.protection.is_some())
+                            || Choices::available(r, s)
+                                .selected
+                                .into_iter()
+                                .zip(scope.fields)
+                                .any(|(yes, on)| yes && on)
+                    });
+                    return (applicable
+                        || (scope.fields.contains(&true) && copies.contains(r.id.as_str())))
+                    .then_some(i);
+                }
+                (suggestion.is_some() || copies.contains(r.id.as_str())).then_some(i)
             }));
         self.drafts.retain(|id, draft| {
             snapshot.suggestions.get(id) == Some(&draft.suggestion)
@@ -152,9 +190,11 @@ impl Review {
     }
 
     fn choices(&self, r: &Route, s: &Suggestion) -> Choices {
-        self.drafts
-            .get(&r.id)
-            .map_or_else(|| Choices::available(r, s), |d| d.choices)
+        self.visible(
+            self.drafts
+                .get(&r.id)
+                .map_or_else(|| Choices::available(r, s), |d| d.choices),
+        )
     }
 
     fn position(&self, s: &Snapshot) -> Option<usize> {
@@ -176,7 +216,7 @@ impl Review {
         &self,
         snapshot: &'a Snapshot,
     ) -> Option<&'a routesmith_domain::Stop> {
-        if !self.editing() {
+        if !self.editing() || self.scope.as_ref().is_some_and(|s| !s.fields[2]) {
             return None;
         }
         let q = snapshot.suggestions.get(self.route.as_ref()?)?;
@@ -259,6 +299,11 @@ impl Library {
     }
 
     pub(super) fn exit_review(&mut self) {
+        if self.review.scope.is_some()
+            && let Some(data) = &self.results
+        {
+            self.review.scope_update(None, &data.index.snapshot);
+        }
         if let Some(origin) = self.review.origin.take() {
             self.map.end_detail();
             self.map.open = origin.map_open;

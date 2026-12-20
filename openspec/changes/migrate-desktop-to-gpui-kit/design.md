@@ -10,7 +10,7 @@ Use GPUI Kit directly for the connected desktop. There is one product entry poin
 
 **Goals**
 
-- Deliver the full connected Library-first desktop on Apple silicon, macOS 14+ deployment target. Retain the cycling identity, Full Auto, deliberate authorization and ordinary native exit.
+- Deliver the full connected Library-first desktop on Apple silicon, macOS 14+ deployment target. Retain the cycling identity, selection-based Update, deliberate authorization and ordinary native exit.
 - Preserve the current profile, service authority and original journal evidence across restarts.
 - Verify usability and runtime gains on the completed interface, independently of build cost.
 
@@ -44,9 +44,11 @@ Use the six installed capability specs as the parity checklist. Track each scena
 | M0 · Separate startup | Independently runnable preview and internal Apple silicon shell. Clean, returning, locked and damaged profiles open the correct state. Zero implicit logins, maintenance or schedule changes. |
 | M1 · Account and Library | [Workspace](../../specs/desktop-workspace/spec.md) and [Library](../../specs/route-library/spec.md) parity for Welcome, connections, safe switching and disconnection, refresh, saved queries, bulk organization, Archive, details, map and elevation, settings, GPX, backup and replacement. Verify stable IDs on native reopen. |
 | M2 · Review and recovery | [Maintenance](../../specs/tour-maintenance/spec.md), [duplicates](../../specs/duplicate-review/spec.md) and [History](../../specs/history-and-recovery/spec.md) match across analysis, contextual queues, partial changes, permanent loss decisions, verification, selective restore, resume and reconciliation. Test interruption across native restarts. |
-| M3 · Full Auto and daily sync | [Daily sync](../../specs/daily-sync/spec.md) and foreground automation agree on the account, enabled edits, deletion permission and effective registration. Exercise worker contention, invalid bindings, locked credentials, missed triggers and withdrawal. |
+| M3 · Update preferences and daily sync | [Daily sync](specs/daily-sync/spec.md) uses saved categories for the whole active library. Only the scheduled job may use automatic deletion permission. Exercise worker contention, invalid bindings, locked credentials, missed triggers and withdrawal. |
 | M4 · Installed product | Stage the native executable and one adjacent worker. Exercise installed startup, profile continuity, independent recovery and native window checks. |
 | M5 · Readiness | Qualify native runtime, memory and required capabilities. Report release blockers without publishing. |
+
+Capture the account, version and selected IDs when opening Update. Require a matching selection on submit. Revalidate owned active routes against fresh discovery before paying for evidence or writing. Check naming conflicts across the whole library. Keep an individual request’s field choices and review scope separate from cached suggestions, saved defaults and scheduled work. The foreground update never accepts a deletion grant. Duplicate removal requires a separate decision.
 
 ### 4. Separate Stop from process exit
 
@@ -64,7 +66,7 @@ Keep the existing worker arguments, registration identity, local date claims and
 
 ### 6. Qualify against the finished product
 
-Run required checks unattended on the local Apple silicon Mac. Preflight permissions, display and session. A missing prerequisite records an unverified result, blocks the affected promotion and leaves independent checks running. Use no manual gestures, permission prompts, global preference changes, required screenshot review or live provider account. Keep actual macOS version separate from the deployment target.
+Complete functional and installed checks before collecting performance traces. Run required checks unattended on the local Apple silicon Mac. Preflight permissions, display and session. A missing prerequisite records an unverified result, blocks the affected promotion and leaves independent checks running. Use no manual gestures, permission prompts, global preference changes, required screenshot review or live provider account. Keep actual macOS version separate from the deployment target.
 
 - Run all six capability suites. Cover Welcome and new dialogs as well as P5's eight scenes at 1440 × 940, 1280 × 800 and 1024 × 720, both unit systems and 100% and 150% text. Assert bounds, alignment, focus, labels, accessible status events, visible counts, IME handling, Escape, Cancel, drags, momentum scrolling, window controls and ordinary exit. Use automated event and semantic assertions without a screen-reader walkthrough.
 - Measure only optimized native builds from one revision. Verify direct startup with the packaged app. Use ten launches, three trials each for seven interaction workloads, one Overview refresh and two 100-cycle memory runs. Use the existing display rate and verify ordered IDs, counts, totals, frames, hashes and presentation timing. Keep failed attempts and host metadata.

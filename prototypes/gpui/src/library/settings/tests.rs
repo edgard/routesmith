@@ -29,7 +29,7 @@ fn each_form_retains_and_saves_only_its_own_draft(cx: &mut TestAppContext) {
         assert!(!p.view.read(cx).grid);
     });
     assert_eq!(current(cx).version, initial.version);
-    p.click("Full Auto", cx);
+    p.click("Update preferences", cx);
     p.click("Route titles", cx);
     p.click("Descriptions", cx);
     p.click("Revert", cx);
@@ -46,7 +46,7 @@ fn each_form_retains_and_saves_only_its_own_draft(cx: &mut TestAppContext) {
     assert_eq!(current(cx).preferences, expected);
 
     p.click("Stops", cx);
-    p.click("Settings", cx);
+    p.click("Library & data", cx);
     p.click("Save changes", cx);
     let saved = current(cx);
     expected.imperial = true;
@@ -67,11 +67,11 @@ fn each_form_retains_and_saves_only_its_own_draft(cx: &mut TestAppContext) {
     p.click("Kilometers & meters", cx);
     p.click("Revert", cx);
     assert_eq!(current(cx).version, saved.version);
-    p.click("Full Auto", cx);
+    p.click("Update preferences", cx);
     p.click("Save changes", cx);
     expected.stops = false;
     assert_eq!(current(cx).preferences, expected);
-    p.click("Settings", cx);
+    p.click("Library & data", cx);
     p.click("Kilometers & meters", cx);
     p.click("Save changes", cx);
     expected.imperial = false;
@@ -142,7 +142,7 @@ fn a_concurrent_preferences_change_requires_reverting_the_stale_draft(cx: &mut T
 }
 
 #[gpui_kit::test]
-fn settings_and_full_auto_share_header_and_footer_geometry(cx: &mut TestAppContext) {
+fn settings_and_update_preferences_share_header_and_footer_geometry(cx: &mut TestAppContext) {
     for (width, height) in [(1440., 940.), (1280., 800.), (1024., 720.)] {
         let p = Preview::open(width, height, cx);
         let mut reference = None;
@@ -153,14 +153,14 @@ fn settings_and_full_auto_share_header_and_footer_geometry(cx: &mut TestAppConte
             ));
         });
         let (heading, footer) = reference.unwrap();
-        for page in ["Settings", "Full Auto"] {
-            if width < 1200. {
+        for page in ["Settings", "Update preferences"] {
+            if width < 1200. && page == "Settings" {
                 p.click("Browse", cx);
             }
             p.click(page, cx);
             p.check(cx, |window, _| {
                 let title = window.find("heading");
-                assert_eq!(title.label(), Some(page));
+                assert_eq!(title.label(), Some("Settings"));
                 assert_eq!(title.bounds().origin, heading.origin);
                 assert_eq!(title.bounds().size.height, heading.size.height);
                 assert_eq!(window.find("footer").bounds(), footer);

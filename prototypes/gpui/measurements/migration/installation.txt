@@ -1,0 +1,70 @@
+native 8868d39ddabf788df127d5eb5f401ea940b6db0be69f33a5ab2bab34c6b008fb {'routesmith-native': '44f56665e74a7d4ff6a2df9359878df7a8f659d20c00c4b4ed31d79b742fd22b', 'routesmith-worker': '05c8cb79718e08d300de35fb2d3c758e226fa7a5b48a0a956f227ce35fe4ebd2'}
+Found Connect Komoot
+Found All routes, 9
+Found All routes, 9
+saved unchanged
+Found Retry
+locked unchanged
+Found Retry
+damaged unchanged
+Found Refresh
+Found Refresh
+Found Favorite Lakeside gravel
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+Verified native Favorite Lakeside gravel
+test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s
+test recovery::authority::cancel_reopen_replacement_and_external_changes_never_authorize_a_send ... ok
+test recovery::authority::double_submit_during_edit_and_restore_consumes_each_token_once ... ok
+test recovery::authority::second_session_stops_after_two_and_retry_has_no_stale_progress ... ok
+test recovery::authority::selected_updates_reject_empty_archived_unknown_and_changed_targets_before_work ... ok
+test recovery::authority::update_excludes_new_arrivals_and_unselected_routes_even_with_deletion_permission ... ok
+test recovery::authority::withdrawal_is_acknowledged_on_each_side_of_the_actual_handoff ... ok
+test recovery::failed_pending_and_applied_writes_leave_one_recoverable_batch ... Interrupted Pending
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+Interrupted Applied
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+test recovery::process::interrupted_batch ... Interrupted before
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+before original run b8c84635-5b81-4bab-b378-3cc6021189b9, unchanged, dispatches 0
+Interrupted accepted
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+accepted original run e74b5dbc-96b7-40c0-bd2e-2c3d106a3142, completed, dispatches 1
+Interrupted verified
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+verified original run fbebb4ce-ea97-4278-8b3c-e65ca14b677f, completed, dispatches 1
+test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 15.30s
+Found All routes, 9
+Unavailable vault reported
+Inspected and cancelled Models and pricing…
+Inspected and cancelled Service addresses…
+Inspected and cancelled Set NextGIS…
+Verified credential operation save
+Found All routes, 9
+Verified request history
+Verified credential operation read
+Verified credential operation remove
+Verified credential operation absent
+Verified native save, Preview isolation, native restart, removal and cleanup

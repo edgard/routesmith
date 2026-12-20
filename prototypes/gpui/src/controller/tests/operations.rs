@@ -252,7 +252,9 @@ fn only_stop_the_displayed_job_and_retry_after_two_completions(cx: &mut TestAppC
     cx.update(|cx| cx.set_reduce_motion(true));
     let controller = cx.read(|cx| p.view.read(cx).controller.clone());
     let initial = current(&controller, cx);
-    p.click("Full Auto", cx);
+    p.click("Settings", cx);
+    p.click("Update preferences", cx);
+    p.scroll_updates(cx);
     p.check(cx, |window, cx| window.click("grant", cx));
     p.check(cx, |window, _| {
         assert!(window.find("change-dialog").visible())
@@ -384,16 +386,15 @@ fn withdrawal_invalidates_preview_and_works_on_both_sides_of_handoff(cx: &mut Te
         let grant = preview(&controller, cx, Intent::Grant);
         let allowed = submit(&controller, cx, grant);
         assert!(allowed.policy.enabled && allowed.history.is_empty());
-        let stale = preview(&controller, cx, Intent::Auto);
+        let stale = preview(
+            &controller,
+            cx,
+            Intent::Remove {
+                copy: "994".into(),
+                keeper: "1000".into(),
+            },
+        );
         controller.update(cx, |state, cx| {
-            assert!(
-                state
-                    .pending
-                    .as_ref()
-                    .unwrap()
-                    .message
-                    .contains("Delete #994 · Keep #1000")
-            );
             state.revoke(cx);
             state.confirm(stale, cx);
             assert!(state.revoking && state.pending.is_none());
@@ -441,25 +442,30 @@ fn withdrawal_invalidates_preview_and_works_on_both_sides_of_handoff(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn full_auto_runs_once_only_after_explicit_confirmation(cx: &mut TestAppContext) {
+fn update_binds_the_selected_ids_and_ignores_duplicate_permission(cx: &mut TestAppContext) {
     let controller = ready(cx);
-    let initial = current(&controller, cx);
-    let cancelled = preview(&controller, cx, Intent::Auto);
-    controller.update(cx, |state, cx| {
-        state.cancel(cancelled, cx);
-        state.confirm(cancelled, cx);
+    let grant = preview(&controller, cx, Intent::Grant);
+    let initial = submit(&controller, cx, grant);
+    controller.update(cx, |v, cx| {
+        v.update_routes(
+            routesmith_application::RouteUpdate {
+                ids: ["1000".into()].into(),
+                fields: [false, true, false],
+                automatic: true,
+            },
+            cx,
+        )
     });
-    let after_cancel = current(&controller, cx);
-    assert!(after_cancel.history.is_empty());
-    assert_eq!(after_cancel.inventory.routes, initial.inventory.routes);
-    let confirmed = preview(&controller, cx, Intent::Auto);
-    let after = submit(&controller, cx, confirmed);
-    assert_eq!(after.history.len(), 1);
+    let after = current(&controller, cx);
     let run = &after.history[0];
-    assert_eq!(run.source, "Full Auto");
-    assert_eq!(run.deleted, 0);
-    assert!(!after.policy.enabled && !after.schedule.enabled);
+    assert_eq!((&*run.source, run.checked, run.deleted), ("Update", 1, 0));
+    assert!(after.policy.enabled);
     assert_eq!(after.inventory.routes.len(), initial.inventory.routes.len());
+    assert!(
+        run.changes
+            .iter()
+            .all(|c| c.id == "1000" && c.field == "description")
+    );
 }
 
 #[gpui_kit::test]

@@ -249,3 +249,75 @@ fn second_session_stops_after_two_and_retry_has_no_stale_progress() -> Test {
     assert_eq!(provider.requests(), "");
     Ok(())
 }
+
+#[test]
+fn selected_updates_reject_empty_archived_unknown_and_changed_targets_before_work() -> Test {
+    let (app, provider) = setup();
+    let before = snapshot(&app);
+    let s = scope(&before);
+    let mut request = crate::RouteUpdate {
+        ids: Default::default(),
+        fields: [true; 3],
+        automatic: true,
+    };
+    assert!(app.update_routes(&s, &request, |_| {}).is_err());
+    let archived = before
+        .organization
+        .assignments
+        .iter()
+        .find(|(_, a)| a.archived)
+        .unwrap()
+        .0;
+    for id in ["missing", archived.as_str()] {
+        request.ids = ["1000".into(), id.to_owned()].into();
+        assert!(app.update_routes(&s, &request, |_| {}).is_err());
+    }
+    request.ids = ["1000".into()].into();
+    let mut routes = provider.readback()?;
+    routes.iter_mut().find(|r| r.id == "1000").unwrap().title = "Changed remotely".into();
+    provider.save(&routes);
+    let run = app.update_routes(&s, &request, |_| {})?;
+    assert_eq!(
+        (&*run.status, run.checked, run.requests, run.updated),
+        ("failed", 0, 0, 0)
+    );
+    assert!(app.update_routes(&s, &request, |_| {}).is_err());
+    assert_eq!(provider.requests(), "");
+    Ok(())
+}
+
+#[test]
+fn update_excludes_new_arrivals_and_unselected_routes_even_with_deletion_permission() -> Test {
+    let (app, provider) = setup();
+    grant(&app);
+    let before = snapshot(&app);
+    let mut routes = provider.readback()?;
+    let mut new = routes.iter().find(|r| r.id == "997").unwrap().clone();
+    new.id = "654321".into();
+    routes.push(new);
+    provider.save(&routes);
+    let request = crate::RouteUpdate {
+        ids: ["1000".into()].into(),
+        fields: [false, true, false],
+        automatic: true,
+    };
+    let run = app.update_routes(&scope(&before), &request, |_| {})?;
+    assert_eq!(
+        (run.checked, run.updated, run.deleted, run.requests),
+        (1, 1, 0, 0),
+        "{run:?}"
+    );
+    assert!(
+        run.changes
+            .iter()
+            .all(|c| c.id == "1000" && c.field == "description")
+    );
+    let after = provider.readback()?;
+    for r in &routes {
+        if r.id != "1000" {
+            assert!(after.contains(r));
+        }
+    }
+    assert_eq!(snapshot(&app).preferences, before.preferences);
+    Ok(())
+}

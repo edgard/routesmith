@@ -18,7 +18,8 @@ pub(crate) use remote::fallback_url;
 type Result<T> = std::result::Result<T, String>;
 type Proposals = BTreeMap<String, Suggestion>;
 const MONTH: i64 = 30 * 24 * 60 * 60 * 1000;
-const STALE: &str = "The proposal or supporting evidence changed. Analyze the route again.";
+const STALE: &str =
+    "The proposal or supporting evidence changed. Select the route and choose Update again.";
 type Seen = BTreeMap<String, Observation>;
 type Cached = BTreeMap<String, Assessment>;
 
@@ -392,11 +393,13 @@ impl Source for Proposals {
         })
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate(
     store: &Store,
     writer: &Writer<'_>,
     s: &Snapshot,
     pending: &BTreeSet<String>,
+    request: Option<&crate::RouteUpdate>,
     usage: &mut Run,
     stop: impl Fn() -> bool,
     progress: impl Fn(usize),
@@ -413,7 +416,7 @@ pub(crate) fn evaluate(
         stop: &stop,
         progress: &progress,
     };
-    ctx.analyze(usage, &mut source)
+    ctx.analyze(usage, &mut source, request)
 }
 struct Context<'a> {
     store: &'a Store,
@@ -424,13 +427,20 @@ struct Context<'a> {
     progress: &'a dyn Fn(usize),
 }
 impl Context<'_> {
-    fn analyze(&mut self, run: &mut Run, source: &mut impl Source) -> Result<Vec<Route>> {
+    fn analyze(
+        &mut self,
+        run: &mut Run,
+        source: &mut impl Source,
+        request: Option<&crate::RouteUpdate>,
+    ) -> Result<Vec<Route>> {
         let s = self.s;
         let key = profile(&s.preferences);
         let at = run.at;
         let auto = run.source != "Analysis";
         let p = &s.preferences;
-        let policy = if auto {
+        let policy = if let Some(update) = request {
+            update.fields
+        } else if auto {
             [p.titles, p.descriptions, p.stops]
         } else {
             [true; 3]
@@ -444,15 +454,18 @@ impl Context<'_> {
             .read(&s.account, Record::Evidence)?
             .unwrap_or_default();
         let mut reserved: BTreeSet<_> = s.inventory.routes.iter().map(|r| fold(&r.title)).collect();
-        let mut queued: BTreeSet<_> = s.pairs.iter().map(|p| p.copy.clone()).collect();
+        let mut queued: BTreeSet<_> = if request.is_some() {
+            BTreeSet::new()
+        } else {
+            s.pairs.iter().map(|p| p.copy.clone()).collect()
+        };
         let mut changes = vec![];
         let mut dirty = false;
         let mut failure = None;
-        for r in s
-            .inventory
-            .routes
-            .iter()
-            .filter(|r| active(&s.organization, r))
+        for r in
+            s.inventory.routes.iter().filter(|r| {
+                active(&s.organization, r) && request.is_none_or(|u| u.ids.contains(&r.id))
+            })
         {
             if (self.stop)() {
                 break;
@@ -490,6 +503,9 @@ impl Context<'_> {
             ];
             let mut due = [false; 3];
             for i in 0..3 {
+                if request.is_some() && !policy[i] {
+                    continue;
+                }
                 if item.due(at, i) {
                     item.invalidate(i);
                     if policy[i] {
@@ -606,7 +622,9 @@ impl Context<'_> {
             if let Some(t) = &q.alternate {
                 reserved.insert(fold(t));
             }
-            if fields(q).iter().any(|v| *v) || q.protection.is_some() {
+            if fields(q).into_iter().zip(policy).any(|(v, on)| v && on)
+                || (policy[0] && q.protection.is_some())
+            {
                 queued.insert(r.id.clone());
             }
             if auto {

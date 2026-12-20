@@ -116,6 +116,9 @@ impl Fields {
                 titles,
                 descriptions,
                 stops,
+                automatic: approval,
+                notifications,
+                time,
             } => {
                 let service = library.controller.read(cx);
                 let deletion = service.deletion_enabled();
@@ -124,6 +127,9 @@ impl Fields {
                     titles,
                     descriptions,
                     stops,
+                    automatic: *approval,
+                    notifications: *notifications,
+                    time: time.clone(),
                 };
                 let toggle = |label: &'static str, detail: &'static str, on: bool, next: Fields| {
                     let switch = Switch::new(label)
@@ -139,7 +145,8 @@ impl Fields {
                     row(label, detail, switch)
                 };
                 content
-                    .child(section("Automatic edits"))
+                    .child(section("Default changes"))
+                    .child("Update starts with these categories. Daily sync uses the saved categories for every active route.")
                     .child(toggle(
                         "Route titles",
                         "Keep manual and restored titles protected.",
@@ -158,11 +165,26 @@ impl Fields {
                         stops,
                         automatic(titles, descriptions, !stops),
                     ))
-                    .child(section("Run preferences"))
-                    .child(library.schedule_controls(snapshot, disabled, cx))
+                    .when(!titles && !descriptions && !stops, |el|el.child("Inventory and duplicate checks only. Only separately permitted daily removals can still change Komoot."))
+                    .child(toggle("Apply automatically","Start Update with automatic approval selected. You still confirm each run.",*approval,{
+                        let mut next = self.clone();
+                        if let Fields::Automatic { automatic, .. } = &mut next {
+                            *automatic = !*approval;
+                        }
+                        next
+                    }))
+                    .child(section("Daily sync"))
+                    .child(toggle("Run notifications","Show a notification when the scheduled job finishes.",*notifications,{
+                        let mut next = self.clone();
+                        if let Fields::Automatic { notifications, .. } = &mut next {
+                            *notifications = !*notifications;
+                        }
+                        next
+                    }))
+                    .child(library.schedule_controls(snapshot, self, disabled, cx))
                     .child(row(
-                        "Automatic deletion",
-                        "Removing exact duplicates requires separate permission.",
+                        "Scheduled deletion",
+                        "Only daily sync may automatically remove exact copies. Update never deletes routes.",
                         div()
                             .flex()
                             .items_center()

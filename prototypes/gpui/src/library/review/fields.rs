@@ -46,7 +46,16 @@ impl Library {
         Button::new("queue")
             .track_focus(&self.review.origin.as_ref().unwrap().queue)
             .icon(IconName::List)
-            .label(format!("Full queue · {} of {}", pos + 1, queue.len()))
+            .label(format!(
+                "{} · {} of {}",
+                if self.review.scope.is_some() {
+                    "Selected"
+                } else {
+                    "Full queue"
+                },
+                pos + 1,
+                queue.len()
+            ))
             .dropdown_menu(move |mut menu, _, _| {
                 for (n, &i) in queue.iter().enumerate() {
                     let row = data.index.row(i);
@@ -146,7 +155,7 @@ impl Library {
         let s = snapshot.suggestions.get(&r.id).unwrap_or(&empty);
         let choices = self.review.choices(r, s);
         let count = choices.selected.iter().filter(|&&b| b).count();
-        let available = Choices::available(r, s).selected;
+        let available = self.review.visible(Choices::available(r, s)).selected;
         let total = available.iter().filter(|&&b| b).count();
         let status = format!("{count} of {total} selected · This route only");
         let handles = self.review.origin.as_ref().unwrap();
@@ -247,7 +256,7 @@ impl Library {
                     .child(div().child(caption("DISTANCE")).child(row.distance.to_owned()))
                     .child(div().child(caption("ASCENT")).child(row.ascent.to_owned()))
                     .child(div().child(caption("STOPS")).child(r.stops.len().to_string())))
-                .when_some(s.protection.as_ref(), |el, reason| el.child(
+                .when_some(s.protection.as_ref().filter(|_|self.review.scope.as_ref().is_none_or(|u|u.fields[0])), |el, reason| el.child(
                     div().p(px(12.)).rounded_md().bg(rgb(TINT)).child(format!("Protected title · {reason}"))
                 ))
                 .when(total > 0, |el| el.child(div().flex().items_center().justify_between().py(px(6.))

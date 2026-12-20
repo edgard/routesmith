@@ -175,7 +175,7 @@ pub fn preview(
     if !leaving.is_empty() {
         lines.push(format!("Restore to active — {}", leaving.join(", ")));
     }
-    lines.push(format!("{} active · {archived} excluded. Future Full Auto runs, including scheduled runs, can edit active routes and permanently remove exact copies with permission. No run starts now.",routes.len()-archived));
+    lines.push(format!("{} active · {archived} excluded. Future updates can edit active routes. A scheduled update can permanently remove exact copies with separate permission. No run starts now.",routes.len()-archived));
     Ok((next, lines.join("\n")))
 }
 

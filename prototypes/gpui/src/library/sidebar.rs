@@ -96,7 +96,7 @@ impl Library {
                     .on_click(move |_, window, cx| {
                         let _ = view.update(cx, |view, cx| {
                             view.exit_review();
-                            view.ops.analyzing = false;
+                            view.ops.updating = None;
                             view.page = Page::Library;
                             view.filters = false;
                             view.sort = 0;
@@ -135,7 +135,6 @@ impl Library {
     fn destinations(&self, owner: WeakEntity<Self>, drawer: bool) -> Vec<Button> {
         [
             (Page::Library, "Library", IconName::Library),
-            (Page::Auto, "Full Auto", IconName::Zap),
             (Page::History, "History", IconName::Clock),
             (Page::Settings, "Settings", IconName::Settings),
         ]
@@ -161,7 +160,7 @@ impl Library {
                     }
                     let _ = view.update(cx, |v, cx| {
                         v.exit_review();
-                        v.ops.analyzing = false;
+                        v.ops.updating = None;
                         v.navigate(page, window, cx);
                     });
                 })

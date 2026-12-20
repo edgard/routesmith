@@ -9,18 +9,24 @@
 1. **Connect Komoot** and sign in. The first read-only refresh loads your planned routes, including private and friends-only rides. It performs no maintenance or paid analysis. If a later refresh fails, the last complete library stays available with a retry action.
 2. In **Library**, search by name, place, folder or tag. Save a filter as a smart folder. Actions apply to selected IDs across the filtered results. Archive excludes a ride from maintenance and duplicate decisions. Restoring it to the active library can make it eligible again.
 3. Switch between List, Grid and Map. Open a ride for its elevation profile, or compare it against the current results. In Map, drag a rectangle to find rides through that area. Hiding a track keeps your bulk selection intact. Map area and visibility controls change the comparison. Tracks render locally with no tile requests. For an optional background, choose an attributed raster MBTiles package in Settings. Missing coverage falls back to tracks.
-4. **Analyze routes** checks active rides and proposes edits. Inspect the location and price disclosure before starting. **Review** lets you select individual fields or an alternate title. Keeping a title, skipping a ride or leaving the queue submits no change. An approval expires if its account, evidence, candidates or policy changes.
+4. In the native app, select one or more active routes and choose **Update**. **Select all matching routes** uses your current filter. Choose titles, descriptions and stops for this run, then **Review before applying** or **Apply automatically**. Inspect the location and price disclosure before starting. **Review** lets you select individual fields or an alternate title. Keeping a title, skipping a ride or leaving the queue submits no change. An approval expires if its account, evidence, candidates or policy changes.
 5. In **History**, inspect verified changes and any outstanding decisions. Restore an eligible field from its original run. Already verified portions of a stopped restore stay applied. Use **Check status** for uncertain changes before resuming or ending remaining work. A permanently deleted route has no restore operation.
 
 **Track unavailable** means Routesmith could load the route but could not verify its track. If the route details and GPX disagree, Routesmith checks that route once more during refresh. You can still browse and organize it. Use **Refresh** to check again before editing, restoring, exporting or removing it as a duplicate. **Reconnect** is only for sign-in problems.
 
-### Full Auto
+### Update selected routes
 
-**Settings → Automation** controls titles, descriptions and stops separately. Full Auto uses the saved choices across all active routes. Library filters, map visibility and Review skips do not narrow it. It protects first-seen nonempty names from unattended replacement. Later manual and restored titles stay protected until the track or sport changes. Restoring a description or stop pauses both categories for that track.
+**Settings → Update preferences** sets default categories and the initial approval choice. Review is the default. You can override these choices each time without changing your settings. Closing the dialog starts nothing. Automatic approval still requires you to confirm the displayed route count. To update the entire active library, open **All routes**, clear search and filters, then select all matching routes.
 
-With all three categories off, Full Auto checks the library without paid editing analysis. If you have separately allowed automatic deletion, it may still remove verified older copies. **Review the affected pairs and losses before granting permission.** Local tags, notes, shared links and undo history may be lost. Manual removal always requires its own confirmation. Withdrawing permission prevents further dispatches. A request already sent still needs verification.
+Routesmith checks the whole library for title conflicts and exact copies. It restricts paid analysis and edits to the selected routes and enabled fields. A changed or missing selection requires a new decision. Automatic updates protect existing rider titles. Later manual and restored titles stay protected until the track or sport changes. Restoring a description or stop pauses both categories for that track.
 
-Daily sync is off initially. Its default time is 08:00 local. Save the settings and verify the actual next run. The worker can run with the app closed while you are signed in. Routesmith uses a LaunchAgent on macOS, Task Scheduler on Windows and a systemd user timer on Linux. Missed times are skipped. A locked vault, stale registration or changed service profile can prevent a run. Recheck Automation after moving or updating the app or changing services. Notifications use status and aggregate counts only. The details stay in History.
+With all three categories off, Update checks inventory and duplicates without paid analysis or writes. Update never deletes routes. Review a pair in **Duplicates** to remove a copy with a separate confirmation.
+
+### Scheduled updates
+
+Daily sync runs automatically for all active routes with the saved categories. It ignores the interactive approval default, current filters and one-off overrides. A separate deletion permission lets daily sync permanently remove verified older copies, even with all edit categories off. Review the affected pairs and possible loss of local tags, notes, shared links and undo history before granting permission. Withdrawal prevents further sends. A request already sent still needs verification.
+
+Daily sync is off initially. Its default time is 08:00 local. Save the settings and verify the actual next run. The worker can run with the app closed while you are signed in. Routesmith uses a LaunchAgent on macOS, Task Scheduler on Windows and a systemd user timer on Linux. Missed times are skipped. A locked vault, stale registration or changed service profile can prevent a run. Recheck Update preferences after moving or updating the app or changing services. Notifications use status and aggregate counts only. The details stay in History.
 
 The [Komoot verification guide](komoot-verification.md) distinguishes verified live operations from controlled tests. See the [verification record](verification.md) for installer checks.
 
@@ -37,7 +43,7 @@ The [Komoot verification guide](komoot-verification.md) distinguishes verified l
 
 In the internal build, open **Organize** in the Library toolbar to create a folder or tag. Select a collection to rename or remove it. Select routes to move, tag, archive or export them. GPX export verifies tracks and keeps existing files. Cancel the picker or the preview to leave the destination unchanged. **Settings → Back up organization** writes a new private JSON file. **Replace organization** previews changes, including Archive membership, before replacing local assignments. Refresh first if the inventory has changed.
 
-Use **Full Auto** to set local time and notifications. Review the saved categories, account and service destinations before enabling daily sync. The independent worker can run while the native app is closed. Removing a schedule and withdrawing deletion permission are separate actions.
+Use **Settings → Update preferences** to set local time and notifications. Review the saved categories, account and service destinations before enabling daily sync. The independent worker can run while the native app is closed. Removing a schedule and withdrawing deletion permission are separate actions.
 
 ## Protect your data
 

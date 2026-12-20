@@ -67,7 +67,7 @@ On macOS the regular preview reads Reduce Motion and Increase Contrast on launch
 
 - Open **Filters** to combine sport, distance, ascent, review status and Near home. The folder-plus button saves the current search as a smart folder. Select **Sort** for the six ordering options.
 - Check **Lakeside gravel**, switch to **Grid**, and click the route to see details. Press Escape to return. The heart works independently of the checkbox. Try **Select all matching routes** and narrow the search. Only the original IDs still matching stay selected.
-- Open **Settings** to choose a starting view, units and a radius around the offline Kraków home point. Try **Revert** and **Save changes**. **Full Auto** keeps a separate draft for titles, descriptions and stops. Saving a draft never schedules a job or grants deletion permission.
+- Open **Settings** to choose a starting view, units and a radius around the offline Kraków home point. Try **Revert** and **Save changes**. **Update preferences** keeps a separate draft for categories and approval mode. Saving a draft never schedules a job or grants deletion permission.
 - Use the **Library** button to return with your query and selection intact. Choosing an individual collection starts a new search there.
 
 ### Try the P3 map
@@ -79,9 +79,9 @@ On macOS the regular preview reads Reduce Motion and Increase Contrast on launch
 
 ### Try the P4 workflow
 
-1. Choose **Analyze** in List or Grid. On River meadows uncheck **Description** and **Stop**. Use **Compare copies** to inspect both copies, preview the deletion and cancel it. Back in Review, the title should still be the only checked edit.
+1. In List or Grid, select all matching routes, choose **Update** and confirm **Review 9 routes**. On River meadows uncheck **Description** and **Stop**. Use **Compare copies** to inspect both copies, preview the deletion and cancel it. Back in Review, the title should still be the only checked edit.
 2. Choose **Apply selected…** and confirm the title change. Open **History**, choose **Preview restore…** and verify the account, original run and single field. Cancel has initial focus. Confirm **Restore** to return to the original title. The restore links to the edit.
-3. **Full Auto** uses saved preferences for the entire active inventory. **Preview run…** requires a separate confirmation. Automatic deletion has its own **Review permission…** and **Withdraw permission** buttons. Everything here runs against disposable fixtures.
+3. Select any number of active routes, choose **Update**, then **Apply automatically** to save eligible selected fields directly. The dialog starts with saved defaults. Daily sync has its own **Review permission…** and **Withdraw permission** controls for deletion. Interactive updates never remove copies. Everything here runs against disposable fixtures.
 4. **Stop** requests an end to work in progress. Inspect History for the result. If a run needs verification, **Check status** reads back the outcome. Ordinary window close and Quit remain immediate. See [P4](P4.md) for the automated interruption checks.
 
 ### Check the real window

@@ -67,14 +67,13 @@ impl Library {
                     v.controller.update(cx,|c,cx|c.connect(email.trim().into(),password,cx));Ok(())
                  }))))
             .child(Button::new("sign-out").label("Sign out…").disabled(busy)
-              .on_click(cx.listener(|v,_,window,cx|v.prompt(Prompt{title:"Sign out of Komoot?",action:"Sign out",danger:true},"Remove the session and suspend daily sync. Your local records and optional provider keys stay on this Mac.",[],window,cx,
+              .on_click(cx.listener(|v,_,window,cx|v.prompt(Prompt{title:"Sign out of Komoot?",action:"Sign out",danger:true},"Remove the Komoot session, suspend daily sync and revoke automatic deletion. Local records and optional provider keys stay on this Mac. Remote tours stay unchanged.",[],window,cx,
                 |v,[],cx|{v.controller.update(cx,Controller::disconnect);Ok(())}))));
         let mut content = div()
             .flex()
             .flex_col()
             .gap(px(12.))
             .py(px(20.))
-            .child(div().font_weight(FontWeight::BOLD).child("Connections"))
             .when(!crate::PREVIEW, |section| {
                 section
                     .child(format!(
@@ -132,7 +131,7 @@ impl Library {
                   .on_click(cx.listener(move |v,_,window,cx|v.prompt(Prompt{title:label,action:"Save credential",danger:false},format!("{detail} Blank leaves the saved credential unchanged. Changing credentials pauses daily sync."),[(label,String::new(),true)],window,cx,
                       move |v,[key],cx|{if !key.trim().is_empty(){v.controller.update(cx,|c,cx|c.provider(service,true,Some(key),cx));} Ok(())}))))
                .child(Button::new(service).label(format!("Remove {name}…")).disabled(disabled)
-                  .on_click(cx.listener(move |v,_,window,cx|v.prompt(Prompt{title:"Remove credential?",action:"Remove",danger:true},format!("Remove the {name} credential and pause daily sync."),[],window,cx,
+                  .on_click(cx.listener(move |v,_,window,cx|v.prompt(Prompt{title:"Remove credential?",action:"Remove",danger:true},format!("Remove the {name} credential and pause daily sync. Other services, local records and remote tours stay unchanged."),[],window,cx,
                       move |v,[],cx|{v.controller.update(cx,|c,cx|c.provider(service,true,None,cx));Ok(())})))));
         }
         content.child(self.advanced(cx))

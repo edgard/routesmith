@@ -138,7 +138,7 @@ impl Library {
     ) -> impl IntoElement {
         div().py(px(16.)).child(format!("Library · {}\nCache · {} · {} bytes",s.data,s.cache,s.bytes))
         .child(self.backup_buttons(disabled,cx))
-        .child(Button::new("clear-cache").label("Clear cached downloads…").disabled(disabled)
+        .child(Button::new("clear-cache").label("Clear cached downloads…").disabled(disabled||s.bytes==0)
             .on_click(cx.listener(|v,_,w,cx|v.prompt(Prompt{title:"Clear cached downloads?",action:"Clear cache",danger:true},"This clears downloads for all accounts. Refresh to reload from Komoot. Organization, preferences and History stay on this Mac.",[],w,cx,|v,[],cx|{
                 v.controller.update(cx,|c,cx|c.write(cx,|d,s|d.clear(s))); Ok(())
             }))))
@@ -185,17 +185,53 @@ impl Library {
     pub(super) fn schedule_controls(
         &self,
         s: &Snapshot,
+        fields: &Fields,
         disabled: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let schedule = &s.schedule;
-        let notifications = s.preferences.notifications;
-        let mut controls=div().flex().flex_wrap().gap(px(8.))
-            .child(Button::new("time").label(format!("Local time · {}",s.preferences.time)).disabled(disabled)
-                .on_click(cx.listener(|v,_,w,cx|v.prompt(Prompt{title:"Daily sync time",action:"Save time",danger:false},"Changing local time pauses the current registration. Enable daily sync again to apply.",[("HH:MM",v.controller.read(cx).snapshot().unwrap().preferences.time.clone(),false)],w,cx,
-                    |v,[time],cx|v.save_section(cx,|p|p.time=time)))))
-            .child(Button::new("notifications").label(if notifications{"Mute notifications"}else{"Enable notifications"}).disabled(disabled)
-                .on_click(cx.listener(move |v,_,_,cx|{let _=v.save_section(cx,|p|p.notifications= !notifications);})));
+        let Fields::Automatic { time, .. } = fields else {
+            unreachable!()
+        };
+        let draft = fields.clone();
+        let pending = fields != &Fields::saved(&s.preferences, true);
+        let before = time.clone();
+        let mut controls = div().flex().flex_wrap().gap(px(8.)).child(
+            Button::new("time")
+                .label(format!("Local time · {time}"))
+                .disabled(disabled)
+                .on_click(cx.listener(move |v, _, w, cx| {
+                    let draft = draft.clone();
+                    v.prompt(
+                        Prompt {
+                            title: "Daily sync time",
+                            action: "Use time",
+                            danger: false,
+                        },
+                        "Saving a time change pauses daily sync until you enable it again.",
+                        [("HH:MM", before.clone(), false)],
+                        w,
+                        cx,
+                        move |v, [time], cx| {
+                            let mut prefs = v
+                                .controller
+                                .read(cx)
+                                .snapshot()
+                                .unwrap()
+                                .preferences
+                                .clone();
+                            prefs.time = time.clone();
+                            prefs.validate()?;
+                            let mut next = draft.clone();
+                            if let Fields::Automatic { time: slot, .. } = &mut next {
+                                *slot = time
+                            }
+                            v.edit_form(next, cx);
+                            Ok(())
+                        },
+                    )
+                })),
+        );
         for enable in [true, false] {
             if enable && schedule.enabled {
                 continue;
@@ -205,10 +241,10 @@ impl Library {
             } else {
                 "Remove daily sync"
             };
-            controls=controls.child(Button::new(label).label(label).disabled(disabled||(enable&&!schedule.available))
+            controls=controls.child(Button::new(label).label(label).disabled(disabled||(enable&&(!schedule.available||pending)))
                 .on_click(cx.listener(move |v,_,w,cx|{
                     let s=v.controller.read(cx).snapshot().unwrap();
-                    let detail=if enable{format!("At {} local time the worker runs Full Auto for all active routes. Paid calls and permitted deletions can occur while the window is closed. Automatic deletion · {}. {}",s.preferences.time,s.policy.enabled,crate::controller::disclosure(s,false))}else{"Remove the local registration. Deletion permission is managed separately.".into()};
+                    let detail=if enable{format!("At {} local time the worker automatically updates all active routes using saved categories. Paid calls and permitted deletions can occur while the window is closed. Automatic deletion · {}. {}",s.preferences.time,s.policy.enabled,crate::controller::disclosure(s,[s.preferences.titles,s.preferences.descriptions,s.preferences.stops]))}else{"Remove the local registration. Deletion permission is managed separately.".into()};
                     v.prompt(Prompt{title:label,action:label,danger:true},detail,[],w,cx,move |v,[],cx|{v.controller.update(cx,|c,cx|c.write(cx,move |d,s|d.schedule(s,enable)));Ok(())})
                 })));
         }

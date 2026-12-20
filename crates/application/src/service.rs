@@ -384,7 +384,7 @@ impl Desktop {
         if s.policy.enabled {
             return Err(STALE.into());
         }
-        Ok(self.preview(scope,Intent::Grant,format!("Allow Full Auto for Komoot account {} to permanently delete exact older copies, including during daily runs. You may lose shared links, notes, stops, tags and undo history. This does not start a run. You can withdraw permission at any time.",s.account)))
+        Ok(self.preview(scope,Intent::Grant,format!("Allow daily sync for Komoot account {} to permanently delete exact older copies and keep the highest ID. Manual Update never deletes routes. You may lose shared links, notes, stops, tags and undo history. This does not start a run. You can withdraw permission at any time.",s.account)))
     }
     pub fn backup(&self, scope: &Scope, path: &Path) -> Result<()> {
         let (_writer, s) = self.exclusive(scope)?;

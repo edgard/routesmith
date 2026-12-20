@@ -61,7 +61,7 @@ fn run(store: &Store, s: &Snapshot, source: &mut Fixture, usage: &mut Run) -> Re
         stop: &|| false,
         progress: &|_| {},
     };
-    context.analyze(usage, source)
+    context.analyze(usage, source, None)
 }
 fn clock(s: &Snapshot, n: i64) -> Run {
     Run {
@@ -263,4 +263,37 @@ fn unavailable_track_does_not_reset_the_riders_protection() {
     )
     .unwrap();
     assert_eq!(status["1000"].protection.as_deref(), Some("Manual title"));
+}
+
+#[test]
+fn selected_evidence_only_requests_enabled_fields_and_reserves_unselected_names() {
+    let (app, mut s) = library();
+    let mut other = s.inventory.routes[0].clone();
+    other.id = "222222".into();
+    other.title = "New proposal".into();
+    s.inventory.routes.push(other);
+    let request = crate::RouteUpdate {
+        ids: [s.inventory.routes[0].id.clone()].into(),
+        fields: [true, false, false],
+        automatic: false,
+    };
+    let writer = app.store.writer().unwrap();
+    let mut ctx = Context {
+        store: &app.store,
+        writer: &writer,
+        s: &s,
+        pending: &BTreeSet::new(),
+        stop: &|| false,
+        progress: &|_| {},
+    };
+    let mut source = Fixture::default();
+    let mut run = clock(&s, 1);
+    run.source = "Analysis".into();
+    assert!(
+        ctx.analyze(&mut run, &mut source, Some(&request))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(source.calls, [[true, false, false]]);
+    assert_eq!((run.checked, run.requests, run.proposed), (1, 1, 0));
 }

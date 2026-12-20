@@ -213,7 +213,7 @@ pub(crate) fn require_resolved(s: &Snapshot) -> Result<()> {
 fn begin(store: &Store, s: &Snapshot, source: &str) -> Result<Plan> {
     require_resolved(s)?;
     let j = ensure_fresh(store, s)?;
-    let automatic = matches!(source, "Full Auto" | "Daily");
+    let automatic = matches!(source, "Full Auto" | "Update" | "Daily");
     let archived = s
         .inventory
         .routes
@@ -294,7 +294,7 @@ fn loss_summary(s: &Snapshot, j: &Journal, copy: &Route, keeper: &Route) -> Stri
         ));
     }
     if s.policy.enabled {
-        losses.push("Deferring keeps this pair in review. A later Full Auto or daily run can still delete it. Turn off automatic deletion to withdraw permission.".into());
+        losses.push("Deferring keeps this pair in review. An authorized daily sync can still delete it. Turn off automatic deletion to withdraw permission.".into());
     }
     losses.join("\n")
 }
@@ -324,7 +324,8 @@ pub(crate) fn prepare_automatic(
     removals: Vec<Pair>,
 ) -> Result<Plan> {
     let mut plan = begin(store, s, &usage.source)?;
-    if !plan.automatic || usage.id.is_empty() {
+    if !plan.automatic || usage.id.is_empty() || (usage.source == "Update" && !removals.is_empty())
+    {
         return Err(STALE.into());
     }
     plan.run.id.clone_from(&usage.id);

@@ -134,7 +134,9 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
     cx.run_until_parked();
     c.update(cx, |c, cx| c.confirm(grant, cx));
     cx.run_until_parked();
-    click(&p, "analyze", cx);
+    for id in ["select-all", "update", "submit-update"] {
+        click(&p, id, cx);
+    }
     p.check(cx, |w, cx| {
         let v = p.view.read(cx);
         assert!(
@@ -143,7 +145,7 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
             v.controller.read(cx).error
         );
         assert_eq!(v.review.len(), 8);
-        assert_eq!(w.find("queue").label(), Some("Full queue · 1 of 8"));
+        assert_eq!(w.find("queue").label(), Some("Selected · 1 of 8"));
         assert_eq!(
             w.find("review-route").label(),
             Some("River meadows · Route 1000")
@@ -155,7 +157,7 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
         click(&p, id, cx);
     }
     p.check(cx, |w, _| {
-        assert_eq!(w.find("queue").label(), Some("Full queue · 2 of 8"))
+        assert_eq!(w.find("queue").label(), Some("Selected · 2 of 8"))
     });
     click(&p, "review-previous", cx);
     let partial = |cx: &mut TestAppContext| {
@@ -200,7 +202,7 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
         assert!(c.error.is_none(), "{:?}", c.error);
         let warning_text = &c.pending.as_ref().unwrap().message;
         assert!(warning_text.contains("Favorite removed."));
-        assert!(warning_text.contains("Full Auto"));
+        assert!(warning_text.contains("daily sync"));
         assert_eq!(
             c.pending.as_ref().unwrap().intent,
             Intent::Remove {
@@ -258,8 +260,9 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
     partial(cx);
     click(&p, "back-map", cx);
     p.check(cx, |w, _| {
-        assert_eq!(w.find("analyze").focused(), Some(true))
+        assert_eq!(w.find("update").focused(), Some(true))
     });
+    click(&p, "clear-selection", cx);
     click(&p, "review", cx);
     partial(cx);
 }
@@ -268,7 +271,9 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
 fn compact_queue_and_escape_keep_the_right_focus(cx: &mut TestAppContext) {
     let p = Preview::open(1024., 720., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
-    click(&p, "analyze", cx);
+    for id in ["select-all", "update", "submit-update"] {
+        click(&p, id, cx);
+    }
     p.check(cx, |w, cx| {
         assert!(w.find("review-apply").bounds().right() <= px(1024.));
         let details = w.find("review-details").bounds();
@@ -296,7 +301,9 @@ fn large_text_review_scrolls_without_moving_actions(cx: &mut TestAppContext) {
         cx.set_reduce_motion(true);
         set_text_scale(1.5, cx);
     });
-    click(&p, "analyze", cx);
+    for id in ["select-all", "update", "submit-update"] {
+        click(&p, id, cx);
+    }
     p.check(cx, |w, cx| {
         let apply = w.find("review-apply").bounds();
         let details = w.find("review-details").bounds();
@@ -343,7 +350,9 @@ fn verified_title_links_to_the_exact_review_run_on_its_route_only(cx: &mut TestA
     let p = Preview::open(1440., 940., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     for id in [
-        "analyze",
+        "select-all",
+        "update",
+        "submit-update",
         "review-alternate",
         "review-description",
         "review-stop",
