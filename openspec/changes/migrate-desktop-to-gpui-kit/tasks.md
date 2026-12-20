@@ -49,7 +49,7 @@ Follow the [workspace delta](specs/desktop-workspace/spec.md) and [design](desig
 
 Run performance trials last, after functional, recovery and installed checks on the unified workflow.
 
-- [ ] 6.1 Freeze the additional synthetic library. Run 34 native-only trials as defined in design decision 6. Replay the archive and verify hashes, rates, frame correctness and whole-process attribution.
-- [ ] 6.2 Record absolute limits and desired native targets. Justify the 0–5 ratings and verify the 30/30/20/20 calculation. Build time and size have zero weight.
+- [x] 6.1 Freeze the additional synthetic library. Run 34 native-only trials as defined in design decision 6. Replay the archive and verify hashes, rates, frame correctness and whole-process attribution.
+- [x] 6.2 Record absolute limits and desired native targets. Justify the 0–5 ratings and verify the 30/30/20/20 calculation. Build time and size have zero weight.
 - [x] 6.3 Verify the staged app retains current data, worker identity and read-only reconciliation after an interrupted save without restoring a stale backup.
-- [ ] 6.4 Deliver an Apple silicon readiness report with raw evidence, known risks, distribution implications and recovery instructions. Require all mandatory checks and at least 80/100. Leave publication for separate approval.
+- [x] 6.4 Deliver an Apple silicon readiness report with raw evidence, known risks, distribution implications and recovery instructions. Require all mandatory checks and at least 80/100. Leave publication for separate approval.
