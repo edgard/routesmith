@@ -1,0 +1,12 @@
+test tiles::tests::calibrated_atlas ... Calibrated 72 points, max 0.6297 logical px. TileStats { snapshot_reads: 4, tile_reads: 73, decoded: 73, decoded_bytes: 19136512, evictions: 0, discarded: 0, scope_validation: 41.270459ms }
+map: Bounds { origin: Point { x: 320px, y: 0px }, size: Size { 1120px × 412px } }, controls Bounds { origin: Point { x: 344px, y: 24px }, size: Size { 1072px × 44px } }
+area: Bounds { origin: Point { x: 320px, y: 0px }, size: Size { 1120px × 412px } }, controls Bounds { origin: Point { x: 344px, y: 24px }, size: Size { 1072px × 44px } }
+review-map: Bounds { origin: Point { x: 320px, y: 0px }, size: Size { 1120px × 412px } }, controls Bounds { origin: Point { x: 344px, y: 24px }, size: Size { 1072px × 44px } }
+expanded: Bounds { origin: Point { x: 0px, y: 0px }, size: Size { 1440px × 846px } }, controls Bounds { origin: Point { x: 24px, y: 36px }, size: Size { 1392px × 44px } }
+duplicates: Bounds { origin: Point { x: 320px, y: 0px }, size: Size { 1120px × 412px } }, controls Bounds { origin: Point { x: 344px, y: 24px }, size: Size { 1072px × 44px } }
+raster: Bounds { origin: Point { x: 320px, y: 0px }, size: Size { 1120px × 412px } }, controls Bounds { origin: Point { x: 344px, y: 24px }, size: Size { 1072px × 44px } }
+Settled TileStats { snapshot_reads: 1, tile_reads: 21, decoded: 21, decoded_bytes: 5505024, evictions: 0, discarded: 0, scope_validation: 8.995625ms }
+zoom: Bounds { origin: Point { x: 320px, y: 0px }, size: Size { 1120px × 412px } }, controls Bounds { origin: Point { x: 344px, y: 24px }, size: Size { 1072px × 44px } }
+Settled TileStats { snapshot_reads: 2, tile_reads: 57, decoded: 57, decoded_bytes: 14942208, evictions: 0, discarded: 0, scope_validation: 13.031708ms }
+map-compact: Bounds { origin: Point { x: 0px, y: 0px }, size: Size { 1024px × 295px } }, controls Bounds { origin: Point { x: 24px, y: 36px }, size: Size { 976px × 44px } }
+review-compact: Bounds { origin: Point { x: 0px, y: 0px }, size: Size { 1024px × 295px } }, controls Bounds { origin: Point { x: 24px, y: 36px }, size: Size { 976px × 44px } }

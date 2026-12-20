@@ -1,0 +1,149 @@
+[standard]
+READY count=9 viewport=Size { 1440px × 941px }
+OPEN fixture=standard draw_and_focus_ms=977.52
+IDLE elapsed_s=30.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=31.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=32.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=33.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=34.014 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=35.011 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=36.009 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=37.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=38.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=39.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=40.009 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=41.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=42.010 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=43.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=44.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=45.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=46.011 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=47.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=48.014 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=49.014 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=50.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=51.018 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=52.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=53.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=54.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=55.009 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=56.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=57.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=58.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=59.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=60.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=61.010 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=62.009 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=63.012 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=64.014 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=65.010 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=66.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=67.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=68.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=69.013 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=70.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=71.007 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=72.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=73.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=74.009 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=75.009 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=76.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=77.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=78.008 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=79.009 cpu_s=0.20 rss_kib=131872
+IDLE elapsed_s=80.095 cpu_s=0.21 rss_kib=133104
+IDLE elapsed_s=81.008 cpu_s=0.21 rss_kib=133104
+IDLE elapsed_s=82.008 cpu_s=0.21 rss_kib=133104
+IDLE elapsed_s=83.008 cpu_s=0.21 rss_kib=133104
+IDLE elapsed_s=84.008 cpu_s=0.21 rss_kib=133104
+IDLE elapsed_s=85.010 cpu_s=0.21 rss_kib=121360
+IDLE elapsed_s=86.008 cpu_s=0.21 rss_kib=121360
+IDLE elapsed_s=87.007 cpu_s=0.21 rss_kib=121312
+IDLE elapsed_s=88.006 cpu_s=0.21 rss_kib=121312
+IDLE elapsed_s=89.005 cpu_s=0.22 rss_kib=121312
+IDLE elapsed_s=90.008 cpu_s=0.22 rss_kib=121136
+IDLE_MEAN core_pct=0.033 rss_mib=127.85
+ROWS peak=20
+
+[overview]
+READY count=10000 viewport=Size { 1440px × 941px }
+OPEN fixture=overview draw_and_focus_ms=983.13
+SCROLL index=0 top=280px bottom=344px
+SCROLL index=9999 top=793px bottom=857px
+SCROLL index=0 top=280px bottom=344px
+LIST sample=1 matches=1000 first=100000 draw_ms=1.482
+LIST sample=2 matches=10000 first=100000 draw_ms=1.357
+LIST sample=3 matches=1000 first=101000 draw_ms=2.257
+LIST sample=4 matches=10000 first=100000 draw_ms=1.522
+LIST sample=5 matches=1000 first=102000 draw_ms=2.430
+LIST sample=6 matches=10000 first=100000 draw_ms=1.660
+LIST sample=7 matches=1000 first=103000 draw_ms=2.066
+LIST sample=8 matches=10000 first=100000 draw_ms=1.658
+LIST sample=9 matches=1000 first=104000 draw_ms=2.026
+LIST sample=10 matches=10000 first=100000 draw_ms=1.601
+LIST sample=11 matches=1000 first=105000 draw_ms=2.158
+LIST sample=12 matches=10000 first=100000 draw_ms=1.637
+LIST sample=13 matches=1000 first=106000 draw_ms=2.033
+LIST sample=14 matches=10000 first=100000 draw_ms=1.601
+LIST sample=15 matches=1000 first=107000 draw_ms=2.009
+LIST sample=16 matches=10000 first=100000 draw_ms=1.575
+LIST sample=17 matches=1000 first=108000 draw_ms=2.039
+LIST sample=18 matches=10000 first=100000 draw_ms=1.569
+LIST sample=19 matches=1000 first=109000 draw_ms=2.061
+LIST sample=20 matches=10000 first=100000 draw_ms=1.489
+LIST sample=21 matches=1000 first=100000 draw_ms=1.697
+LIST sample=22 matches=10000 first=100000 draw_ms=1.384
+LIST sample=23 matches=1000 first=101000 draw_ms=1.848
+LIST sample=24 matches=10000 first=100000 draw_ms=1.555
+LIST sample=25 matches=1000 first=102000 draw_ms=1.779
+LIST sample=26 matches=10000 first=100000 draw_ms=1.644
+LIST sample=27 matches=1000 first=103000 draw_ms=1.872
+LIST sample=28 matches=10000 first=100000 draw_ms=1.623
+LIST sample=29 matches=1000 first=104000 draw_ms=1.766
+LIST sample=30 matches=10000 first=100000 draw_ms=1.652
+LIST_P95 draw_ms=2.257
+ROWS peak=22
+
+[mixed]
+READY count=10000 viewport=Size { 1440px × 941px }
+OPEN fixture=mixed draw_and_focus_ms=2705.16
+SCROLL index=0 top=280px bottom=344px
+SCROLL index=9999 top=793px bottom=857px
+SCROLL index=0 top=280px bottom=344px
+LIST sample=1 matches=1000 first=100000 draw_ms=1.739
+LIST sample=2 matches=10000 first=100000 draw_ms=1.464
+LIST sample=3 matches=1000 first=101000 draw_ms=3.332
+LIST sample=4 matches=10000 first=100000 draw_ms=2.472
+LIST sample=5 matches=1000 first=102000 draw_ms=3.643
+LIST sample=6 matches=10000 first=100000 draw_ms=2.548
+LIST sample=7 matches=1000 first=103000 draw_ms=4.384
+LIST sample=8 matches=10000 first=100000 draw_ms=3.836
+LIST sample=9 matches=1000 first=104000 draw_ms=4.789
+LIST sample=10 matches=10000 first=100000 draw_ms=3.323
+LIST sample=11 matches=1000 first=105000 draw_ms=5.938
+LIST sample=12 matches=10000 first=100000 draw_ms=4.754
+LIST sample=13 matches=1000 first=106000 draw_ms=6.813
+LIST sample=14 matches=10000 first=100000 draw_ms=4.293
+LIST sample=15 matches=1000 first=107000 draw_ms=4.059
+LIST sample=16 matches=10000 first=100000 draw_ms=3.104
+LIST sample=17 matches=1000 first=108000 draw_ms=4.406
+LIST sample=18 matches=10000 first=100000 draw_ms=3.503
+LIST sample=19 matches=1000 first=109000 draw_ms=4.494
+LIST sample=20 matches=10000 first=100000 draw_ms=3.989
+LIST sample=21 matches=1000 first=100000 draw_ms=5.568
+LIST sample=22 matches=10000 first=100000 draw_ms=5.275
+LIST sample=23 matches=1000 first=101000 draw_ms=7.025
+LIST sample=24 matches=10000 first=100000 draw_ms=5.882
+LIST sample=25 matches=1000 first=102000 draw_ms=6.794
+LIST sample=26 matches=10000 first=100000 draw_ms=5.345
+LIST sample=27 matches=1000 first=103000 draw_ms=5.142
+LIST sample=28 matches=10000 first=100000 draw_ms=5.085
+LIST sample=29 matches=1000 first=104000 draw_ms=7.101
+LIST sample=30 matches=10000 first=100000 draw_ms=6.005
+LIST_P95 draw_ms=7.025
+ROWS peak=22
+
+[long]
+READY count=1 viewport=Size { 1440px × 941px }
+OPEN fixture=long draw_and_focus_ms=471.05
+ROWS peak=4

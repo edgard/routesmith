@@ -1,0 +1,48 @@
+[workspace]
+members = ["connected"]
+default-members = ["."]
+resolver = "3"
+
+[package]
+name = "routesmith-native-preview"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "routesmith_native"
+
+[[bin]]
+name = "routesmith-native-preview"
+path = "src/main.rs"
+required-features = ["preview"]
+
+[features]
+default = ["preview"]
+preview = ["routesmith-application/synthetic"]
+window-check = ["preview", "gpui-kit/test-support", "objc2-app-kit/NSApplication", "objc2-app-kit/NSWindow", "dep:objc2", "dep:sha2"]
+
+[dependencies]
+async-channel = "2"
+gpui-kit = "~1.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+routesmith-application = { path = "../../crates/application" }
+routesmith-domain = { path = "../../crates/domain" }
+serde_json = "1"
+sha2 = { version = "0.10", optional = true }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+
+[dev-dependencies]
+gpui-kit = { version = "~1.0", features = ["test-support"] }
+rusqlite = { version = "0.41", default-features = false }
+tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAccessibility", "NSWorkspace"] }

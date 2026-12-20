@@ -2,6 +2,8 @@
 
 ## If a run stops
 
+The native candidate closes immediately. Closing the window or quitting does not request Stop. Use **Stop** to interrupt the displayed job and prevent new sends. An independent daily worker can continue after the window closes. Classic offers Stop when closing during a foreground save. In either interface, reopen the same account and inspect History before starting another run.
+
 1. Open History for the correct Komoot account. An interrupted request may already have reached Komoot. Choose **Check status**. It reads the result and never submits the original change again. Refresh and Analyze preserve ownership of the affected fields until verification finishes.
 2. If verification is inconclusive, leave that run unresolved. Check your connection, reconnect the same account if needed, and check again. A timeout alone cannot show whether a save happened. Avoid another client editing that ride until you know the result.
 3. Use **Resume** only for the remaining approved restore operations you still want. Check any archived rides named in the preview. **End remaining work** releases unissued work after outstanding requests are accounted for. It leaves verified changes in place. Run details retain the reasons for any fields skipped at preview, even after a restart. A skipped field needs a new review before another restore.

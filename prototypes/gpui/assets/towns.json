@@ -1,0 +1,23 @@
+[
+  ["Kraków", "Małopolskie, Poland", 50.061, 19.937],
+  ["Warszawa", "Mazowieckie, Poland", 52.23, 21.012, "Warsaw"],
+  ["Gdańsk", "Pomorskie, Poland", 54.352, 18.647],
+  ["Łódź", "Łódzkie, Poland", 51.76, 19.456],
+  ["Poznań", "Wielkopolskie, Poland", 52.406, 16.925],
+  ["Wrocław", "Dolnośląskie, Poland", 51.11, 17.032],
+  ["Katowice", "Śląskie, Poland", 50.26, 19.022],
+  ["Wieliczka", "Małopolskie, Poland", 49.982, 20.065],
+  ["Zakopane", "Małopolskie, Poland", 49.299, 19.95],
+  ["Berlin", "Germany", 52.52, 13.405],
+  ["Amsterdam", "Netherlands", 52.37, 4.895],
+  ["Vienna", "Austria", 48.21, 16.373, "Wien"],
+  ["Prague", "Czechia", 50.076, 14.438, "Praha"],
+  ["Paris", "Île-de-France, France", 48.857, 2.352],
+  ["London", "England, UK", 51.507, -0.128],
+  ["London", "Ontario, Canada", 42.984, -81.246],
+  ["Portland", "Oregon, USA", 45.515, -122.679],
+  ["Portland", "Maine, USA", 43.66, -70.257],
+  ["San Francisco", "California, USA", 37.775, -122.419],
+  ["New York", "New York, USA", 40.713, -74.006],
+  ["Sydney", "New South Wales, Australia", -33.869, 151.209]
+]

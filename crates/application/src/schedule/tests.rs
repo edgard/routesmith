@@ -940,6 +940,10 @@ fn scheduled_operation_runs_the_shared_pipeline_with_current_archives_and_catego
 #[cfg(feature = "synthetic")]
 #[test]
 fn daily_reopens_an_isolated_account_in_a_fresh_process() -> Result<()> {
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        process::Stdio,
+    };
     const REVISION: &str = "ROUTESMITH_TEST_DAILY_REVISION";
     if let Ok(revision) = std::env::var(REVISION) {
         // Keep the exact registered path spelling including macOS /var aliases.
@@ -947,7 +951,20 @@ fn daily_reopens_an_isolated_account_in_a_fresh_process() -> Result<()> {
         let store = Store::at(current.join("Data"), current.join("Cache"))?;
         let due = || time(2, 8);
         assert!(trigger(&store, "stale", due, &host(), crate::scheduled_auto).is_err());
-        trigger(&store, &revision, due, &host(), crate::scheduled_auto)?;
+        trigger(
+            &store,
+            &revision,
+            due,
+            &host(),
+            |store, writer, account, prefs| {
+                println!("CLAIMED");
+                std::io::stdout().flush().unwrap();
+                let mut gate = [0];
+                std::io::stdin().read_exact(&mut gate).unwrap();
+                assert_eq!(gate, [1]);
+                crate::scheduled_auto(store, writer, account, prefs)
+            },
+        )?;
         assert!(trigger(&store, &revision, due, &host(), crate::scheduled_auto).is_err());
         return Ok(());
     }
@@ -976,13 +993,38 @@ fn daily_reopens_an_isolated_account_in_a_fresh_process() -> Result<()> {
     )?;
     let job = store.schedule()?.unwrap();
     let name = std::thread::current().name().unwrap().to_string();
-    let child = std::process::Command::new(std::env::current_exe().unwrap())
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .env("ROUTESMITH_TEST_HOME", store.data_dir().parent().unwrap())
-        .args(["--exact", &name])
+        .args(["--exact", &name, "--nocapture"])
         .env(REVISION, &job.revision)
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
         .unwrap();
-    assert!(child.status.success(), "{child:?}");
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    assert!(
+        output
+            .by_ref()
+            .lines()
+            .any(|line| line.unwrap().ends_with("CLAIMED"))
+    );
+    let desktop = app.reopen();
+    let current = desktop.snapshot()?.unwrap();
+    assert_eq!(current.organization, first.organization);
+    assert_eq!(current.inventory.routes, first.inventory.routes);
+    let scope = crate::Scope {
+        version: current.version,
+        account: current.account,
+    };
+    assert!(desktop.disconnect(&scope).is_err());
+    assert!(desktop.refresh(&scope, |_| {}).is_err());
+    desktop.revoke(&scope.account)?;
+    drop(desktop);
+    assert!(child.try_wait().unwrap().is_none());
+    child.stdin.take().unwrap().write_all(&[1]).unwrap();
+    let mut rest = String::new();
+    output.read_to_string(&mut rest).unwrap();
+    assert!(child.wait().unwrap().success(), "{rest}");
     let reopened = state();
     assert_eq!(reopened.history.len(), 1);
     let run = &reopened.history[0];

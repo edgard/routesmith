@@ -33,6 +33,12 @@ The [Komoot verification guide](komoot-verification.md) distinguishes verified l
 - If another window changes your settings while you edit them, revert the draft or reopen the service dialog to review the latest values. Recheck the account and destination before entering a key again.
 - Title, description and stop checks have independent 30-day freshness. Missing or ambiguous evidence can defer a field. Opening a route, existing suggestion or History entry makes no paid request.
 
+## Native candidate on Apple silicon
+
+In the internal build, open **Organize** in the Library toolbar to create a folder or tag. Select a collection to rename or remove it. Select routes to move, tag, archive or export them. GPX export verifies tracks and keeps existing files. Cancel the picker or the preview to leave the destination unchanged. **Settings → Back up organization** writes a new private JSON file. **Replace organization** previews changes, including Archive membership, before replacing local assignments. Refresh first if the inventory has changed.
+
+Use **Full Auto** to set local time and notifications. Review the saved categories, account and service destinations before enabling daily sync. The independent worker can run while the native app is closed. Removing a schedule and withdrawing deletion permission are separate actions.
+
 ## Protect your data
 
 Folders, smart folders, tags, favorites and Archive belong to this device and account. Use **Settings → Library & data** to save an organization backup. Review named changes before replacing local organization for the same account. Backups exclude credentials, permissions, route geometry and History. Export GPX separately to keep route files. Treat both kinds of file as private.

@@ -1,0 +1,106 @@
+name: Native preview portability
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/native-preview.yml
+      - prototypes/gpui/**
+      - crates/**
+      - Cargo.toml
+      - LICENSE
+
+permissions:
+  contents: read
+
+jobs:
+  connected:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check connected features and links on arm64
+        working-directory: prototypes/gpui
+        run: |
+          test "$(uname -m)" = arm64
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          sh bench/fetch-macos.sh
+          cargo build --frozen --release -p routesmith-native
+          cargo tree --frozen -p routesmith-native -e normal,build --format '{p} [{f}]' > target/connected.tree
+          if grep -E 'synthetic|window-check|test-support|tauri |wry ' target/connected.tree; then exit 1; fi
+          otool -L target/release/routesmith-native > target/connected.links
+          if grep -E 'WebKit|JavaScriptCore' target/connected.links; then exit 1; fi
+
+  portability:
+    name: Best effort on ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: prototypes/gpui
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Linux rendering and test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libdbus-1-dev libfontconfig1-dev libwayland-dev \
+            libxkbcommon-x11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers xvfb xauth
+      - name: Prepare locked dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            sh bench/fetch-macos.sh
+          else
+            cargo fetch --locked
+          fi
+      - name: Build standalone preview
+        id: build
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            CARGO_NET_OFFLINE=true sh macos-bundle.sh --release
+          else
+            cargo build --frozen --release
+          fi
+          ./target/release/routesmith-native-preview --licenses > /dev/null
+      - name: Run headless tests
+        id: tests
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        run: cargo test --frozen --release -- --include-ignored
+      - name: Check window and dialog focus
+        id: window
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          cargo build --release --frozen --features window-check
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 1600x1080x24' ./target/release/routesmith-native-preview
+          else
+            ./target/release/routesmith-native-preview
+          fi
+      - name: Record secondary evidence
+        if: always()
+        working-directory: .
+        run: |
+          {
+            echo "### $RUNNER_OS $RUNNER_ARCH"
+            echo "- Release build — ${{ steps.build.outcome }}"
+            echo "- Headless tests — ${{ steps.tests.outcome }}"
+            echo "- Window smoke check — ${{ steps.window.outcome }}"
+            echo "Skipped checks remain unverified. Hosted sessions do not establish native gesture support."
+          } >> "$GITHUB_STEP_SUMMARY"

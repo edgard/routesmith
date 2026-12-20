@@ -126,6 +126,12 @@ impl OwnershipIndex {
 
 #[cfg(feature = "synthetic")]
 pub fn fixture(store: &Store, account: &str) -> Result<Vec<Route>> {
+    #[cfg(test)]
+    if account == crate::synthetic::ID
+        && let Some(provider) = crate::recovery::Provider::open(store)
+    {
+        return provider.readback();
+    }
     Ok(Journal::load(store, account)?.provider.unwrap_or_else(|| {
         if account == crate::synthetic::ID {
             crate::synthetic::inventory()

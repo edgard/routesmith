@@ -1,0 +1,18 @@
+2623bedda0bf7d8a274686a73e041a07e10f03c4
+ProductName:		macOS
+ProductVersion:		15.8.3
+BuildVersion:		24H241
+arm64
+machdep.cpu.brand_string: Apple M1 (Virtual)
+hw.ncpu: 3
+hw.memsize: 7516192768
+Xcode 16.4
+Build version 16F6
+15.5
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+v24.24.0
+11.21.3
+6a7f42142fe7b41a24030ac9585e584fc0d5a00694a1a0377ff86fd43fe21d49  Cargo.lock
+55b4e816c909041bedd5bd0904454c65f2b2fff53cb85cb04e93d9485acb26b0  prototypes/gpui/Cargo.lock
+88d3c83cd88ec8b0228fd5125beb34daa229e4119c889d19c674693e3bad0ab7  package-lock.json

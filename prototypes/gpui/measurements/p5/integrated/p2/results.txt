@@ -1,0 +1,39 @@
+1-overview-list-gpui hz=144.0 peak=22 filter_ms=25.284 scroll_ms=7.903 scroll_max_ms=13.948 positions=1440 unobserved=0
+1-overview-list-tauri hz=144.0 peak=16 filter_ms=33.522 scroll_ms=20.872 scroll_max_ms=32.14 positions=721 unobserved=1
+1-overview-grid-gpui hz=144.0 peak=27 filter_ms=21.863 scroll_ms=7.756 scroll_max_ms=9.338 positions=1441 unobserved=0
+1-overview-grid-tauri hz=144.0 peak=30 filter_ms=40.369 scroll_ms=20.968 scroll_max_ms=34.617 positions=720 unobserved=1
+1-mixed-list-gpui hz=144.0 peak=22 filter_ms=21.588 scroll_ms=7.77 scroll_max_ms=11.073 positions=1440 unobserved=0
+1-mixed-list-tauri hz=144.0 peak=16 filter_ms=38.775 scroll_ms=21.066 scroll_max_ms=69.58 positions=715 unobserved=2
+1-mixed-grid-gpui hz=144.0 peak=30 filter_ms=21.729 scroll_ms=7.689 scroll_max_ms=8.94 positions=1441 unobserved=0
+1-mixed-grid-tauri hz=144.0 peak=30 filter_ms=43.518 scroll_ms=15.948 scroll_max_ms=69.203 positions=718 unobserved=0
+2-overview-list-tauri hz=144.0 peak=16 filter_ms=35.974 scroll_ms=20.285 scroll_max_ms=28.698 positions=720 unobserved=2
+2-overview-list-gpui hz=144.0 peak=22 filter_ms=25.594 scroll_ms=7.966 scroll_max_ms=12.329 positions=1439 unobserved=0
+2-overview-grid-tauri hz=144.0 peak=30 filter_ms=41.607 scroll_ms=20.949 scroll_max_ms=61.73 positions=715 unobserved=1
+2-overview-grid-gpui hz=144.0 peak=30 filter_ms=21.56 scroll_ms=7.771 scroll_max_ms=9.894 positions=1441 unobserved=0
+2-mixed-list-tauri hz=144.0 peak=16 filter_ms=39.345 scroll_ms=20.993 scroll_max_ms=62.689 positions=716 unobserved=1
+2-mixed-list-gpui hz=144.0 peak=22 filter_ms=28.226 scroll_ms=7.832 scroll_max_ms=8.96 positions=1441 unobserved=0
+2-mixed-grid-tauri hz=144.0 peak=30 filter_ms=44.701 scroll_ms=15.515 scroll_max_ms=70.075 positions=717 unobserved=1
+2-mixed-grid-gpui hz=144.0 peak=27 filter_ms=22.672 scroll_ms=7.668 scroll_max_ms=9.345 positions=1441 unobserved=0
+3-overview-list-gpui hz=144.0 peak=22 filter_ms=24.637 scroll_ms=8.034 scroll_max_ms=9.999 positions=1441 unobserved=0
+3-overview-list-tauri hz=144.0 peak=16 filter_ms=36.626 scroll_ms=20.441 scroll_max_ms=30.58 positions=720 unobserved=2
+3-overview-grid-gpui hz=144.0 peak=27 filter_ms=28.204 scroll_ms=7.792 scroll_max_ms=14.01 positions=1440 unobserved=0
+3-overview-grid-tauri hz=144.0 peak=30 filter_ms=42.034 scroll_ms=20.949 scroll_max_ms=25.65 positions=717 unobserved=5
+3-mixed-list-gpui hz=144.0 peak=22 filter_ms=22.926 scroll_ms=7.792 scroll_max_ms=11.175 positions=1441 unobserved=0
+3-mixed-list-tauri hz=144.0 peak=16 filter_ms=39.245 scroll_ms=21.023 scroll_max_ms=69.874 positions=717 unobserved=0
+3-mixed-grid-gpui hz=144.0 peak=30 filter_ms=25.671 scroll_ms=7.677 scroll_max_ms=9.455 positions=1441 unobserved=0
+3-mixed-grid-tauri hz=144.0 peak=30 filter_ms=46.014 scroll_ms=15.472 scroll_max_ms=69.862 positions=717 unobserved=0
+
+144 Hz across valid traces, 6.944 ms per refresh
+fixture view app filter_p95_ms scroll_p95_ms peak unobserved
+mixed grid gpui 22.672 7.677 30 0
+mixed grid tauri 44.701 15.515 30 1
+mixed grid GPUI minus Tauri -22.029 ms, one-refresh goal met
+mixed list gpui 22.926 7.792 22 0
+mixed list tauri 39.245 21.023 16 3
+mixed list GPUI minus Tauri -16.319 ms, one-refresh goal met
+overview grid gpui 21.863 7.771 30 0
+overview grid tauri 41.607 20.949 30 7
+overview grid GPUI minus Tauri -19.744 ms, one-refresh goal met
+overview list gpui 25.284 7.966 22 0
+overview list tauri 35.974 20.441 16 5
+overview list GPUI minus Tauri -10.689 ms, one-refresh goal met

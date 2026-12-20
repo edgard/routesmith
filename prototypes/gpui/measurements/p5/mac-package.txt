@@ -1,0 +1,45 @@
+Apple M4, macOS 27.3 (26C62), installed org.routesmith.desktop
+Standalone package check, two fresh profiles
+Signed arm64 preview, macOS 14.0, 21 system dependencies
+Executable SHA-256 2291aed3b56da222b48491e88edb24698576dac7330fb5d52add3ed6344d2c2b
+Archive SHA-256 69bac70d2857ef901a1ef8431f49d320e991939751a93958ebb4da219c7cab4e 16144405 bytes
+Stable window, temporary SQLite store, no unexpected open files, sockets or children
+Stable window, temporary SQLite store, no unexpected open files, sockets or children
+Removed extracted app and temporary profiles. Installed Routesmith metadata unchanged.
+
+Additional Swift keyboard run, two launches in the same disposable home (selected lines)
+Stable window, temporary SQLite store, no unexpected open files, sockets or children
+- AXCheckBox All routes, 9
+- AXCheckBox Favorites, 3
+- AXCheckBox Archive, 2
+- AXCheckBox Favorite Lakeside gravel
+ → Full queue · 1 of 8
+ → Cancel
+Escape → Review deletion…
+ → Cancel
+ → Cancel
+ → Review · completed · 0ef8c539-4481-4f81-b406-64daa0c4e424
+ → Cancel
+Escape → Preview restore…
+ → Cancel
+ → Restore · completed · 2db630af-6b73-4661-9b6b-e2fb041f6441
+- AXCheckBox All routes, 9
+- AXCheckBox Favorites, 4
+- AXCheckBox Archive, 2
+- AXCheckBox Unfavorite Lakeside gravel
+Exited quit
+Stable window, temporary SQLite store, no unexpected open files, sockets or children
+- AXCheckBox All routes, 9
+- AXCheckBox Favorites, 3
+- AXCheckBox Archive, 2
+- AXCheckBox Favorite Lakeside gravel
+Exited quit
+Removed extracted app and temporary profiles. Installed Routesmith metadata unchanged.
+
+P5 integrated rerun, package restriction check
+Signed arm64 preview, macOS 14.0, 21 system dependencies
+Executable SHA-256 2291aed3b56da222b48491e88edb24698576dac7330fb5d52add3ed6344d2c2b
+Archive SHA-256 ec1684b5dd4571b6774c3fc2edc36f4b8df9c152d2ce8b854c490d04b798eae1 16144405 bytes
+Stable window, temporary SQLite store, no unexpected open files, sockets or children
+Stable window, temporary SQLite store, no unexpected open files, sockets or children
+Removed extracted app and temporary profiles. Installed Routesmith metadata unchanged.

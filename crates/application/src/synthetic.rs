@@ -1,4 +1,6 @@
 //! Offline development-only account. All data lives in a disposable sandbox.
+mod fixtures;
+
 use crate::{Snapshot, Suggestion};
 use routesmith_domain::{
     Point, Route, Stop,
