@@ -27,8 +27,6 @@ jobs:
         run: |
           cargo fmt --all -- --check
           make test package
-          cargo tree --frozen -p routesmith-native -p routesmith-worker -e normal,build --format '{p} [{f}]' > target/connected.tree
-          if grep -E 'synthetic|window-check|test-support|tauri |wry ' target/connected.tree; then exit 1; fi
           target/release/routesmith-native --licenses > /dev/null
           sh crates/desktop/macos-bundle.sh --release
           python3 -B crates/desktop/bench/macos_package.py

@@ -2,6 +2,8 @@
 
 [Latest Apple silicon assessment](../crates/desktop/READINESS.md) · [Scenario inventory](../crates/desktop/parity.md) · [Recovery tests](../crates/desktop/recovery.md)
 
+[Final native code audit](native-audit.md) · [Signed upgrade procedure](release.md#check-a-signed-upgrade)
+
 ## Reproduce the checks
 
 Run `make setup`, `make check`, then `make verify-mac` in an existing unlocked Apple silicon desktop session. Native input checks require already available Accessibility and event access. Benchmarks require existing screen capture access for the offline window. The tools do not change permissions, display settings or input sources. Unavailable checks remain unverified.

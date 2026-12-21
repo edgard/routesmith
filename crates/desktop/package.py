@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from bench.run import ROOT, TARGET, PREVIEW, command, digest
+from bench.run import ROOT, TARGET, PREVIEW, check_dependencies, command, digest
 
 VERSION = re.search(r'^version = "([^"]+)"$', (ROOT / "Cargo.toml").read_text(), re.M).group(1)
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", VERSION):
@@ -74,6 +74,12 @@ def stage(base, identity="-", archive=ARCHIVE):
     return mac
 
 
+def verify_notarized(app):
+    command("codesign", "--verify", "--deep", "--strict", app)
+    command("xcrun", "stapler", "validate", app)
+    command("spctl", "--assess", "--type", "execute", app)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distribution", action="store_true",
@@ -81,20 +87,21 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("Package verification requires Python assertions")
-    if args.distribution and sys.platform != "darwin":
-        parser.error("Only macOS supports Developer ID signing")
+    identity = "-"
+    if args.distribution:
+        if sys.platform != "darwin" or platform.machine() != "arm64":
+            parser.error("Distribution requires an Apple silicon Mac")
+        identity = os.environ.get("ROUTESMITH_SIGN_IDENTITY", "")
+        profile = os.environ.get("ROUTESMITH_NOTARY_PROFILE", "")
+        if not re.fullmatch("[0-9A-Fa-f]{40}", identity) or not profile.strip():
+            parser.error("Supply a certificate fingerprint and notary profile")
     command("cargo", "build", "--release", "--locked", "-p", "routesmith-native", "-p", "routesmith-worker")
+    check_dependencies()
     out = TARGET / ("distribution" if args.distribution else "packages")
     out.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory(dir=out if sys.platform == "darwin" else None) as work:
         base = Path(work)
         if sys.platform == "darwin":
-            identity = "-"
-            if args.distribution:
-                identity = os.environ["ROUTESMITH_SIGN_IDENTITY"]
-                profile = os.environ["ROUTESMITH_NOTARY_PROFILE"]
-                if not re.fullmatch("[0-9A-Fa-f]{40}", identity) or not profile:
-                    parser.error("Supply a certificate fingerprint and notary profile")
             archive = base / "submission.zip"
             stage(base, identity, archive)
             app = base / "Routesmith.app"
@@ -104,16 +111,13 @@ def main():
                 if json.loads(result)["status"] != "Accepted":
                     raise RuntimeError("Notarization failed")
                 command("xcrun", "stapler", "staple", app)
-                command("xcrun", "stapler", "validate", app)
-                command("spctl", "--assess", "--type", "execute", app)
+                archive = base / "stapled.zip"
+                command("ditto", "-c", "-k", "--keepParent", app, archive)
+                command("ditto", "-x", "-k", archive, base / "verified")
+                verify_notarized(base / "verified/Routesmith.app")
             else:
                 print("Internal ad hoc signature. Not for distribution.")
-            archive = out / f"Routesmith_{VERSION}_{platform.machine()}.zip"
-            if archive.exists():
-                archive.unlink()
-            command("ditto", "-c", "-k", "--keepParent", app, archive)
-            command("ditto", "-x", "-k", archive, base / "verified")
-            command("codesign", "--verify", "--deep", "--strict", base / "verified/Routesmith.app")
+            archive = archive.replace(out / f"Routesmith_{VERSION}_{platform.machine()}.zip")
         elif sys.platform == "win32":
             archive = out / f"Routesmith_{VERSION}_x64-setup.exe"
             command("makensis", f"/DVERSION={VERSION}", f"/DOUTPUT={archive}", PREVIEW / "windows.nsi")

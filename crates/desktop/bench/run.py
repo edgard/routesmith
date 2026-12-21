@@ -47,6 +47,14 @@ def command(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
 
 
+def check_dependencies():
+    tree = command("cargo", "tree", "--manifest-path", PREVIEW / "Cargo.toml", "--frozen",
+                   "-p", "routesmith-native", "-p", "routesmith-worker", "-e", "normal,build", "--format", "{p} [{f}]")
+    for marker in ("synthetic", "window-check", "test-support", "tauri ", "wry "):
+        if marker in tree:
+            raise ValueError(f"Unexpected production dependency or feature: {marker}")
+
+
 def display_rate(*, capture):
     try:
         return float(command(RECORDER, "--preflight" if capture else "--display"))

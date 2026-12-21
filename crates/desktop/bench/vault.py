@@ -1,12 +1,15 @@
 """Verify native provider storage in an ephemeral macOS user home, with no external accounts."""
 from pathlib import Path
+import argparse
+import plistlib
 import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 
-from candidate import ARCHIVE
+from candidate import ARCHIVE, check_worker
+from package import VERSION, verify_notarized
 from macos_package import sandbox
 from run import PREVIEW, TARGET, command, digest
 from startup import observe
@@ -22,7 +25,21 @@ POLICY = """(version 1)
 """
 
 
-def verify():
+def install_signed(archive, base):
+    command("ditto", "-x", "-k", archive, base)
+    app = base / "Routesmith.app"
+    verify_notarized(app)
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    assert info["CFBundleIdentifier"] == "org.routesmith.desktop"
+    details = subprocess.check_output(["codesign", "-dv", "--verbose=4", app],
+                                      stderr=subprocess.STDOUT, text=True)
+    assert "Authority=Developer ID Application:" in details
+    team = next(line for line in details.splitlines() if line.startswith("TeamIdentifier="))
+    assert team.split("=", 1)[1].isalnum()
+    return info["CFBundleVersion"], team
+
+
+def verify(upgrade=None):
     if not __debug__ or sys.platform != "darwin":
         raise SystemExit("Use macOS Python with assertions enabled")
     command("swiftc", "-module-cache-path", TARGET / "swift-module-cache",
@@ -33,7 +50,12 @@ def verify():
         keys = home / "Library/Keychains"
         keys.mkdir(parents=True)
         vault = keys / "login.keychain-db"
-        command("ditto", "-x", "-k", ARCHIVE, base)
+        if upgrade:
+            previous, candidate = upgrade
+            old_version, old_team = install_signed(previous, base)
+            print("Previous ZIP", digest(previous))
+        else:
+            command("ditto", "-x", "-k", ARCHIVE, base)
         binary = base / "Routesmith.app/Contents/MacOS/routesmith-native"
         preview = Path(shutil.copy2(TARGET / "release/routesmith-native-preview", base))
         with observe(preview, base / "fixture", "All routes, 9"):
@@ -87,6 +109,7 @@ def verify():
                 finally:
                     if child.poll() is None:
                         child.terminate()
+                        child.wait(timeout=5)
 
         assert not present()
         run("unavailable")
@@ -97,6 +120,12 @@ def verify():
         with observe(preview, home, "All routes, 9"):
             assert present()
             assert all(digest(p) == value for p, value in protected.items())
+        if upgrade:
+            (base / "Routesmith.app").rename(base / "previous.app")
+            version, team = install_signed(candidate, base)
+            assert team == old_team and version != old_version and version == VERSION.replace("-rc.", "fc")
+            check_worker(binary.parent, base / "worker")
+            print("Candidate ZIP", digest(candidate))
         run("read")
         assert present()
         run("remove")
@@ -123,4 +152,7 @@ def verify():
 
 
 if __name__ == "__main__":
-    verify()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upgrade", type=Path, nargs=2, metavar=("PREVIOUS_ZIP", "CANDIDATE_ZIP"),
+                        help="Use two trusted, notarized native archives from the same developer")
+    verify(parser.parse_args().upgrade)

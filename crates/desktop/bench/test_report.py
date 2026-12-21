@@ -11,11 +11,16 @@ import unittest
 from unittest.mock import patch
 import resources
 from report import ALL_ROUTES, AREAS, analyze, cursor_targets, expected, integrated, p95, report
-from run import APPS, ROOT, fixtures, matched_rate, run, workloads
+from run import APPS, ROOT, check_dependencies, fixtures, matched_rate, run, workloads
 from qualification import EVIDENCE, assessment_for, decision, evidence, verify_release
 
 
 class NativeQualificationTests(unittest.TestCase):
+    def test_production_packages_refuse_preview_features(self):
+        with patch("run.command", return_value="routesmith-application [synthetic]"):
+            with self.assertRaisesRegex(ValueError, "synthetic"):
+                check_dependencies()
+
     def test_release_refuses_stale_or_unqualified_source(self):
         with tempfile.TemporaryDirectory() as work, patch("qualification.source_hashes", return_value={"app": "new"}):
             root = Path(work)

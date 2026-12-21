@@ -8,7 +8,7 @@ import tempfile
 import time
 
 from macos_package import sandbox
-from run import PREVIEW, TARGET, command, digest
+from run import PREVIEW, TARGET, check_dependencies, command, digest
 
 
 @contextlib.contextmanager
@@ -25,10 +25,7 @@ def observe(binary, home, label):
 
 
 def check(installed=None):
-    tree = command("cargo", "tree", "--manifest-path", PREVIEW / "Cargo.toml", "--frozen",
-                   "-p", "routesmith-native", "-p", "routesmith-worker", "-e", "normal,build", "--format", "{p} [{f}]")
-    for marker in ("synthetic", "window-check", "test-support", "tauri ", "wry "):
-        assert marker not in tree, marker
+    check_dependencies()
     command("swiftc", "-module-cache-path", TARGET / "swift-module-cache",
             PREVIEW / "bench/close.swift", "-o", TARGET / "close")
     with tempfile.TemporaryDirectory() as work:

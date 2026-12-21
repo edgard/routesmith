@@ -6,11 +6,18 @@ on:
         description: Desktop version with v prefix. Publishing requires an existing tag on the selected commit.
         required: true
         type: string
-      publish:
-        description: Publish the native Apple silicon archive and sign its checksum publicly with Sigstore
+      operation:
+        description: Verify, sign a candidate without releasing it, or publish a verified candidate
+        type: choice
         required: true
-        type: boolean
-        default: false
+        default: verify
+        options: [verify, candidate, publish]
+      candidate_run:
+        description: Successful candidate workflow run ID (publish only)
+        type: string
+      candidate_sha256:
+        description: Verified SHA-256 of the signed ZIP (publish only)
+        type: string
 
 permissions:
   contents: read
@@ -35,40 +42,53 @@ jobs:
         id: version
         env:
           RELEASE_TAG: ${{ inputs.tag }}
-          PUBLISH: ${{ inputs.publish }}
+          OPERATION: ${{ inputs.operation }}
+          RUN: ${{ inputs.candidate_run }}
+          DIGEST: ${{ inputs.candidate_sha256 }}
         run: |
           python3 - <<'PYTHON'
           import os, re, tomllib
           from pathlib import Path
           version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
-          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version)
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version):
+              raise SystemExit("Invalid desktop version")
           tag = "v" + version
           if os.environ["RELEASE_TAG"] != tag:
               raise SystemExit("Tag must match the workspace version")
-          if os.environ["PUBLISH"] == "true":
+          operation = os.environ["OPERATION"]
+          if operation not in {"verify", "candidate", "publish"}:
+              raise SystemExit("Unknown release operation")
+          if operation == "publish":
+              if not re.fullmatch(r"[1-9][0-9]*", os.environ["RUN"]) or not re.fullmatch(r"[0-9a-f]{64}", os.environ["DIGEST"]):
+                  raise SystemExit("Publication requires a candidate run ID and the verified ZIP digest")
+          elif os.environ["RUN"] or os.environ["DIGEST"]:
+              raise SystemExit("Candidate inputs are only valid for publication")
+          if operation != "verify":
               if os.environ["GITHUB_REPOSITORY"] != "edgard/routesmith" or os.environ["GITHUB_REF"] != "refs/heads/master":
-                  raise SystemExit("Publish only from upstream master")
-              assert Path(f"docs/releases/{tag}.md").stat().st_size
+                  raise SystemExit("Sign and publish only from upstream master")
+              if not Path(f"docs/releases/{tag}.md").read_text().strip():
+                  raise SystemExit("Missing release notes")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"tag={tag}", file=out)
               print("prerelease=" + str("-rc." in tag).lower(), file=out)
           PYTHON
       - name: Verify native qualification for this source
-        if: inputs.publish
+        if: inputs.operation != 'verify'
         run: python3 -B crates/desktop/bench/qualification.py crates/desktop/measurements/migration --release
       - name: Require an existing tag on this commit before a publishing run
-        if: inputs.publish
+        if: inputs.operation == 'publish'
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: test "$(git rev-parse --verify "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
 
   verify:
     needs: plan
+    if: inputs.operation != 'publish'
     uses: ./.github/workflows/package.yml
 
   sign:
     needs: [plan, verify]
-    if: inputs.publish && github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
+    if: inputs.operation == 'candidate' && github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
     environment: desktop-release
     runs-on: macos-15
     timeout-minutes: 90
@@ -85,6 +105,7 @@ jobs:
           make setup build
       - name: Sign and notarize the native Mac package
         env:
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
           CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
           NOTARY_KEY_BASE64: ${{ secrets.MAC_NOTARY_KEY_BASE64 }}
@@ -112,41 +133,65 @@ jobs:
           unset CERTIFICATE_BASE64 CERTIFICATE_PASSWORD NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER
           CARGO_NET_OFFLINE=true python3 -B crates/desktop/package.py --distribution
           cd target/distribution
-          shasum -a 256 Routesmith_*_arm64.zip > SHA256SUMS
+          shasum -a 256 "Routesmith_${RELEASE_TAG#v}_arm64.zip" | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
-          name: Routesmith-distribution-${{ github.sha }}
-          path: target/distribution/*
+          name: Routesmith-distribution-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            target/distribution/Routesmith_*_arm64.zip
+            target/distribution/SHA256SUMS
           if-no-files-found: error
 
   publish:
-    needs: [plan, sign]
+    needs: plan
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      github.event_name == 'workflow_dispatch' && inputs.operation == 'publish' &&
       github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
     environment: desktop-release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
       id-token: write
     env:
       TAG: ${{ needs.plan.outputs.tag }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
-      # Use only artifacts from the same run. Never rebuild or execute the
-      # distributed binaries in the job with publication permissions.
+      - name: Require a successful signing run from this workflow and commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.candidate_run }}
+        run: |
+          set -euo pipefail
+          attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              select(.head_repository.full_name == $repo and .head_branch == "master" and
+                     .path == ".github/workflows/release.yml" and .event == "workflow_dispatch" and
+                     .head_sha == $sha and .conclusion == "success") | .run_attempt')
+          echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
-          name: Routesmith-distribution-${{ github.sha }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+          name: Routesmith-distribution-${{ inputs.candidate_run }}-${{ steps.source.outputs.attempt }}
           path: installers
           digest-mismatch: error
       - name: Verify the exact notarized archive
+        env:
+          EXPECTED: ${{ inputs.candidate_sha256 }}
         working-directory: installers
         run: |
           set -euo pipefail
           test "$(find . -mindepth 1 | wc -l)" -eq 2
-          sha256sum "Routesmith_${TAG#v}_arm64.zip" | cmp - SHA256SUMS
+          archive="Routesmith_${TAG#v}_arm64.zip"
+          test -f "$archive"
+          test ! -L "$archive"
+          test -f SHA256SUMS
+          test ! -L SHA256SUMS
+          printf '%s  %s\n' "$EXPECTED" "$archive" | cmp - SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
       - name: Sign and verify the checksum manifest with GitHub OIDC
         working-directory: installers
@@ -178,6 +223,7 @@ jobs:
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/$GH_REPO/contents/docs/releases/$TAG.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
+          sed -i "s|](\\.\\./|](https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs/|g" "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --verify-tag --draft --prerelease="$PRERELEASE" \
             --title "Routesmith $TAG" --target "$GITHUB_SHA" \
             --notes-file "$RUNNER_TEMP/notes.md" \
