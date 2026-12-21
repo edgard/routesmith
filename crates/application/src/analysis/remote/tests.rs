@@ -274,58 +274,62 @@ fn json_reply(value: Value) -> Result<Reply> {
 }
 
 #[test]
-fn capped_nextgis_sample_keeps_nearest_verified_names_without_suggesting_stops() {
+fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_stops() {
+    fn reply(req: RequestBuilder, fail_primary: bool) -> Result<Reply> {
+        let request = req.build().unwrap();
+        match request.url().host_str().unwrap() {
+            "overpass-api.de" if fail_primary => Ok(Reply {
+                status: 502,
+                retry: None,
+                body: vec![],
+            }),
+            "overpass-api.de" | "api.nextgis.com" => {
+                let mut nodes = (1..NODE_LIMIT)
+                    .map(|n| {
+                        json!({
+                            "type":"node", "lat":-51.018, "lon":-1.018,
+                            "tags":{"name":"Hill","wikidata":format!("Q{n}")}
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                nodes.push(json!({
+                    "type":"node", "lat":-51.011111, "lon":-1.012345,
+                    "tags":{"name":"Brook","wikidata":"Q999"}
+                }));
+                json_reply(json!({"elements":nodes}))
+            }
+            "www.wikidata.org" => {
+                let ids = request
+                    .url()
+                    .query_pairs()
+                    .find(|(k, _)| k == "ids")
+                    .unwrap()
+                    .1;
+                assert_eq!(ids.split('|').count(), 40);
+                assert!(ids.starts_with("Q999|"));
+                json_reply(json!({"entities":{"Q999":{"labels":{"en":{"value":"Brook"}}}}}))
+            }
+            _ => panic!(),
+        }
+    }
     let prefs = Preferences {
         nextgis: true,
         ..Default::default()
     };
-    exercise(
-        &prefs,
-        |req| {
-            let request = req.build().unwrap();
-            match request.url().host_str().unwrap() {
-                "overpass-api.de" => Ok(Reply {
-                    status: 502,
-                    retry: None,
-                    body: vec![],
-                }),
-                "api.nextgis.com" => {
-                    let mut nodes = (1..NODE_LIMIT)
-                        .map(|n| {
-                            json!({
-                                "type":"node", "lat":-51.018, "lon":-1.018,
-                                "tags":{"name":"Hill","wikidata":format!("Q{n}")}
-                            })
-                        })
-                        .collect::<Vec<_>>();
-                    nodes.push(json!({
-                        "type":"node", "lat":-51.011111, "lon":-1.012345,
-                        "tags":{"name":"Brook","wikidata":"Q999"}
-                    }));
-                    json_reply(json!({"elements":nodes}))
-                }
-                "www.wikidata.org" => {
-                    let ids = request
-                        .url()
-                        .query_pairs()
-                        .find(|(k, _)| k == "ids")
-                        .unwrap()
-                        .1;
-                    assert_eq!(ids.split('|').count(), 40);
-                    assert!(ids.starts_with("Q999|"));
-                    json_reply(json!({"entities":{"Q999":{"labels":{"en":{"value":"Brook"}}}}}))
-                }
-                _ => panic!(),
-            }
-        },
-        |service, _| {
+    for (transport, expected_fallback) in [
+        ((|req| reply(req, false)) as Transport, false),
+        (|req| reply(req, true), true),
+    ] {
+        exercise(&prefs, transport, |service, _| {
             let (names, fallback) = service.places(&track(), &|| false).unwrap();
-            assert!(fallback);
+            assert!(service.pace.contains_key("Overpass"));
+            assert_eq!(fallback, expected_fallback);
+            assert_eq!(service.pace.contains_key("NextGIS"), expected_fallback);
             assert_eq!(names.len(), 1);
             assert_eq!(names[0].name, "Brook");
             assert!(candidate(&track(), &names).is_none());
-        },
-    );
+        });
+    }
 }
 
 #[test]
