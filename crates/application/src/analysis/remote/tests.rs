@@ -252,11 +252,7 @@ fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote
     writer.bootstrap("710").unwrap();
     let mut service = Remote {
         transport,
-        client: Client::builder()
-            .no_proxy()
-            .user_agent(&p.agent)
-            .build()
-            .unwrap(),
+        client: provider_client(p).unwrap(),
         prefs: p,
         library: BTreeMap::new(),
         routes: &[],
@@ -486,7 +482,7 @@ fn short_titles_prefer_nearby_features_to_enclosing_regions() {
 }
 
 #[test]
-fn short_ride_can_prefer_a_verified_name_already_in_the_title() {
+fn verified_names_keep_their_priority_across_the_short_ride_cutoff() {
     let mut r = track();
     let places = verified_names(
         landmarks(
@@ -515,7 +511,7 @@ fn short_ride_can_prefer_a_verified_name_already_in_the_title() {
     r.distance = 30.;
     assert_eq!(
         title_names(&r, places, &BTreeMap::new(), false),
-        ["West", "East"]
+        ["East", "West"]
     );
 }
 
@@ -976,7 +972,7 @@ fn urban_turnaround_and_shared_start_use_track_geometry() {
 }
 
 #[test]
-fn urban_drafts_should_improve_the_current_name() {
+fn drafts_should_preserve_verified_names_at_any_distance() {
     let mut r = track();
     let names = vec!["River".to_owned(), "Old Bridge".to_owned()];
     r.title = "River & Old Bridge".into();
@@ -987,7 +983,16 @@ fn urban_drafts_should_improve_the_current_name() {
     r.title = "Old Bridge".into();
     assert!(keep_title(&r, &names, Some("Old Bridge & River")));
     r.distance = 30.;
-    assert!(!keep_title(&r, &names, Some("River")));
+    assert!(keep_title(&r, &names, Some("River")));
+    r.title = "Old Bridge Circuit".into();
+    assert!(!keep_title(&r, &names, None));
+    assert!(!keep_title(&r, &names, Some("Old Bridge & River")));
+    assert!(keep_title(&r, &names, Some("River")));
+    r.distance = 140.;
+    r.title = "River & Old Bridge".into();
+    assert!(keep_title(&r, &names, None));
+    r.title = "River & Ridge — Touring Loop".into();
+    assert!(keep_title(&r, &names, None));
 }
 
 #[test]
@@ -1098,4 +1103,114 @@ fn sparse_local_points_distinguish_crossings_from_gaps_and_distant_turns() {
     assert_eq!(park(&r, -51.0315)[0].1.fit.score, 0);
     r.segments = vec![vec![start.clone()], vec![end]];
     assert!(park(&r, -51.015).is_empty());
+}
+
+#[test]
+fn abbreviated_reserve_needs_both_the_linked_article_and_a_supporting_alias() {
+    let mut r = track();
+    r.distance = 48.;
+    let reserve = json!({"type":"relation","tags":{"name":"Reserve Blue Rock",
+        "wikidata":"Q8","wikipedia":"en:Blue Rock","leisure":"nature_reserve"}});
+    let places = landmarks(&r, &json!({"elements":[reserve]})).unwrap();
+    let mut reply = json!({"entities":{"Q8":{
+        "labels":{"en":{"value":"Blue Rock"}},
+        "sitelinks":{"enwiki":{"title":"Blue Rock"}},
+        "aliases":{"en":[{"value":"Reserve of Blue Rock"}]}
+    }}});
+    let found = |data: &Value| !verified_names(places.clone(), data).is_empty();
+    assert!(found(&reply));
+    reply["entities"]["Q8"]["sitelinks"]["enwiki"]["title"] = json!("Other Rock");
+    assert!(!found(&reply));
+    reply["entities"]["Q8"]["sitelinks"]["enwiki"]["title"] = json!("Blue Rock");
+    reply["entities"]["Q8"]["aliases"]["en"] = json!([{"value":"Blue Rock Reserve"}]);
+    assert!(!found(&reply));
+    reply["entities"]["Q8"]["aliases"] = Value::Null;
+    assert!(!found(&reply));
+}
+
+#[test]
+fn title_pairs_make_room_for_a_shorter_feature_before_truncation() {
+    let mut r = track();
+    r.distance = 85.;
+    let elements: Vec<_> = (1..=4)
+        .map(|id| {
+            json!({"type":"way","tags":{
+                "waterway":"river","wikidata":format!("Q{id}"),"name":format!("River {id}")
+            }})
+        })
+        .collect();
+    let mut places: Vec<_> = landmarks(&r, &json!({"elements":elements}))
+        .unwrap()
+        .into_iter()
+        .map(|(_, mut place)| {
+            place.languages.push("pl".into());
+            place
+        })
+        .collect();
+    places[0].name = "Ł".repeat(34);
+    places[1].name = "A".repeat(14);
+    places[2].name = "B".repeat(15);
+    places[3].name = "C".repeat(13);
+    let names = title_names(&r, places, &BTreeMap::new(), false);
+    assert_eq!(names, ["Ł".repeat(34), "C".repeat(13)]);
+    assert!(title_problem(&names.join(" & "), &names).is_none());
+}
+
+#[test]
+fn enclosing_landscapes_do_not_compete_as_repeated_local_parks() {
+    let mut r = track();
+    r.distance = 68.;
+    let park = json!({"type":"area","tags":{"boundary":"protected_area","protect_class":"5",
+        "leisure":"nature_reserve","wikidata":"Q1","name":"Broad Park"}});
+    let river = json!({"type":"way","tags":{"waterway":"river","wikidata":"Q2","name":"River"}});
+    let end = json!({"type":"count"});
+    let mut places = verified_names(
+        landmarks(
+            &r,
+            &json!({"elements":[park,end,park,end,park,end,park,river,end]}),
+        )
+        .unwrap(),
+        &json!({"entities":{
+            "Q1":{"labels":{"en":{"value":"Broad Park"}}},
+            "Q2":{"labels":{"en":{"value":"River"}}}
+        }}),
+    );
+    let broad = places.iter_mut().find(|p| p.name == "Broad Park").unwrap();
+    assert_eq!(broad.coverage, 4);
+    broad.articles = 4;
+    assert_eq!(
+        title_names(&r, places, &BTreeMap::new(), false),
+        ["River", "Broad Park"]
+    );
+}
+
+#[test]
+fn a_long_loop_rewards_a_recognizable_close_pass_away_from_the_start() {
+    let mut r = track();
+    r.distance = 70.;
+    r.segments = vec![vec![point(-51.), point(-51.18), point(-51.2), point(-51.)]];
+    let rank = |r: &Route, lat: f64, articles| {
+        let items = json!({"elements":[
+            {"type":"node","lat":lat,"lon":point(lat).lon,"tags":{"name":"Hill","wikidata":"Q1","natural":"peak"}},
+            {"type":"way","tags":{"name":"River","wikidata":"Q2","waterway":"river"}}
+        ]});
+        let mut places = verified_names(
+            landmarks(r, &items).unwrap(),
+            &json!({"entities":{
+                "Q1":{"labels":{"en":{"value":"Hill"}}},"Q2":{"labels":{"en":{"value":"River"}}}
+            }}),
+        );
+        places
+            .iter_mut()
+            .find(|p| p.name == "Hill")
+            .unwrap()
+            .articles = articles;
+        title_names(r, places, &BTreeMap::new(), false).remove(0)
+    };
+    assert_eq!(rank(&r, -51.1805, 2), "Hill");
+    assert_eq!(rank(&r, -51.1805, 1), "River");
+    assert_eq!(rank(&r, -51.182, 2), "River");
+    assert_eq!(rank(&r, -51., 2), "River");
+    r.segments[0].pop();
+    assert_eq!(rank(&r, -51.1805, 2), "River");
 }

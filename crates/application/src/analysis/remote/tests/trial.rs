@@ -1,6 +1,6 @@
 use super::*;
 
-// Read the desktop cache. Only paid mode accesses the OpenAI item. Pacing writes go to a temporary store.
+// Read the desktop cache. Only fallback and paid modes access provider credentials. Pacing writes go to a temporary store.
 #[test]
 #[ignore = "opt-in local trial with private map fixtures and optional paid generation"]
 fn urban_trial() {
@@ -11,10 +11,10 @@ fn urban_trial() {
     let mode = std::env::var("TRIAL_MODE").unwrap();
     assert!(matches!(
         mode.as_str(),
-        "maps" | "rank" | "blind" | "paid" | "verify"
+        "maps" | "fallback" | "rank" | "blind" | "paid" | "verify"
     ));
     let data: Vec<(String, Vec<String>)> = serde_json::from_reader(std::io::stdin()).unwrap();
-    assert!((1..=5).contains(&data.len()));
+    assert!((1..=15).contains(&data.len()));
     assert!(dir.is_absolute());
     let store = Store::desktop().unwrap();
     let account = store.read_account().unwrap().unwrap();
@@ -25,6 +25,7 @@ fn urban_trial() {
     assert_eq!(prefs.overpass, Preferences::default().overpass);
     assert_eq!(prefs.wikidata, Preferences::default().wikidata);
     let mut run = Run::default();
+    let mut fallback = None;
     let org = store
         .read(&account, Record::Organization)
         .unwrap()
@@ -43,7 +44,7 @@ fn urban_trial() {
             }
             let r = &route;
             assert!(matching.next().is_none(), "Route title is ambiguous");
-            assert!(r.distance < SHORT_KM);
+            assert!(crate::analysis::usable(r));
             let query = query(r, true);
             let key = crate::analysis::digest(&query);
             let path = |kind: &str| dir.join(format!("{key}-{kind}.json"));
@@ -58,19 +59,33 @@ fn urban_trial() {
                 .unwrap()
             };
             let km = (r.distance * 10.).round() / 10.;
-            if mode == "maps" && !path("map").exists() {
-                let req = service
-                    .client
-                    .post(&prefs.overpass)
-                    .form(&[("data", &query)]);
-                let raw = service.request("Overpass", req, &|| false).unwrap();
+            if matches!(mode.as_str(), "maps" | "fallback") && !path("map").exists() {
+                let (provider, endpoint) = if mode == "fallback" {
+                    assert!(prefs.nextgis);
+                    if fallback.is_none() {
+                        assert!(vault::check_credential(&account, "nextgis", NEXTGIS).unwrap());
+                        fallback = vault::load_provider_key(&account, "nextgis", NEXTGIS).unwrap();
+                    }
+                    (
+                        "NextGIS",
+                        fallback_url(fallback.as_deref().unwrap()).unwrap(),
+                    )
+                } else {
+                    ("Overpass", prefs.overpass.parse().unwrap())
+                };
+                let req = service.client.post(endpoint).form(&[("data", &query)]);
+                let raw = service.request(provider, req, &|| false).unwrap();
                 landmarks(r, &raw).unwrap();
                 save("map", &raw);
             }
             let raw = read("map");
             let points = landmarks(r, &raw).unwrap();
-            if matches!(mode.as_str(), "maps" | "verify") && !path("wiki").exists() {
-                let wiki = service.wikidata(&points, true, true, &|| false).unwrap();
+            if points.is_empty() {
+                println!("empty {km}");
+                continue;
+            }
+            if matches!(mode.as_str(), "maps" | "fallback" | "verify") && !path("wiki").exists() {
+                let wiki = service.wikidata(&points, true, &|| false).unwrap();
                 assert!(wiki.get("entities").is_some());
                 save("wiki", &wiki);
             }
