@@ -26,6 +26,8 @@ const CANCEL: &str = "Stopped before the next provider request.";
 const NODE_LIMIT: usize = 65;
 const CELL_LIMIT: usize = 12;
 const SAMPLES: usize = 6;
+const SHORT_KM: f64 = 30.;
+const NEAR_TRACK_METRES: f64 = 250.;
 const WIKIPEDIAS: &str = "enwiki|plwiki|dewiki|frwiki|eswiki|itwiki";
 const NEXTGIS: &str = "https://api.nextgis.com";
 
@@ -54,16 +56,28 @@ enum Kind {
     Range,
     Area,
     Landmark,
+    Regional,
     Detail,
 }
-fn region_kind(tags: &Value) -> Option<Kind> {
+fn local_feature(tags: &Value) -> bool {
+    matches!(
+        tags["place"].as_str(),
+        Some("neighbourhood" | "quarter" | "suburb")
+    ) || tags["man_made"] == "bridge"
+        || tags["historic"] == "castle"
+        || tags["tourism"] == "viewpoint"
+        || (tags["natural"] == "water" && tags["water"] != "river" && tags["waterway"] != "river")
+}
+
+fn region_kind(tags: &Value, short: bool) -> Option<Kind> {
     if tags["boundary"] == "national_park"
         || (tags["boundary"] == "protected_area" && tags["protect_class"] == "2")
     {
         Some(Kind::NationalPark)
     } else if tags["natural"] == "mountain_range" {
         Some(Kind::Range)
-    } else if matches!(tags["leisure"].as_str(), Some("park" | "nature_reserve"))
+    } else if (short && local_feature(tags))
+        || matches!(tags["leisure"].as_str(), Some("park" | "nature_reserve"))
         || tags["natural"] == "wood"
         || tags["landuse"] == "forest"
     {
@@ -78,7 +92,48 @@ fn region_kind(tags: &Value) -> Option<Kind> {
     }
 }
 
-fn landmark_kind(tags: &Value, distance: f64) -> Kind {
+// A bounding box can establish proximity for naming, never a stop or a visit.
+fn local_extent(r: &Route, bounds: &Value) -> Option<Kind> {
+    if bounds.is_null() {
+        return Some(Kind::Regional);
+    }
+    let min = Point {
+        lat: bounds["minlat"].as_f64()?,
+        lon: bounds["minlon"].as_f64()?,
+        ele: None,
+    };
+    let max = Point {
+        lat: bounds["maxlat"].as_f64()?,
+        lon: bounds["maxlon"].as_f64()?,
+        ele: None,
+    };
+    if min.lat < -90.
+        || max.lat > 90.
+        || min.lon < -180.
+        || max.lon > 180.
+        || min.lat > max.lat
+        || min.lon > max.lon
+    {
+        return None;
+    }
+    if evidence::metres(&min, &max) > (r.distance * 250.).clamp(750., 3000.) {
+        return Some(Kind::Regional);
+    }
+    r.segments
+        .iter()
+        .flatten()
+        .any(|p| {
+            let closest = Point {
+                lat: p.lat.clamp(min.lat, max.lat),
+                lon: p.lon.clamp(min.lon, max.lon),
+                ele: None,
+            };
+            evidence::metres(p, &closest) <= NEAR_TRACK_METRES
+        })
+        .then_some(Kind::Local)
+}
+
+fn landmark_kind(tags: &Value, distance: f64, short: bool) -> Kind {
     if distance > 1500.
         || matches!(
             tags["historic"].as_str(),
@@ -88,8 +143,12 @@ fn landmark_kind(tags: &Value, distance: f64) -> Kind {
         || tags.get("shop").is_some()
     {
         Kind::Detail
-    } else if let Some(kind) = region_kind(tags) {
-        kind
+    } else if let Some(kind) = region_kind(tags, short) {
+        if short && kind == Kind::Local && distance > NEAR_TRACK_METRES {
+            Kind::Area
+        } else {
+            kind
+        }
     } else if tags.get("place").is_some()
         || tags["mountain_pass"] == "yes"
         || matches!(
@@ -101,7 +160,7 @@ fn landmark_kind(tags: &Value, distance: f64) -> Kind {
         || tags["historic"] == "castle"
     {
         Kind::Area
-    } else if distance <= 250. {
+    } else if distance <= NEAR_TRACK_METRES {
         Kind::Landmark
     } else {
         Kind::Detail
@@ -177,6 +236,18 @@ fn nearby_cells(r: &Route) -> BTreeSet<(i32, i32)> {
 fn query(r: &Route, titles: bool) -> String {
     let mut out = "[out:json][timeout:18];(".to_owned();
     let mut regions = String::new();
+    let (local, geometry) = if r.distance < SHORT_KM {
+        (
+            r#"wr.near["place"~"^(neighbourhood|quarter|suburb)$"];
+            wr.near["man_made"="bridge"];
+            wr.near["historic"="castle"];
+            wr.near["tourism"="viewpoint"];
+            wr.near["natural"="water"];"#,
+            " bb",
+        )
+    } else {
+        ("", "")
+    };
     for (y, x) in nearby_cells(r) {
         let s = y as f64 / 50.;
         let w = x as f64 / 50.;
@@ -198,7 +269,7 @@ fn query(r: &Route, titles: bool) -> String {
                 area.near["wikidata"]["natural"~"^(mountain_range|wood)$"];
                 area.near["wikidata"]["landuse"="forest"];
                 area.near["wikidata"]["leisure"~"^(park|nature_reserve)$"];
-                );out tags {CELL_LIMIT};out count;"#,
+                {local});out tags{geometry} {CELL_LIMIT};out count;"#,
                 s + 0.01,
                 w + 0.01
             );
@@ -264,6 +335,7 @@ fn valid_id(id: &str) -> bool {
 }
 fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
     let elements = value["elements"].as_array().ok_or(UNAVAILABLE)?;
+    let short = r.distance < SHORT_KM;
     let region = |v: &Value| matches!(v["type"].as_str(), Some("way" | "relation" | "area"));
     if value.get("remark").is_some() || elements.len() > NODE_LIMIT + SAMPLES * (CELL_LIMIT + 1) {
         return Err(UNAVAILABLE.into());
@@ -282,7 +354,7 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
             }
             if let Some(id) = v["tags"]["wikidata"].as_str().filter(|id| valid_id(id))
                 && let Some(name) = v["tags"]["name"].as_str().filter(|n| named(n))
-                && region_kind(&v["tags"]).is_some()
+                && region_kind(&v["tags"], short).is_some()
             {
                 coverage
                     .entry((id, fold(name)))
@@ -309,8 +381,15 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
             }
             if region(node) {
                 // Lines and boundaries intersect a sampled area, never a proven stop.
+                let mut kind = region_kind(tags, short)?;
+                if short
+                    && (kind == Kind::Local
+                        || matches!(tags["water"].as_str(), Some("lake" | "reservoir")))
+                {
+                    kind = local_extent(r, &node["bounds"])?;
+                }
                 let place = Place {
-                    kind: region_kind(tags)?,
+                    kind,
                     coverage: coverage.get(&(id, fold(name)))?.len(),
                     articles: 0,
                     languages: vec![],
@@ -337,7 +416,7 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
                 .map(|p| evidence::metres(p, &point))
                 .reduce(f64::min)?;
             let place = Place {
-                kind: landmark_kind(tags, distance),
+                kind: landmark_kind(tags, distance, short),
                 coverage: 1,
                 articles: 0,
                 languages: vec![],
@@ -406,8 +485,16 @@ fn title_names(
     places.retain(|p| {
         p.kind != Kind::Detail
             && p.name.chars().count() <= 50
-            && (p.kind != Kind::Range || r.distance >= 30.)
+            && (p.kind != Kind::Range || r.distance >= SHORT_KM)
     });
+    // An enclosing region should only name a short ride if local evidence is absent.
+    if r.distance < SHORT_KM
+        && places
+            .iter()
+            .any(|p| matches!(p.kind, Kind::Local | Kind::Area | Kind::Landscape))
+    {
+        places.retain(|p| !matches!(p.kind, Kind::Regional | Kind::NationalPark));
+    }
     let mut languages = BTreeMap::new();
     for p in &places {
         for lang in &p.languages {
@@ -419,21 +506,23 @@ fn title_names(
     if let Some((lang, _)) = languages.into_iter().max_by_key(|(_, n)| *n) {
         places.retain(|p| p.languages.contains(&lang));
     }
+    let original = title_words(&r.title);
     places.sort_by_cached_key(|p| {
         let base: i32 = match p.kind {
-            Kind::Local if r.distance < 30. => 9,
+            Kind::Local if r.distance < SHORT_KM => 9,
             Kind::Local => 6,
-            Kind::NationalPark | Kind::Landscape if r.distance < 30. => 5,
+            Kind::NationalPark | Kind::Landscape if r.distance < SHORT_KM => 5,
             Kind::NationalPark => 9,
             Kind::Landscape => 8,
             Kind::Range if r.distance >= 100. => 9,
             Kind::Range => 0,
             Kind::Area => 4,
-            Kind::Landmark => 1,
+            Kind::Landmark | Kind::Regional => 1,
             Kind::Detail => 0,
         };
         // A containing mountain range can span every cell without identifying the ride.
-        let extra = if p.kind == Kind::Range {
+        let extra = if p.kind == Kind::Range || (r.distance < SHORT_KM && p.kind != Kind::Landscape)
+        {
             0
         } else {
             p.coverage.saturating_sub(1).min(3)
@@ -447,11 +536,17 @@ fn title_names(
         // Cap recognition across Wikipedia editions so local names still compete on short rides.
         let prominence = match p.kind {
             Kind::Area | Kind::Landmark | Kind::Detail => 0,
-            _ if r.distance < 30. => p.articles.min(2),
+            _ if r.distance < SHORT_KM => p.articles.min(2),
             _ if r.distance < 100. => p.articles.min(4),
             _ => p.articles,
         };
-        std::cmp::Reverse(base + prominence + 2 * extra as i32 - 2 * repeats as i32)
+        let familiar = r.distance < SHORT_KM
+            && matches!(p.kind, Kind::Local | Kind::Area | Kind::Landscape)
+            && original.contains(&key);
+        std::cmp::Reverse(
+            base + prominence + 2 * extra as i32 - 2 * repeats as i32
+                + if familiar { 4 } else { 0 },
+        )
     });
     let mut names = BTreeSet::new();
     let mut cells = BTreeSet::new();

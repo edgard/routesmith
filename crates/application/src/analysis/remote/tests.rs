@@ -392,7 +392,7 @@ fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
     let data = json!({"elements":[
         {"type":"relation","tags":{"name":"Western Range","wikidata":"Q1","natural":"mountain_range"}},
         {"type":"way","tags":{"name":"Rzeka","wikidata":"Q2","waterway":"river"}},
-        {"type":"way","tags":{"name":"Park Miejski","wikidata":"Q3","leisure":"park"}},
+        {"type":"way","bounds":{"minlat":-51.012,"maxlat":-51.010,"minlon":-1.014,"maxlon":-1.011},"tags":{"name":"Park Miejski","wikidata":"Q3","leisure":"park"}},
         {"type":"area","tags":{"name":"Góry","wikidata":"Q4","natural":"mountain_range"}}
     ]});
     let mut places = verified_names(
@@ -425,6 +425,78 @@ fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
     assert!(title_problem("Rzeka & Western Range", &names).is_some());
     assert!(title_problem("Rzeka Ride", &names).is_some());
     assert!(title_problem("Rzeka & Góry", &names).is_none());
+}
+
+#[test]
+fn short_titles_prefer_nearby_features_to_enclosing_regions() {
+    let mut r = track();
+    assert!(query(&r, true).contains("out tags bb"));
+    assert!(query(&r, true).contains("neighbourhood"));
+    assert!(!query(&r, false).contains("out tags"));
+    let park = json!({"type":"relation","bounds":{"minlat":-51.1,"maxlat":-51.0,"minlon":-1.1,"maxlon":-1.0},
+        "tags":{"name":"Regional Park","wikidata":"Q1","leisure":"nature_reserve"}});
+    let bridge = json!({"type":"way","bounds":{"minlat":-51.012,"maxlat":-51.011,"minlon":-1.014,"maxlon":-1.011},
+        "tags":{"name":"Stone Bridge","wikidata":"Q2","man_made":"bridge"}});
+    let mut other = bridge.clone();
+    other["tags"]["name"] = json!("Far Bridge");
+    other["tags"]["wikidata"] = json!("Q3");
+    other["bounds"]["minlat"] = json!(-51.006);
+    other["bounds"]["maxlat"] = json!(-51.005);
+    let mut reversed = other.clone();
+    reversed["bounds"]["maxlat"] = json!(-51.008);
+    let end = json!({"type":"count"});
+    let features = landmarks(
+        &r,
+        &json!({"elements":[park,end,park,end,park,bridge,other,reversed,end]}),
+    )
+    .unwrap();
+    assert_eq!(features.len(), 2);
+    let mut reply = json!({"entities":{
+        "Q1":{"labels":{"en":{"value":"Regional Park"}}},
+        "Q2":{"labels":{"en":{"value":"Stone Bridge"}}}
+    }});
+    let places = verified_names(features.clone(), &reply);
+    assert!(candidate(&r, &places).is_none());
+    assert_eq!(title_names(&r, places, &BTreeMap::new()), ["Stone Bridge"]);
+    reply["entities"]["Q2"] = Value::Null;
+    assert_eq!(
+        title_names(&r, verified_names(features, &reply), &BTreeMap::new()),
+        ["Regional Park"]
+    );
+    r.distance = 30.;
+    assert!(!query(&r, true).contains("out tags bb"));
+    assert!(!query(&r, true).contains("neighbourhood"));
+}
+
+#[test]
+fn short_ride_can_prefer_a_verified_name_already_in_the_title() {
+    let mut r = track();
+    let places = verified_names(
+        landmarks(
+            &r,
+            &json!({"elements":[
+                {"type":"way","tags":{"name":"West","waterway":"river","wikidata":"Q1"}},
+                {"type":"way","tags":{"name":"East","waterway":"river","wikidata":"Q2"}}
+            ]}),
+        )
+        .unwrap(),
+        &json!({"entities":{
+            "Q1":{"labels":{"en":{"value":"West"}}},
+            "Q2":{"labels":{"en":{"value":"East"}}}
+        }}),
+    );
+    r.title = "Eastern Coast".into();
+    assert_eq!(
+        title_names(&r, places.clone(), &BTreeMap::new()),
+        ["West", "East"]
+    );
+    r.title = "East & Coast".into();
+    assert_eq!(
+        title_names(&r, places.clone(), &BTreeMap::new()),
+        ["East", "West"]
+    );
+    r.distance = 30.;
+    assert_eq!(title_names(&r, places, &BTreeMap::new()), ["West", "East"]);
 }
 
 #[test]

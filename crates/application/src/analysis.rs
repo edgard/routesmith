@@ -19,7 +19,7 @@ type Result<T> = std::result::Result<T, String>;
 type Proposals = BTreeMap<String, Suggestion>;
 const PAUSED: &str =
     "A restore paused description and stop edits until the track or sport changes.";
-const TITLE_VERSION: u8 = 3;
+const TITLE_VERSION: u8 = 4;
 const MONTH: i64 = 30 * 24 * 60 * 60 * 1000;
 const STALE: &str =
     "The proposal or supporting evidence changed. Select the route and choose Update again.";

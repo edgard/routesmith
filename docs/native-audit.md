@@ -79,3 +79,15 @@ Offline checks passed 405 Rust test executions and 25 reporting tests, with nine
 Four new title-only reviews on the same rides returned two choices each in the native comparison dialog. Evidence version 3 and the check timestamps matched all four History entries. All four credited NextGIS and Wikidata. History recorded 12 AI requests, 2,020 input tokens, 453 output tokens, no skipped fields and no edits.
 
 Both choices stayed the same on the two shorter rides. The third primary reversed the same pair of rivers and the alternate paired a different river with the same forest. The longest primary restored the river and mountain range pairing. The previous run for that ride used the primary map provider, so differences in available features and model output could also have affected the result.
+
+## Short local rides
+
+For rides under 30 km, the title search includes neighbourhoods, bridges, castles, viewpoints and named water features in the same approximate map cells. Compact features get priority when their map bounds come within 250 m of a recorded point. The diagonal limit is a quarter of the ride distance, clamped to 750 m through 3 km. Enclosing parks and other large areas serve as fallbacks. A bounding box can overstate proximity and can never supply a stop.
+
+An exact whole-name match in the existing title gives a verified local name extra weight. This comparison stays on the device. Rides of 30 km or more keep the previous ranking. The next explicit title review refreshes older evidence.
+
+Offline checks passed 407 Rust test executions and 25 reporting tests, with nine Rust tests ignored by default. Application Clippy passed with warnings denied.
+
+All four native title reviews returned two choices. Version 4 evidence matched the four new History timestamps and the displayed suggestions. All four used NextGIS and Wikidata. History recorded 12 AI requests, 1,974 input tokens, 435 output tokens, no deferred fields and no edits.
+
+The short ride changed from a regional park and river to the river and a local park, preserving both landmarks in the existing title. The alternate combined the river with a neighbourhood. Both choices stayed identical on each of the three longer rides. Only one live ride exercised the new ranking.
