@@ -952,3 +952,79 @@ fn near_home_opens_directly_after_an_automatic_settings_save(cx: &mut TestAppCon
         assert_eq!(prefs.view, "grid");
     });
 }
+
+#[gpui_kit::test]
+fn first_login_offers_optional_services_and_returns_to_the_library(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    p.update(cx, |_, cx| {
+        p.view
+            .read(cx)
+            .controller
+            .clone()
+            .update(cx, crate::controller::Controller::disconnect)
+    });
+    p.click("Connect Komoot", cx);
+    p.check(cx, |w, cx| {
+        w.input("sample", cx);
+        w.press("enter", cx);
+    });
+    p.check(cx, |w, cx| {
+        w.input("fixture", cx);
+        w.press("enter", cx);
+    });
+    for id in ["manage-ai", "manage-nextgis", "advanced"] {
+        p.check(cx, |w, cx| {
+            assert!(w.find("open-routes").visible());
+            w.click(id, cx);
+        });
+        p.check(cx, |w, cx| {
+            w.click(
+                if id == "advanced" {
+                    "done"
+                } else {
+                    "close-service"
+                },
+                cx,
+            )
+        });
+    }
+    p.check(cx, |w, cx| w.click("street-map-setting", cx));
+    p.check(cx, |w, cx| {
+        assert!(
+            p.view
+                .read(cx)
+                .controller
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .preferences
+                .disable_online_map
+        );
+        w.click("setup-geocoder", cx);
+    });
+    p.check(cx, |w, cx| {
+        let s = p.view.read(cx).controller.read(cx).snapshot().unwrap();
+        assert_eq!(
+            s.preferences.geocoder,
+            "https://nominatim.openstreetmap.org/reverse"
+        );
+        assert!(!s.preferences.private_points && !s.preferences.nextgis && !s.schedule.enabled);
+        w.click("setup-geocoder", cx);
+    });
+    p.click("Open library", cx);
+    p.check(cx, |w, cx| {
+        assert!(w.find("search").visible());
+        assert!(
+            p.view
+                .read(cx)
+                .controller
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .preferences
+                .geocoder
+                .is_empty()
+        );
+    });
+}

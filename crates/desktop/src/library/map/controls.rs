@@ -242,7 +242,11 @@ impl Library {
         let detail = self.map.detail.is_some();
         let p = self.map.current();
         let data = self.results.as_ref().unwrap();
-        let imperial = data.index.snapshot.preferences.imperial;
+        let prefs = &data.index.snapshot.preferences;
+        let imperial = prefs.imperial;
+        let local = !prefs.map_path.is_empty();
+        let online = expanded && !local && !crate::PREVIEW;
+        let enabled = !prefs.disable_online_map;
         let (bar, label) = scale(p.layout.unwrap(), imperial);
         let inset = if cfg!(target_os = "macos") && (compact || expanded) {
             30.
@@ -382,7 +386,7 @@ impl Library {
                                         v.controller.update(cx, |c, cx| c.choose_map(cx));
                                     })),
                             )
-                            .when(credit.is_some(), |tools| {
+                            .when(local, |tools| {
                                 tools.child(
                                     tool("clear-background", IconName::X, "Remove offline map")
                                         .on_click(cx.listener(|v, _, _, cx| {
@@ -420,7 +424,11 @@ impl Library {
                                     if expanded {
                                         "Collapse map"
                                     } else {
-                                        "Expand map"
+                                        if enabled && !local && !crate::PREVIEW {
+                                            "Expand with OpenStreetMap · Shares the visible area"
+                                        } else {
+                                            "Expand map"
+                                        }
                                     },
                                 )
                                 .track_focus(&self.map.expand)
@@ -463,6 +471,16 @@ impl Library {
             .items_center()
             .gap(px(12.))
             .when(!detail, |el| el.child(div().occlude().child(action)))
+            .when(online, |el| el.child(div().occlude().child(
+                Button::new("online-map")
+                    .secondary_action()
+                    .label(if enabled { "Turn off street map" } else { "Show street map" })
+                    .tooltip("OpenStreetMap receives visible map areas, including areas around private routes.")
+                    .disabled(self.controller.read(cx).busy)
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        v.controller.update(cx, |c, cx| c.save_preferences(|p| p.disable_online_map = enabled, cx));
+                    }))
+            )))
             .when(p.draft.is_some(), |el| {
                 el.child(
                     div()
@@ -498,6 +516,8 @@ impl Library {
                     .child(
                         div()
                             .id("credit")
+                            .when(online && enabled && credit.is_some(), |el| el.cursor_pointer()
+                                .on_click(|_, _, cx| cx.open_url("https://www.openstreetmap.org/copyright")))
                             .test_support()
                             .role(Role::Label)
                             .max_w(px(280.))

@@ -30,7 +30,8 @@ fn session(cx: &mut TestAppContext) -> (Entity<Controller>, Arc<LibraryIndex>, V
 }
 
 fn settled(controller: &Entity<Controller>, layout: Layout, cx: &mut TestAppContext) -> Raster {
-    let request = |state: &mut Controller, cx: &mut Context<Controller>| state.raster(layout, cx);
+    let request =
+        |state: &mut Controller, cx: &mut Context<Controller>| state.raster(layout, false, cx);
     let _ = controller.update(cx, request);
     cx.run_until_parked();
     controller.update(cx, request)
@@ -117,7 +118,7 @@ fn calibrated_atlas(cx: &mut TestAppContext) {
         assert!(on_screen > 0);
         let before = cx.read(|cx| controller.read(cx).tile_stats());
         for _ in 0..50 {
-            let _ = controller.update(cx, |state, cx| state.raster(layout, cx));
+            let _ = controller.update(cx, |state, cx| state.raster(layout, false, cx));
         }
         cx.run_until_parked();
         assert_eq!(before, cx.read(|cx| controller.read(cx).tile_stats()));
@@ -155,7 +156,7 @@ fn partial_coverage_and_no_idle_retry_or_network_fallback(cx: &mut TestAppContex
     controller.update(cx, |c, cx| c.use_test_map(path.clone(), cx));
     cx.run_until_parked();
     for _ in 0..10 {
-        let _ = controller.update(cx, |c, cx| c.raster(layout, cx));
+        let _ = controller.update(cx, |c, cx| c.raster(layout, false, cx));
     }
     cx.run_until_parked();
     let partial = settled(&controller, layout, cx);
@@ -254,8 +255,8 @@ fn viewport_and_source_changes_discard_late_batches(cx: &mut TestAppContext) {
     controller.update(cx, |c, cx| c.use_test_map(path.clone(), cx));
     cx.run_until_parked();
     controller.update(cx, |c, cx| {
-        let _ = c.raster(layout, cx);
-        let _ = c.raster(layout.transformed(1., XY { x: 4., y: 0. }), cx);
+        let _ = c.raster(layout, false, cx);
+        let _ = c.raster(layout.transformed(1., XY { x: 4., y: 0. }), false, cx);
     });
     cx.run_until_parked();
     cx.read(|cx| {
@@ -266,7 +267,7 @@ fn viewport_and_source_changes_discard_late_batches(cx: &mut TestAppContext) {
     let replacement = tmp.path().join("other.mbtiles");
     atlas::create(&replacement, [layout.tiles()[1].key], &[]);
     controller.update(cx, |c, cx| {
-        let _ = c.raster(layout, cx);
+        let _ = c.raster(layout, false, cx);
         c.use_test_map(replacement, cx);
     });
     cx.run_until_parked();

@@ -1,4 +1,4 @@
-//! One local MBTiles reader and decoder per session. A moving viewport retains
+//! One raster reader and decoder per session. A moving viewport retains
 //! only the latest request while the single in-flight batch finishes.
 mod cache;
 mod decode;
@@ -65,6 +65,7 @@ pub(crate) struct Tiles {
     settled: bool,
     failed: bool,
     selecting: bool,
+    online: Option<Arc<()>>,
     credit: Option<String>,
     cache: Cache,
     worker: Option<DedicatedExecutor>,
@@ -88,7 +89,14 @@ impl Tiles {
         self.selecting = true;
     }
 
+    pub(crate) fn stop_online(&mut self, cx: &mut App) {
+        if self.online.is_some() {
+            self.clear(cx);
+        }
+    }
+
     fn clear(&mut self, cx: &mut App) {
+        self.online = None;
         self.generation += 1;
         self.layout = None;
         self.visible.clear();
@@ -101,6 +109,7 @@ impl Tiles {
     pub(crate) fn show(
         &mut self,
         layout: Layout,
+        online: bool,
         desktop: Arc<Desktop>,
         scope: Scope,
         cx: &mut Context<Controller>,
@@ -116,7 +125,12 @@ impl Tiles {
         if self.layout != Some(layout) {
             self.generation += 1;
             self.layout = Some(layout);
-            self.visible = layout.tiles();
+            self.online = online.then(|| Arc::new(()));
+            self.visible = if online {
+                layout.street_tiles()
+            } else {
+                layout.tiles()
+            };
             self.settled = false;
             self.failed = false;
         }
@@ -140,6 +154,11 @@ impl Tiles {
             }
         }
         let credit = match self.credit.as_ref() {
+            _ if online && self.failed && images.is_empty() => {
+                "Map unavailable · Tracks only".into()
+            }
+            _ if online && images.is_empty() => "Loading OpenStreetMap".into(),
+            _ if online => "© OpenStreetMap contributors".into(),
             _ if self.failed => "Local map unavailable · Tracks only".into(),
             _ if images.is_empty() && !self.settled => "Loading local map".into(),
             _ if images.is_empty() => "No local tiles here · Tracks only".into(),
@@ -160,6 +179,15 @@ impl Tiles {
         missing: Vec<Key>,
         cx: &mut Context<Controller>,
     ) {
+        let online = self.online.as_ref().map(Arc::downgrade);
+        let mut missing = missing;
+        // Paint a few cells at a time and abandon stale viewports between requests.
+        let more = online.is_some() && missing.len() > 8;
+        if more {
+            missing.truncate(8);
+        }
+        let delay = (online.is_some() && self.source.is_none())
+            .then(|| cx.background_executor().timer(Duration::from_millis(220)));
         self.scope = Some(scope.clone());
         self.stats.snapshot_reads += 1;
         self.stats.tile_reads += missing.len();
@@ -168,9 +196,15 @@ impl Tiles {
             DedicatedExecutor::new(&cx.background_executor().scheduler_executor())
         });
         let read = worker.spawn(async move {
-            desktop
-                .tile_bytes(&scope, &missing)
-                .map(|batch| decode::batch(batch, missing))
+            if let Some(delay) = delay {
+                delay.await;
+            }
+            let batch = if let Some(active) = online {
+                desktop.online_tiles(&scope, &missing, || active.strong_count() == 0)
+            } else {
+                desktop.tile_bytes(&scope, &missing)
+            };
+            batch.map(|batch| decode::batch(batch, missing))
         });
         self.task = Some(cx.spawn(async move |owner, cx| {
             let result = read.await;
@@ -181,6 +215,9 @@ impl Tiles {
                     tiles.stats.discarded += 1;
                 } else {
                     tiles.finish(result, cx);
+                    if more && !tiles.failed {
+                        tiles.settled = false;
+                    }
                 }
                 cx.notify();
             });
@@ -190,8 +227,10 @@ impl Tiles {
     fn finish(&mut self, result: Result<decode::Batch, String>, cx: &mut App) {
         self.settled = true;
         let Ok(batch) = result else {
-            self.cache.clear(cx, &mut self.stats);
-            self.credit = None;
+            if self.online.is_none() {
+                self.cache.clear(cx, &mut self.stats);
+                self.credit = None;
+            }
             self.failed = true;
             return;
         };

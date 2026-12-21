@@ -208,7 +208,7 @@ impl Library {
                     );
                     return;
                 }
-            } else if connecting && !s.inventory.routes.is_empty() {
+            } else if connecting {
                 self.ready_notice(window, cx);
                 return;
             }
@@ -1004,51 +1004,5 @@ impl Library {
             w,
             cx,
         );
-    }
-
-    fn ready_notice(&self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(data) = &self.results else { return };
-        let heading = format!(
-            "{} active routes · {} archived",
-            data.index.shelf("all").count,
-            data.index.shelf("archive").count
-        );
-        self.notice(
-            "KOMOOT   /   FIRST REFRESH",
-            "Your library is ready",
-            move |_| {
-                div()
-                    .child(heading.clone())
-                    .child(style::detail_line(
-                        "Choose what to update",
-                        "Select one or more routes to review suggestions. Your planned routes stay in Komoot.",
-                    ))
-                    .child(style::detail_line(
-                        "AI is optional",
-                        "You can browse, organize and export routes without a provider.",
-                    ))
-            },
-            |cx| {
-                sheet_footer()
-                    .child(
-                        Button::new("setup-ai")
-                            .secondary_action()
-                            .label("Set up AI")
-                            .on_click(cx.listener(|v, _, w, cx| {
-                                w.close_dialog(cx);
-                                v.connection_settings(w, cx);
-                                v.manage_connection("manage-ai", "AI provider", w, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("open-routes")
-                            .main_action()
-                            .label("Open library")
-                            .on_click(|_, w, cx| w.close_dialog(cx)),
-                    )
-            },
-            w,
-            cx,
-        )
     }
 }

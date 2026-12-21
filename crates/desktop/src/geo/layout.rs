@@ -113,6 +113,15 @@ impl Layout {
     }
 
     pub fn tiles(self) -> Vec<Tile> {
+        self.cells(self.scale, 24.)
+    }
+
+    pub fn street_tiles(self) -> Vec<Tile> {
+        // Standard OSM tiles are 256 px. Keep labels readable on Retina screens.
+        self.cells(1., 19.)
+    }
+
+    fn cells(self, scale: f64, max_zoom: f64) -> Vec<Tile> {
         let mut tiles = Vec::new();
         let world = self.unit * 360.;
         if self.width <= 0. || self.height <= 0. || world <= 0. {
@@ -120,7 +129,7 @@ impl Layout {
         }
         let left = self.offset.x - world * (0.5 + self.center.x / 360.);
         let top = self.offset.y - world * (0.5 + self.center.y / 360.);
-        let mut zoom = (world * self.scale / 256.).log2().round().clamp(0., 24.) as u32;
+        let mut zoom = (world * scale / 256.).log2().round().clamp(0., max_zoom) as u32;
         while zoom > 0 {
             let size = world / f64::from(1u32 << zoom);
             if (1. + (self.width / size).ceil()) * (1. + (self.height / size).ceil()) <= 64. {

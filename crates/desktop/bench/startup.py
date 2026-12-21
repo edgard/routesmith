@@ -92,6 +92,12 @@ def check(installed=None):
                     assert not (home / "Library/LaunchAgents").exists()
                 assert records() == before, case
                 print(case, "unchanged")
+        home = base / "maps"
+        shutil.copytree(seed, home / "Library/Application Support/Routesmith Desktop")
+        shutil.copytree(base / "Cache", home / "Library/Caches/Routesmith Desktop")
+        with observe(native, home, "All routes, 9") as child:
+            subprocess.run([TARGET / "close", str(child.pid), native, "street-map"], check=True, timeout=35)
+        assert len(list(home.rglob("*.osm.sqlite"))) == 1
 
 
 if __name__ == "__main__":

@@ -107,29 +107,31 @@ fn short_span_projection_and_xyz_tiles_share_one_transform() {
         let layout = geo
             .layout(&[0], width, height, scale)
             .transformed(zoom, pan);
-        let cells = layout.tiles();
-        assert!((1..=64).contains(&cells.len()));
-        for p in &points {
-            let screen = layout.project(p.lat, p.lon);
-            let (lat, lon) = layout.unproject(screen);
-            close(lat, p.lat);
-            close(lon, p.lon);
-            let cell = cells
-                .iter()
-                .find(|c| {
-                    screen.x >= c.x
-                        && screen.x < c.x + c.size
-                        && screen.y >= c.y
-                        && screen.y < c.y + c.size
-                })
-                .unwrap();
-            let [z, x, y] = cell.key;
-            let n = f64::from(1u32 << z);
-            // Independent XYZ control point inside this cell, in logical px.
-            let u = (p.lon + 180.) * n / 360.;
-            let v = (1. - p.lat.to_radians().tan().asinh() / std::f64::consts::PI) * n / 2.;
-            close(cell.x + (u - f64::from(x)) * cell.size, screen.x);
-            close(cell.y + (v - f64::from(y)) * cell.size, screen.y);
+        assert!(layout.street_tiles().iter().all(|tile| tile.key[0] <= 19));
+        for cells in [layout.tiles(), layout.street_tiles()] {
+            assert!((1..=64).contains(&cells.len()));
+            for p in &points {
+                let screen = layout.project(p.lat, p.lon);
+                let (lat, lon) = layout.unproject(screen);
+                close(lat, p.lat);
+                close(lon, p.lon);
+                let cell = cells
+                    .iter()
+                    .find(|c| {
+                        screen.x >= c.x
+                            && screen.x < c.x + c.size
+                            && screen.y >= c.y
+                            && screen.y < c.y + c.size
+                    })
+                    .unwrap();
+                let [z, x, y] = cell.key;
+                let n = f64::from(1u32 << z);
+                // Independent XYZ control point inside this cell, in logical px.
+                let u = (p.lon + 180.) * n / 360.;
+                let v = (1. - p.lat.to_radians().tan().asinh() / std::f64::consts::PI) * n / 2.;
+                close(cell.x + (u - f64::from(x)) * cell.size, screen.x);
+                close(cell.y + (v - f64::from(y)) * cell.size, screen.y);
+            }
         }
     }
 }

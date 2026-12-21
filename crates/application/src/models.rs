@@ -48,6 +48,8 @@ pub struct Preferences {
     pub private_points: bool,
     pub nextgis: bool,
     pub map_path: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disable_online_map: bool,
     pub analyst_input: Option<f64>,
     pub analyst_output: Option<f64>,
 }
@@ -65,7 +67,7 @@ impl Default for Preferences {
             notifications: true,
             time: "08:00".into(),
             ai: "https://api.openai.com/v1".into(),
-            model: "gpt-4.1-mini".into(),
+            model: "gpt-6.3-astra".into(),
             analyst: String::new(),
             input_rate: None,
             output_rate: None,
@@ -76,6 +78,7 @@ impl Default for Preferences {
             private_points: false,
             nextgis: false,
             map_path: String::new(),
+            disable_online_map: false,
             analyst_input: None,
             analyst_output: None,
         }
@@ -298,4 +301,23 @@ pub struct RouteUpdate {
     pub ids: std::collections::BTreeSet<String>,
     pub fields: [bool; 3],
     pub automatic: bool,
+}
+
+#[test]
+fn new_profiles_use_the_current_model_without_changing_saved_models() {
+    let defaults = Preferences::default();
+    assert_eq!(defaults.model, "gpt-6.3-astra");
+    let mut previous = serde_json::to_value(defaults).unwrap();
+    assert!(previous.get("disable_online_map").is_none());
+    previous["model"] = "gpt-4.1-mini".into();
+    let mut restored: Preferences = serde_json::from_value(previous).unwrap();
+    assert_eq!(restored.model, "gpt-4.1-mini");
+    assert!(!restored.disable_online_map);
+    restored.disable_online_map = true;
+    let saved = serde_json::to_vec(&restored).unwrap();
+    assert!(
+        serde_json::from_slice::<Preferences>(&saved)
+            .unwrap()
+            .disable_online_map
+    );
 }

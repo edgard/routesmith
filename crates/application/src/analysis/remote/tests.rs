@@ -52,6 +52,7 @@ fn reverse_coordinates_are_endpoint_and_consent_specific() {
     p.private_points = false;
     r.visibility = "Public".into();
     assert!(geocode_points(&r, &p, false, 1).is_empty());
+    assert!(geocode_points(&r, &p, true, 0).is_empty());
     assert!(geocode_points(&r, &p, true, 6).is_empty());
     assert_eq!(geocode_points(&r, &p, true, 5).len(), 3);
     r.visibility = "Friends".into();
@@ -204,7 +205,7 @@ fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote
         writer: &writer,
         account: "710",
         pace: BTreeMap::new(),
-        active: 1,
+        selected: 1,
         ai: Some("private-key".into()),
         fallback: |_| Ok("https://api.nextgis.com/personal/overpass".into()),
     };

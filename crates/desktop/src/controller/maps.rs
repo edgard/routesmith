@@ -53,18 +53,34 @@ impl Controller {
     }
 
     pub(crate) fn clear_map(&mut self, cx: &mut Context<Self>) {
-        self.save_preferences(|prefs| prefs.map_path.clear(), cx);
+        self.save_preferences(
+            |prefs| {
+                prefs.map_path.clear();
+                prefs.disable_online_map = true;
+            },
+            cx,
+        );
     }
 
-    pub(crate) fn raster(&mut self, layout: Layout, cx: &mut Context<Self>) -> Raster {
+    pub(crate) fn raster(
+        &mut self,
+        layout: Layout,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> Raster {
         let (Some(desktop), Some(snapshot)) = (self.desktop.clone(), self.snapshot()) else {
             return Raster::default();
         };
-        if snapshot.preferences.map_path.is_empty() || self.busy {
+        let online = snapshot.preferences.map_path.is_empty();
+        if self.busy
+            || online
+                && (!expanded || snapshot.synthetic || snapshot.preferences.disable_online_map)
+        {
+            self.tiles.stop_online(cx);
             return Raster::default();
         }
         let scope = scope(snapshot);
-        self.tiles.show(layout, desktop, scope, cx)
+        self.tiles.show(layout, online, desktop, scope, cx)
     }
 
     #[cfg(any(test, feature = "window-check"))]

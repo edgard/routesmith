@@ -47,7 +47,7 @@ require(AXIsProcessTrusted() && CGPreflightPostEventAccess(), "Event access unav
 let pid = pid_t(args[1])!
 let expected = URL(fileURLWithPath: args[2]).resolvingSymlinksInPath()
 let root = AXUIElementCreateApplication(pid)
-if args[3] == "vault" {
+if ["vault", "street-map"].contains(args[3]) {
     _ = waitFor("All routes, 9")
     let running = NSRunningApplication(processIdentifier: pid)
     require(expected.lastPathComponent == "routesmith-native"
@@ -66,6 +66,16 @@ if args[3] == "vault" {
         require(read(visible, "AXFocused") as? Bool == true, "Focus " + label)
         key(49)
         Thread.sleep(forTimeInterval: 0.25)
+    }
+    if args[3] == "street-map" {
+        press("Map")
+        press("Expand with OpenStreetMap · Shares the visible area")
+        _ = waitFor("Map unavailable · Tracks only")
+        press("Turn off street map")
+        _ = waitFor("Show street map", enabled: true)
+        _ = waitFor("Track only")
+        print("Verified expanded map fallback and street map opt-out")
+        exit(0)
     }
     let action = args[4]
     if action == "restricted-session" {

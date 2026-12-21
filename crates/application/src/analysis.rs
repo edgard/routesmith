@@ -410,7 +410,7 @@ pub(crate) fn evaluate(
     #[cfg(feature = "synthetic")]
     let mut source = crate::synthetic::suggestions(s);
     #[cfg(not(feature = "synthetic"))]
-    let mut source = remote::Remote::new(store, writer, s)?;
+    let mut source = remote::Remote::new(store, writer, s, request.map_or(0, |u| u.ids.len()))?;
     let mut ctx = Context {
         store,
         writer,

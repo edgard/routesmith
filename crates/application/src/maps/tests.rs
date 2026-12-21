@@ -140,6 +140,7 @@ fn both_adapters_require_the_picker_and_current_scope() {
         }
     };
     let stale = scope();
+    assert!(app.online_tiles(&stale, &[NORTH], || false).is_err());
     let mut prefs = app.snapshot().unwrap().unwrap().preferences;
     prefs.map_path = path.to_str().unwrap().into();
     assert!(app.preferences(&stale, prefs.clone()).is_err());

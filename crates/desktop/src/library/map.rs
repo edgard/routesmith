@@ -315,7 +315,9 @@ impl Library {
             .map
             .current_mut()
             .fit(geo, width, map_h, window.scale_factor());
-        let raster = self.controller.update(cx, |c, cx| c.raster(layout, cx));
+        let raster = self
+            .controller
+            .update(cx, |c, cx| c.raster(layout, expanded, cx));
         let controls = self.map_controls(rail == 0., raster.credit.as_deref(), cx);
         let chart = (expanded || (detail && !self.review.comparing()))
             .then(|| self.profile(&data, pad, chart_h, cx));

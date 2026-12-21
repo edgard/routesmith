@@ -1,5 +1,6 @@
-//! Offline raster MBTiles. Only a native picker may change the saved path.
-//! Never forward the file path or coordinates to a tile server.
+//! Offline MBTiles and visible XYZ tiles for the expanded map.
+//! Only the native picker can select an atlas. Local maps never fall back to the network.
+mod osm;
 use crate::{Desktop, Scope};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -17,11 +18,14 @@ pub const MAX_BATCH_BYTES: usize = 12 * MAX_TILE_BYTES;
 /// File identity within the selected account and path. This is only a cache
 /// invalidation hint. Every read still requires the current account scope.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RasterSource {
-    length: u64,
-    modified: Option<SystemTime>,
-    #[cfg(unix)]
-    file: (u64, u64),
+pub enum RasterSource {
+    OpenStreetMap,
+    Local {
+        length: u64,
+        modified: Option<SystemTime>,
+        #[cfg(unix)]
+        file: (u64, u64),
+    },
 }
 
 fn source(path: &Path) -> Result<RasterSource> {
@@ -37,7 +41,7 @@ fn source(path: &Path) -> Result<RasterSource> {
     {
         return Err(INVALID.into());
     }
-    Ok(RasterSource {
+    Ok(RasterSource::Local {
         length: meta.len(),
         modified: meta.modified().ok(),
         #[cfg(unix)]

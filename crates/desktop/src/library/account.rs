@@ -89,13 +89,13 @@ impl Library {
         let compact = height < 800. || text_scale(cx) > 1.;
         let pad = px(if compact { 20. } else { 32. });
         let intro=div().flex().flex_col().gap(px(if compact {10.}else{16.}))
-            .child(caption("FIRST LAUNCH   /   THIS DEVICE").text_color(rgb(SLATE)))
+            .child(caption("SETUP   /   1 OF 2").text_color(rgb(SLATE)))
             .child(div().font_weight(FontWeight::EXTRA_BOLD).text_size(text_units(26.))
                 .child("Connect your Komoot account"))
             .child(div().text_color(rgb(SLATE)).child(if crate::PREVIEW {
                 "Offline sample only. Use dummy data here."
             } else {
-                "Sign in to load your planned routes. This first refresh makes no edits or paid requests. Save changes to Komoot later when you choose Update."
+                "Use your Komoot email and password to load planned rides, including private routes. The first refresh makes no edits or paid requests."
             }));
         let body = if entering {
             intro
@@ -116,7 +116,7 @@ impl Library {
         } else {
             intro.children([
                 ("Your library stays personal","Folders, tags, favorites and Archive stay on this device. Other apps and their scheduled jobs can still change Komoot."),
-                ("You control every connection","Set up AI and map services separately. Daily sync and automatic deletion each need your approval."),
+                ("You control every connection","Next, choose optional AI and map services. Only Komoot is required. Daily sync and deletion stay off."),
             ].into_iter().map(|(title,detail)|div().border_t_1().border_color(rgb(RULE)).pt(px(14.))
                 .child(div().font_weight(FontWeight::BOLD).child(title))
                 .child(div().mt(px(6.)).text_size(text_units(14.)).text_color(rgb(SLATE)).child(detail))))
@@ -272,7 +272,10 @@ impl Library {
                     .items_center()
                     .justify_between()
                     .child(section("Connected services"))
-                    .child(action("advanced", "Advanced", "Advanced preferences")),
+                    .child(div().flex().items_center().gap(px(12.))
+                        .child(Button::new("setup-services").inline_action().label("Service setup")
+                            .disabled(busy).on_click(cx.listener(|v, _, w, cx| v.ready_notice(w, cx))))
+                        .child(action("advanced", "Advanced", "Advanced preferences"))),
             )
             .child(row(
                 "Komoot",
@@ -308,6 +311,7 @@ impl Library {
                 ),
                 action("manage-nextgis", if prefs.nextgis { "Configure" } else { "Connect" }, "NextGIS"),
             ))
+            .child(Self::street_map_setting(prefs.disable_online_map, busy, cx))
             .child(section("Privacy and access"))
             .child(row(
                 "Credentials",
@@ -430,17 +434,27 @@ impl Library {
                         .footer(sheet_footer().justify_end().child(Button::new("done").main_action().track_focus(&close).label("Done").on_click(|_, w, cx| w.close_dialog(cx)))),
                     _ => {
                         let (service, name, label, detail) = if id == "manage-ai" {
-                            ("ai", "AI", "API key", format!("Each endpoint needs its own API key. Route facts and place names may reveal where you ride. Requests to {} may incur charges.", prefs.ai))
+                            ("ai", "AI", "API key", format!("For OpenAI, create a key at platform.openai.com/api-keys. For another provider, edit the endpoint and model first. Title suggestions send route facts and place names to {} and may incur charges.", prefs.ai))
                         } else {
                             (
                                 "nextgis",
                                 "NextGIS",
                                 "Personal NextGIS link",
-                                "When the primary map service fails, NextGIS can receive approximate areas around your routes, including private rides. Saving a link authorizes sharing.".to_owned(),
+                                "In NextGIS ID, open Software and services → Overpass API → Create API key. Paste the full HTTPS link, including the key. Saving it allows NextGIS to receive approximate areas around private and public rides if Overpass fails.".to_owned(),
                             )
                         };
+                        let key_page = match service {
+                            "ai" if prefs.ai.trim_end_matches('/') == "https://api.openai.com/v1" =>
+                                Some(("Open OpenAI API keys", "https://platform.openai.com/api-keys")),
+                            "nextgis" => Some(("Open NextGIS ID", "https://my.nextgis.com/software?tab=api-keys")),
+                            _ => None,
+                        };
                         dialog
-                            .child(body.child(div().pb(px(20.)).child(detail.clone()))
+                            .child(body.child(div().pb(px(20.)).child(detail.clone())
+                                .when_some(key_page, |el, (label, url)| el.child(
+                                    div().mt(px(8.)).child(Button::new("get-key").inline_action()
+                                        .label(label).disabled(disabled)
+                                        .on_click(move |_, _, cx| cx.open_url(url))))))
 .when(id=="manage-ai",|el|el.child(row("Endpoint and model",format!("{} · {}", prefs.ai, prefs.model),
  Button::new("provider-endpoint").inline_action().label("Edit provider").disabled(busy).on_click(cx.listener(|v,_,w,cx|{
  let prefs=&v.controller.read(cx).snapshot().unwrap().preferences;
@@ -493,5 +507,87 @@ impl Library {
             })
         });
         w.focus(&initial, cx);
+    }
+}
+
+impl Library {
+    fn street_map_setting(off: bool, busy: bool, cx: &Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::{Side, Sizable, switch::Switch};
+        super::settings::controls::compact_row(
+            "OpenStreetMap",
+            "Expanded maps share the visible area, even for private rides. No key needed. Offline maps take priority.",
+            Switch::new("street-map-setting")
+                .checked(!off)
+                .disabled(busy)
+                .accessibility_label("OpenStreetMap on expanded maps")
+                .label(if off { "Off" } else { "On" })
+                .label_side(Side::Left)
+                .large()
+                .on_change(cx.listener(|v, on: &bool, _, cx| {
+                    v.controller.update(cx, |c, cx| {
+                        c.save_preferences(|p| p.disable_online_map = !*on, cx)
+                    });
+                })),
+        )
+    }
+
+    pub(super) fn ready_notice(&self, w: &mut Window, cx: &mut Context<Self>) {
+        use super::settings::controls::compact_row as row;
+        let controller = self.controller.clone();
+        let Some(s) = controller.read(cx).snapshot() else {
+            return;
+        };
+        let account = s.account.clone();
+        self.notice(
+            "SETUP   /   2 OF 2",
+            "Choose your services",
+            move |cx| {
+                let state = controller.read(cx);
+                let Some(s) = state.snapshot().filter(|s| s.account == account) else { return div() };
+                let p = &s.preferences;
+                let busy = state.busy || state.revoking;
+                let configure = |id: &'static str, label: &'static str, title: &'static str| {
+                    Button::new(id).inline_action().label(label).disabled(busy)
+                        .on_click(cx.listener(move |v, _, w, cx| v.manage_connection(id, title, w, cx)))
+                };
+                let geocoder = !p.geocoder.is_empty();
+                let provider = if p.ai.trim_end_matches('/') == "https://api.openai.com/v1" {
+                    "OpenAI"
+                } else { &p.ai };
+                div()
+                    .child(div().pb(px(16.)).child("Komoot connected. All other services are optional. Change them anytime in Settings → Connections."))
+                    .child(row("AI titles", format!(
+                        "Use an API key to suggest titles with {}. {provider} receives route facts and place names. Charges may apply.", p.model),
+                        configure("manage-ai", "Set up AI", "AI provider")))
+                    .child(Self::street_map_setting(p.disable_online_map, busy, cx))
+                    .child(row("NextGIS", if p.nextgis {
+                        "Connected as a fallback for place searches."
+                    } else {
+                        "Back up place searches with a personal Overpass link. Approximate areas can include private rides."
+                    }, configure("manage-nextgis", if p.nextgis { "Manage" } else { "Add link" }, "NextGIS")))
+                    .child(row(if geocoder && p.geocoder != "https://nominatim.openstreetmap.org/reverse" { "Reverse geocoding" } else { "Nominatim" }, if geocoder {
+                        "Reverse geocoding is on. Manage the destination and private point sharing in Advanced."
+                    } else {
+                        "Look up names using precise points on public rides. Manual reviews of up to five routes only. No key needed."
+                    }, Button::new("setup-geocoder").inline_action().label(if geocoder { "Turn off" } else { "Enable" }).disabled(busy)
+                        .on_click(cx.listener(move |v,_,_,cx| {
+                            v.controller.update(cx, |c,cx| c.save_preferences(|p| {
+                                p.geocoder = if geocoder { String::new() } else { "https://nominatim.openstreetmap.org/reverse".into() };
+                                p.private_points = false;
+                            },cx));
+                        }))))
+                    .child(row("Overpass and Wikidata", "Find map features by area and verify names by ID. No keys needed. Change endpoints in Service addresses.",
+                        configure("advanced", "Advanced", "Advanced preferences")))
+                    .when_some(state.error.clone(), |el, msg| el.child(prompt::feedback("setup-error", msg)))
+                    .when_some(state.notice.clone().filter(|msg| msg.contains("credential")), |el, msg| el.child(msg))
+            },
+            |cx| sheet_footer().justify_end().child(
+                Button::new("open-routes").main_action().label("Open library")
+                    .on_click(cx.listener(|v,_,w,cx| {
+                        w.close_dialog(cx);
+                        if v.page != Page::Library { v.navigate(Page::Library,w,cx); }
+                    }))),
+            w,cx,
+        );
     }
 }

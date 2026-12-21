@@ -183,7 +183,7 @@ impl Library {
             ).min_h(px(height)))
             .child(compact_row(
                 "Downloaded data",
-                format!("{size} · Cached GPX files and route data for all accounts on this device."),
+                format!("{size} · Cached GPX files, route data and street maps for all accounts on this device."),
                 Button::new("clear-cache").inline_action().tooltip(s.cache.clone()).label("Clear downloads").disabled(disabled || s.bytes == 0).on_click(cx.listener(move |v, _, w, cx| {
                     let Some(current) = v.controller.read(cx).snapshot() else { return };
                     let version = (current.account.clone(), current.version.clone(), current.bytes);

@@ -4,6 +4,14 @@
 
 A native desktop library for planned Komoot rides. Search and organize routes, compare tracks and elevation profiles, and review updates before saving them to Komoot.
 
+## Quick start
+
+1. Open Routesmith and choose **Connect Komoot**. Sign in with your Komoot email and password. The first refresh reads your planned rides without editing them.
+2. Choose any optional services or go straight to **Open library**. AI helps name rides. Expanded maps use OpenStreetMap without a key. You can turn it off here or on the map.
+3. Select a ride and choose **Update → Review before applying**. Inspect the proposed changes before saving. Use **History** to restore eligible edits.
+
+Building from source? See [Build and test](#build-and-test). Try the offline Preview with `make preview` to explore sample rides without an account.
+
 [User guide](docs/guide.md) · [Recovery](docs/recovery.md) · [Contributing](CONTRIBUTING.md) · [Native verification](docs/verification.md)
 
 ![Routesmith Library with the offline sample rides](docs/screenshots/library.png)

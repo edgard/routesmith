@@ -1,6 +1,6 @@
 //! Provider boundary. Route text, account details and private annotations have
 //! no representation in the data transfer object sent for language analysis.
-use super::{Response, Result, Source, active, evidence, fold};
+use super::{Response, Result, Source, evidence, fold};
 use crate::{Preferences, Run, Snapshot, models::public_nominatim};
 use reqwest::blocking::{Client, RequestBuilder};
 use routesmith_adapters::{
@@ -108,7 +108,7 @@ fn geocode_points<'a>(r: &'a Route, p: &Preferences, manual: bool, count: usize)
         return vec![];
     };
     if (private(r) && (!p.private_points || public_nominatim(&url)))
-        || (public_nominatim(&url) && (!manual || count > 5))
+        || (public_nominatim(&url) && (!manual || !(1..=5).contains(&count)))
     {
         return vec![];
     }
@@ -399,11 +399,16 @@ pub(super) struct Remote<'a> {
     account: &'a str,
     writer: &'a Writer<'a>,
     pace: BTreeMap<String, i64>,
-    active: usize,
+    selected: usize,
     ai: Option<String>,
 }
 impl<'a> Remote<'a> {
-    pub(super) fn new(store: &Store, writer: &'a Writer<'a>, s: &'a Snapshot) -> Result<Self> {
+    pub(super) fn new(
+        store: &Store,
+        writer: &'a Writer<'a>,
+        s: &'a Snapshot,
+        selected: usize,
+    ) -> Result<Self> {
         let client = Client::builder()
             .user_agent(&s.preferences.agent)
             .redirect(reqwest::redirect::Policy::none())
@@ -413,12 +418,6 @@ impl<'a> Remote<'a> {
             .build()
             .map_err(|_| UNAVAILABLE)?;
         let pace = store.read(&s.account, Record::Pacing)?.unwrap_or_default();
-        let active = s
-            .inventory
-            .routes
-            .iter()
-            .filter(|r| active(&s.organization, r))
-            .count();
         Ok(Self {
             transport: Reply::receive,
             fallback: |account| {
@@ -429,7 +428,7 @@ impl<'a> Remote<'a> {
             writer,
             account: &s.account,
             pace,
-            active,
+            selected,
             ai: None,
         })
     }
@@ -628,7 +627,7 @@ impl Source for Remote<'_> {
                 res.deferred[2] = res.suggestion.stop.is_none();
             }
             if due[0] {
-                let points = geocode_points(r, p, run.source == "Analysis", self.active);
+                let points = geocode_points(r, p, run.source == "Analysis", self.selected);
                 for point in points {
                     let request = self.client.get(&p.geocoder).query(&[
                         ("lat", point.lat.to_string()),

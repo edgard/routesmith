@@ -283,4 +283,42 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
             })
             .unwrap();
     }
+
+    for step in ["connect-komoot", "email", "password", "sign-in"] {
+        handle
+            .update(cx, |_, w, cx| {
+                w.render_frame(cx);
+                w.click(step, cx);
+                match step {
+                    "email" => w.input("sample", cx),
+                    "password" => w.input("fixture", cx),
+                    _ => (),
+                }
+            })
+            .unwrap();
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
+    }
+    cx.update(|cx| service.read(cx).wait_idle()).await;
+    for (width, height, scale) in [(1440., 940., 1.), (1024., 720., 1.5)] {
+        handle
+            .update(cx, |_, w, cx| {
+                crate::theme::set_text_scale(scale, cx);
+                w.resize(size(px(width), px(height)));
+            })
+            .unwrap();
+        cx.background_executor()
+            .timer(Duration::from_millis(450))
+            .await;
+        handle
+            .update(cx, |_, w, cx| {
+                w.render_frame(cx);
+                let finish = w.find("open-routes");
+                assert!(finish.visible() && finish.bounds().bottom() <= px(height));
+                assert!(w.find("manage-ai").visible());
+                capture(w, &format!("p4-setup-{width}"));
+            })
+            .unwrap();
+    }
 }
