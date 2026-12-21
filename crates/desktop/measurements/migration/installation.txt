@@ -104,3 +104,73 @@ Verified cached tiles for header, expanded, collapsed, individual and duplicate 
 Found All routes, 9
 Live tiles decoded in header and expanded native map on temporary sample data
 Visible OSM tiles cached in temporary profile: 49
+
+Ad hoc packaging recheck at de6be01179c44c0f4d8d884bae78274e93c52d09
+Both extracted app bundles match all eight qualified files and modes. Verified app and worker ad hoc signatures.
+
+installation
+native 22701f5c192a5152b59fcf3ffdf469fae82c370fe5df7c8398c024283c067ed1 {'routesmith-native': 'b0544fca612677e98c3cf9bdb18f757d3eb3a1da6e91325b2dfd373de3de0103', 'routesmith-worker': 'f1769ef9580dc4166139ae4f7d4c3eeafdda9abd321760917bf5362968cbc88a'}
+Verified worker handoff, stale registration refusal and no window or database
+Found Connect Komoot
+Repeated launches restored one original window
+Concurrent relaunch acquired the same profile exactly once after exit
+Found All routes, 9
+Found All routes, 9
+saved unchanged
+Found Retry
+locked unchanged
+Found Retry
+damaged unchanged
+Found All routes, 9
+Verified map header and expanded fallback, shared opt-out and return
+
+upgrade
+Installed 1.0.0 46a55db3bfdd37a34d837ab6441273bef1fcf674e87364decba23aed5a6d7dd4
+Found All routes, 9
+Found Refresh
+Verified native Refresh
+Installed 1.1.0fc1 b7427aaa985ec5d5c02a6a8a338d9a3e6fbd77a628d58b9a2c6a3b034b8b0ee4
+Verified worker handoff, stale registration refusal and no window or database
+Found Unfavorite Lakeside gravel
+Verified native Unfavorite Lakeside gravel
+Found Refresh
+Verified native Refresh
+Found Favorite Lakeside gravel
+Verified native Favorite Lakeside gravel
+Verified same-path native upgrade, unchanged records on open, favorite reversal and restart
+Unavailable vault reported
+Inspected and cancelled Edit provider
+Inspected and cancelled Analyst and pricing
+Inspected and cancelled Service addresses
+Inspected and cancelled Connect NextGIS
+Verified credential operation save
+Found All routes, 9
+Verified request history
+Verified credential operation read
+Verified credential operation remove
+Verified credential operation absent
+Missing session distinguished from restricted access
+Restricted credential returned to Connections without a system prompt
+Only temporary refresh progress changed
+Verified native save, Preview isolation, native restart, removal and cleanup
+
+vault
+Installed 1.1.0fc1 22701f5c192a5152b59fcf3ffdf469fae82c370fe5df7c8398c024283c067ed1
+Found All routes, 9
+Unavailable vault reported
+Inspected and cancelled Edit provider
+Inspected and cancelled Analyst and pricing
+Inspected and cancelled Service addresses
+Inspected and cancelled Connect NextGIS
+Verified credential operation save
+Found All routes, 9
+Verified request history
+Verified credential operation read
+Verified credential operation remove
+Verified credential operation absent
+Missing session distinguished from restricted access
+Restricted credential returned to Connections without a system prompt
+Only temporary refresh progress changed
+Verified native save, Preview isolation, native restart, removal and cleanup
+
+Local release manifest checks accepted the candidate and rejected a modified ZIP, a wrong digest, an extra file and a symlink.

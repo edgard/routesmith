@@ -4,7 +4,9 @@
 
 ## Candidate and coverage
 
-The [code audit](../../docs/native-audit.md) records the fixes for selection, file writes and release packaging. The [test inventory](measurements/migration/checks.json) identifies source revision `457531020f1f1de8ace2969bd0ad4825b51703d0`, the source file hashes and both local archives. The [installed test archive](measurements/migration/installation.txt) and the independently packaged ZIP contain byte-identical app and worker executables. Both use local ad hoc signatures. The deployment target is macOS 14.
+The [code audit](../../docs/native-audit.md) records the fixes for selection, file writes and release packaging. The [test inventory](measurements/migration/checks.json) records runtime revision `457531020f1f1de8ace2969bd0ad4825b51703d0` and packaging revision `de6be01179c44c0f4d8d884bae78274e93c52d09`. The deployment target is macOS 14.
+
+The [packaging recheck](measurements/migration/installation.txt) covered installation, upgrade from 1.0.0, worker startup and credential handling. Both new archives contained the same eight app files as the measured build, with identical hashes and file modes. The app and worker passed ad hoc signature verification. Replaying the original runtime measurements gave the same score.
 
 [Scenario coverage](parity.md) maps all 211 scenarios from the six product specs. The strongest evidence for 90 is a native widget or controller test, for 87 a shared Rust test, for 18 an installed app check, for 13 a window check and for two a decision rule. Windows and Linux window decoration is deferred. The separate preview specification records the original experiment.
 

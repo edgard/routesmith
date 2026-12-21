@@ -12,10 +12,10 @@
     "recovery": true
   },
   "sha256": {
-    "checks.json": "fc68543669a88109bee89e898c7cd56d9a86b757fba73fe5bbe4199b2d6afb2f",
+    "checks.json": "f894a1fa0ed6e18e92feb6554f0b086c288374ebe99f5f565a4c040533fc48db",
     "layouts.txt": "9eee6ef0d61303e8b136371e5ffedf8943d278195c3f3860695c0d7d065ffdc4",
     "events.txt": "ebc17267bac99c9d6b1a0932650bdd71ca63b06296328636ffb12c2cd31e500b",
-    "installation.txt": "80f427dd0aca4ebefdab0fa69c75d5a94ff3a5a9f3d9f7ca6b5f33303b604cb1",
+    "installation.txt": "b510f07f3ac79a194a45763db73a380a8db684b4fbd0018db80dd113f0d67211",
     "resources/build.json": "a402539d0d4ba92cb5d80a93a1f4f5f7f18c0e9d1123b51492b7d0f6e06c8501",
     "p2/1-mixed-grid-gpui.txt.gz": "b20d1765d4e7dad6015eb810ce6656689038cce09b7dd00b068adfb8f1895287",
     "p2/1-mixed-list-gpui.txt.gz": "5e0e325b9b678eee1b02f60cca73d41589b67550f6d625fc19ab373e9753a785",
