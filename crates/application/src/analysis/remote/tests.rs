@@ -173,7 +173,7 @@ fn high_quality_verified_highlights_only_and_no_unrelated_place_claims() {
     assert!(existing_highlight(&r, &[h.clone(), h.clone()], 1000).is_none());
     assert!(existing_highlight(&r, &vec![h; 5], 1000).is_none());
     let land = json!({"elements":[{"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Brook","wikidata":"Q2"}}]});
-    let nodes = landmarks(&land).unwrap();
+    let nodes = landmarks(&r, &land).unwrap();
     assert!(
         verified_names(
             nodes.clone(),
@@ -186,8 +186,8 @@ fn high_quality_verified_highlights_only_and_no_unrelated_place_claims() {
         &json!({"entities":{"Q2":{"labels":{"en":{"value":"Brook"}}}}}),
     );
     assert_eq!(candidate(&r, &names).unwrap().name, "Brook");
-    assert!(landmarks(&json!({"elements":[],"remark":"timeout"})).is_err());
-    assert!(landmarks(&json!({"elements":vec![json!({});65]})).is_err());
+    assert!(landmarks(&r, &json!({"elements":[],"remark":"timeout"})).is_err());
+    assert!(landmarks(&r, &json!({"elements":vec![json!({});NODE_LIMIT+1]})).is_err());
 }
 fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote<'_>, &Store)) {
     let temp = tempfile::tempdir().unwrap();
@@ -265,6 +265,97 @@ fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
         )
     }
 }
+fn json_reply(value: Value) -> Result<Reply> {
+    Ok(Reply {
+        status: 200,
+        retry: None,
+        body: value.to_string().into_bytes(),
+    })
+}
+
+#[test]
+fn capped_nextgis_sample_keeps_nearest_verified_names_without_suggesting_stops() {
+    let prefs = Preferences {
+        nextgis: true,
+        ..Default::default()
+    };
+    exercise(
+        &prefs,
+        |req| {
+            let request = req.build().unwrap();
+            match request.url().host_str().unwrap() {
+                "overpass-api.de" => Ok(Reply {
+                    status: 502,
+                    retry: None,
+                    body: vec![],
+                }),
+                "api.nextgis.com" => {
+                    let mut nodes = (1..NODE_LIMIT)
+                        .map(|n| {
+                            json!({
+                                "type":"node", "lat":-51.018, "lon":-1.018,
+                                "tags":{"name":"Hill","wikidata":format!("Q{n}")}
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    nodes.push(json!({
+                        "type":"node", "lat":-51.011111, "lon":-1.012345,
+                        "tags":{"name":"Brook","wikidata":"Q999"}
+                    }));
+                    json_reply(json!({"elements":nodes}))
+                }
+                "www.wikidata.org" => {
+                    let ids = request
+                        .url()
+                        .query_pairs()
+                        .find(|(k, _)| k == "ids")
+                        .unwrap()
+                        .1;
+                    assert_eq!(ids.split('|').count(), 40);
+                    assert!(ids.starts_with("Q999|"));
+                    json_reply(json!({"entities":{"Q999":{"labels":{"en":{"value":"Brook"}}}}}))
+                }
+                _ => panic!(),
+            }
+        },
+        |service, _| {
+            let (names, fallback) = service.places(&track(), &|| false).unwrap();
+            assert!(fallback);
+            assert_eq!(names.len(), 1);
+            assert_eq!(names[0].name, "Brook");
+            assert!(candidate(&track(), &names).is_none());
+        },
+    );
+}
+
+#[test]
+fn overpass_timeout_in_successful_json_uses_nextgis_but_empty_results_do_not() {
+    let prefs = Preferences {
+        nextgis: true,
+        ..Default::default()
+    };
+    for (transport, expected) in [
+        (
+            (|req| match req.build().unwrap().url().host_str().unwrap() {
+                "overpass-api.de" => {
+                    json_reply(json!({"elements": [], "remark": "Query timed out"}))
+                }
+                "api.nextgis.com" => json_reply(json!({"elements": []})),
+                _ => panic!(),
+            }) as Transport,
+            true,
+        ),
+        (|_| json_reply(json!({"elements": []})), false),
+    ] {
+        exercise(&prefs, transport, |service, _| {
+            let (names, fallback) = service.places(&track(), &|| false).unwrap();
+            assert!(names.is_empty());
+            assert_eq!(fallback, expected);
+            assert_eq!(service.pace.contains_key("NextGIS"), expected);
+        });
+    }
+}
+
 #[test]
 fn title_coverage_distinguishes_empty_from_failed_map_lookups_without_requesting_ai() {
     for (transport, expected) in [

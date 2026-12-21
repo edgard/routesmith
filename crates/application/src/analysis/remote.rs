@@ -23,6 +23,7 @@ const AI_ERROR: &str =
     "The AI provider could not complete this request. Check the model, key and endpoint.";
 const KEY: &str = "Set up an AI key for this destination in Connections before analyzing titles.";
 const CANCEL: &str = "Stopped before the next provider request.";
+const NODE_LIMIT: usize = 65;
 const NEXTGIS: &str = "https://api.nextgis.com";
 
 pub(crate) fn fallback_url(secret: &str) -> Result<Url> {
@@ -85,6 +86,7 @@ fn nearby_cells(r: &Route) -> Vec<(i32, i32)> {
         .into_iter()
         .collect()
 }
+
 fn query(r: &Route) -> String {
     let mut out = "[out:json][timeout:18];(".to_owned();
     for (y, x) in nearby_cells(r) {
@@ -96,7 +98,7 @@ fn query(r: &Route) -> String {
             w + 0.02
         );
     }
-    out += ");out body 65;";
+    out += &format!(");out body {NODE_LIMIT};");
     out
 }
 
@@ -154,12 +156,14 @@ fn valid_id(id: &str) -> bool {
         && (2..=14).contains(&id.len())
         && id[1..].bytes().all(|c| c.is_ascii_digit())
 }
-fn landmarks(value: &Value) -> Result<Vec<(String, Place)>> {
+fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
     let nodes = value["elements"].as_array().ok_or(UNAVAILABLE)?;
-    if nodes.len() > 64 || value.get("remark").is_some() {
+    if nodes.len() > NODE_LIMIT || value.get("remark").is_some() {
         return Err(UNAVAILABLE.into());
     }
-    Ok(nodes
+    // A capped sample can support verified names, but not an unambiguous stop.
+    let capped = nodes.len() == NODE_LIMIT;
+    let mut ranked = nodes
         .iter()
         .filter_map(|node| {
             let name = node["tags"]["name"].as_str()?;
@@ -174,19 +178,29 @@ fn landmarks(value: &Value) -> Result<Vec<(String, Place)>> {
             {
                 return None;
             }
-            Some((
-                id.into(),
-                Place {
-                    name: name.into(),
-                    point: Some(Point {
-                        lat,
-                        lon,
-                        ele: None,
-                    }),
-                },
-            ))
+            let point = Point {
+                lat,
+                lon,
+                ele: None,
+            };
+            let distance = r
+                .segments
+                .iter()
+                .flatten()
+                .map(|p| evidence::metres(p, &point))
+                .reduce(f64::min)?;
+            let place = Place {
+                name: name.into(),
+                point: (!capped).then_some(point),
+            };
+            Some((distance, id, place))
         })
+        .collect::<Vec<_>>();
+    ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(ranked
+        .into_iter()
         .take(40)
+        .map(|(_, id, place)| (id.into(), place))
         .collect())
 }
 fn verified_names(points: Vec<(String, Place)>, reply: &Value) -> Vec<Place> {
@@ -449,7 +463,11 @@ impl<'a> Remote<'a> {
     ) -> Result<Value> {
         let editing = service == "AI";
         let error = if editing { AI_ERROR } else { UNAVAILABLE };
-        let attempts = if editing { 1 } else { 2 };
+        let attempts = if editing || (service == "Overpass" && self.prefs.nextgis) {
+            1
+        } else {
+            2
+        };
         for attempt in 0..attempts {
             let pause = match service {
                 "geocoder" => 1100,
@@ -484,7 +502,7 @@ impl<'a> Remote<'a> {
             }
             let reply = match (self.transport)(request) {
                 Ok(r) => r,
-                Err(_) if !editing && attempt == 0 => continue,
+                Err(_) if attempt + 1 < attempts => continue,
                 Err(_) => return Err(error.into()),
             };
             if reply.status == 429 || reply.status >= 500 {
@@ -542,19 +560,22 @@ impl<'a> Remote<'a> {
         let p = self.prefs;
         let query = query(r);
         let primary = self.client.post(&p.overpass).form(&[("data", &query)]);
-        let (response, fallback) = match self.request("Overpass", primary, stop) {
-            Ok(response) => (response, false),
+        let (landmarks, fallback) = match self
+            .request("Overpass", primary, stop)
+            .and_then(|response| landmarks(r, &response))
+        {
+            Ok(nodes) => (nodes, false),
             Err(_) if p.nextgis && !stop() => {
                 let link = (self.fallback)(self.account)?;
                 let req = self
                     .client
                     .post(fallback_url(&link)?)
                     .form(&[("data", &query)]);
-                (self.request("NextGIS", req, stop)?, true)
+                let response = self.request("NextGIS", req, stop)?;
+                (landmarks(r, &response)?, true)
             }
             Err(e) => return Err(e),
         };
-        let landmarks = landmarks(&response)?;
         if landmarks.is_empty() {
             return Ok((vec![], fallback));
         }
@@ -660,11 +681,11 @@ impl Source for Remote<'_> {
                 if stop() {
                     return Err(CANCEL.into());
                 }
+                let mut seen = BTreeSet::new();
                 let names = places
                     .into_iter()
                     .map(|p| p.name)
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
+                    .filter(|name| seen.insert(fold(name)))
                     .take(12)
                     .collect::<Vec<_>>();
                 if let Some((title, alt)) = titles(&facts(r, &names), |task, data, is_analyst| {
