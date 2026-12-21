@@ -119,10 +119,23 @@ fn fields(q: &Suggestion) -> [bool; 3] {
         q.waypoint.is_some(),
     ]
 }
-fn without_missing(s: &mut Suggestion, r: &Route, names: &BTreeSet<String>) {
-    if s.title.as_ref().is_some_and(|v| {
-        fold(v) == fold(&r.title) || names.contains(&fold(v)) || v.chars().count() > 50
-    }) {
+fn without_missing(
+    s: &mut Suggestion,
+    r: &Route,
+    names: &BTreeSet<String>,
+) -> Option<&'static str> {
+    let rejected = s.title.as_ref().and_then(|v| {
+        if fold(v) == fold(&r.title) {
+            Some("Title · The suggestion matched the current title.")
+        } else if names.contains(&fold(v)) {
+            Some("Title · Another route already uses this title or has it reserved.")
+        } else if v.chars().count() > 50 {
+            Some("Title · The draft exceeded 50 characters.")
+        } else {
+            None
+        }
+    });
+    if rejected.is_some() {
         s.title = None;
         s.alternate = None;
     }
@@ -145,6 +158,7 @@ fn without_missing(s: &mut Suggestion, r: &Route, names: &BTreeSet<String>) {
         s.stop = None;
         s.waypoint = None;
     }
+    rejected
 }
 pub(crate) fn current(
     store: &Store,
@@ -369,7 +383,7 @@ pub(crate) fn selected(
 #[derive(Default)]
 struct Response {
     suggestion: Suggestion,
-    title_gap: Option<&'static str>,
+    title_gap: Option<String>,
     deferred: [bool; 3],
 }
 trait Source {
@@ -562,11 +576,19 @@ impl Context<'_> {
                     break;
                 }
                 let mut q = response.suggestion;
-                without_missing(&mut q, r, &reserved);
+                if let Some(reason) = without_missing(&mut q, r, &reserved)
+                    && due[0]
+                    && !response.deferred[0]
+                {
+                    run.gaps
+                        .entry(r.id.clone())
+                        .or_default()
+                        .push(reason.into());
+                }
                 for (i, missing) in response.deferred.into_iter().enumerate() {
                     if missing && due[i] {
                         let reason = [
-                            response.title_gap.unwrap_or(
+                            response.title_gap.as_deref().unwrap_or(
                                 "Title · Couldn’t verify a distinctive name for this route.",
                             ),
                             "Description · Route measurements are incomplete.",

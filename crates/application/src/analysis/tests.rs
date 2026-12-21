@@ -26,7 +26,7 @@ impl Source for Fixture {
         }
         Ok(Response {
             deferred: self.deferred,
-            title_gap: None,
+            title_gap: self.deferred[0].then(|| "Title · Final review scored 72/100 (minimum 80). Too generic to distinguish this route.".into()),
             suggestion: Suggestion {
                 title: Some("New proposal".into()),
                 description: Some("Grounded description".into()),
@@ -143,6 +143,7 @@ fn deferred_and_failed_requests_keep_actual_usage_and_only_retry_unchecked_field
         (1, 1, 1, 1)
     );
     assert_eq!(first.gaps["1000"].len(), 2);
+    assert!(first.gaps["1000"][0].contains("Final review scored 72/100"));
     fixture.fail = true;
     let mut failed = analyze(1);
     assert!(run(&app.store, &s, &mut fixture, &mut failed).is_err());
@@ -222,7 +223,8 @@ fn skipped_stops_block_dependent_notes_and_retained_names_cannot_collide() {
         waypoint: Some(stop),
         ..Default::default()
     };
-    without_missing(&mut q, r, &BTreeSet::from(["ride".into()]));
+    let reason = without_missing(&mut q, r, &BTreeSet::from(["ride".into()])).unwrap();
+    assert!(reason.contains("Another route"));
     assert!(q.title.is_none());
     s.suggestions.insert("1000".into(), q);
     assert!(selected(&s, "1000", &["description".into()], false).is_err());

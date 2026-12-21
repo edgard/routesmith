@@ -68,11 +68,10 @@ fn reverse_coordinates_are_endpoint_and_consent_specific() {
 #[test]
 fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_every_stage() {
     let r = track();
-    assert!(
-        titles(&facts(&r, &[]), |_, _, _| panic!("No places to send"))
-            .unwrap()
-            .is_none()
-    );
+    assert!(matches!(
+        titles(&facts(&r, &[]), |_, _, _| panic!("No places to send")).unwrap(),
+        TitleDecision::Reject(reason) if reason.contains("No AI request")
+    ));
     let names = vec!["Tyniec".to_owned()];
     let f = facts(&r, &names);
     let public = json!(f);
@@ -103,17 +102,23 @@ fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_ev
                 place: "Tyniec".into(),
                 title: "Tyniec loop".into(),
                 alternate: "Via Atlantis".into(),
+                reason: Some("generic".into()),
+                ..Default::default()
             })
         })
         .unwrap();
-        assert_eq!(
-            result,
-            if bad == 3 {
-                Some(("Tyniec loop".to_string(), None))
-            } else {
-                None
+        match result {
+            TitleDecision::Suggest(title, alt) => {
+                assert_eq!(bad, 3);
+                assert_eq!(title, "Tyniec loop");
+                assert!(alt.is_none());
             }
-        );
+            TitleDecision::Reject(reason) => {
+                assert!(reason.contains(["Place selection", "Draft", "Final review"][bad]));
+                assert!(reason.contains("79/100 (minimum 80)"));
+                assert!(reason.contains("Too generic"));
+            }
+        }
         assert_eq!(count, (bad + 1).min(3));
     }
     for title in [
@@ -123,15 +128,51 @@ fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_ev
         "Tyniec\nLoop",
         &("Tyniec ".to_owned() + &"loop ".repeat(10)),
     ] {
-        assert!(!grounded(title, &names));
+        assert!(title_problem(title, &names).is_some());
     }
-    assert!(!rated(&Answer {
-        score: 101,
-        place: String::new(),
-        title: String::new(),
-        alternate: String::new()
-    }));
+    assert!(
+        Answer {
+            score: 101,
+            ..Default::default()
+        }
+        .rejection("Draft")
+        .is_some()
+    );
 }
+
+#[test]
+fn final_review_keeps_only_individually_approved_titles_and_redacts_unknown_reasons() {
+    let places = ["Tyniec".into()];
+    for (score, alternate_score) in [(85, Some(79)), (85, None), (80, Some(80)), (75, Some(90))] {
+        let mut call = 0;
+        let result = titles(&facts(&track(), &places), |_, _, _| {
+            call += 1;
+            Ok(Answer {
+                place: "Tyniec".into(),
+                title: "Near Tyniec".into(),
+                alternate: "Tyniec Ride".into(),
+                score: if call == 3 { score } else { 90 },
+                alternate_score,
+                reason: Some("private untrusted provider response".into()),
+            })
+        })
+        .unwrap();
+        assert_eq!(call, 3);
+        match result {
+            TitleDecision::Suggest(title, alt) => {
+                assert_eq!(title, "Near Tyniec");
+                assert!(score >= 80);
+                assert_eq!(alt.is_some(), alternate_score == Some(80));
+            }
+            TitleDecision::Reject(reason) => {
+                assert_eq!(score, 75);
+                assert!(reason.contains("Final review scored 75/100"));
+                assert!(!reason.contains("private"));
+            }
+        }
+    }
+}
+
 #[test]
 fn high_quality_verified_highlights_only_and_no_unrelated_place_claims() {
     let r = track();

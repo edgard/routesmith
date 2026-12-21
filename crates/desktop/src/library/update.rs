@@ -5,7 +5,7 @@ use routesmith_application::{RouteUpdate, Run};
 pub(super) fn summary(run: &Run) -> String {
     let mut text = format!("{} checked", run.checked);
     if run.deferred > 0 {
-        text.push_str(&format!(" · {} with missing information", run.deferred));
+        text.push_str(&format!(" · {} with skipped fields", run.deferred));
     }
     if run.requests > 0 {
         text.push_str(&format!(
@@ -381,16 +381,21 @@ impl Library {
         let protection = matches!(run.status.as_str(), "completed" | "unchanged")
             && run.updated == 0
             && !run.message.is_empty();
-        let gaps = run
+        let reasons = run
             .gaps
             .values()
             .flatten()
             .chain(protection.then_some(&run.message))
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut gaps = reasons
+            .iter()
+            .take(4)
+            .map(|s| s.as_str())
             .collect::<Vec<_>>()
             .join("\n");
+        if reasons.len() > 4 {
+            gaps.push_str("\nView History for all reasons by route.");
+        }
         let target = run.id.clone();
         let focus = cx.focus_handle();
         let initial = focus.clone();

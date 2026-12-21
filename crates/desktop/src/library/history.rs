@@ -125,7 +125,7 @@ fn outcome(run: &Run) -> &'static str {
         }
         "completed" if run.updated > 0 => "Changes verified",
         "completed" if run.proposed > 0 => "Suggestions prepared",
-        "completed" | "unchanged" if run.deferred > 0 => "Missing information",
+        "completed" | "unchanged" if run.deferred > 0 => "Some fields were skipped",
         "completed" | "unchanged" => "No edits due",
         _ => "Run details",
     }
@@ -155,6 +155,36 @@ fn counts(run: &Run) -> String {
         "{} checked · {} updated · {} deleted",
         run.checked, run.updated, run.deleted
     )
+}
+
+fn gap_lines(
+    snapshot: &routesmith_application::Snapshot,
+    run: &Run,
+    prefix: &str,
+) -> Vec<impl IntoElement> {
+    let mut lines = Vec::new();
+    if !run.gaps.is_empty() {
+        let names: std::collections::HashMap<_, _> = snapshot
+            .inventory
+            .routes
+            .iter()
+            .map(|r| (&r.id, &r.title))
+            .collect();
+        for (id, reasons) in &run.gaps {
+            let name = names
+                .get(id)
+                .map_or_else(|| format!("Route {id}"), |title| format!("{title} · {id}"));
+            let text = reasons.join("\n");
+            lines.push(
+                style::detail_line(name.clone(), text.clone())
+                    .id(format!("{prefix}-reasons-{id}"))
+                    .test_support()
+                    .role(gpui_kit::Role::Label)
+                    .aria_label(format!("{name} · {text}")),
+            );
+        }
+    }
+    lines
 }
 
 impl Library {
@@ -246,6 +276,7 @@ impl Library {
                             move |_| {
                                 let mut body = div().child(metrics.clone()).child(tokens.clone());
                                 if let Some(run) = source.history.iter().find(|r| r.id == key) {
+                                    body = body.children(gap_lines(&source, run, "detail"));
                                     for change in &run.changes {
                                         body = body.child(style::detail_line(
                                             format!(
@@ -401,20 +432,7 @@ impl Library {
                         || run.changes.iter().any(|c| c.status != "applied")),
                 |el| el.child(div().mb(px(14.)).child(run.message.clone())),
             );
-        if !run.gaps.is_empty() {
-            let names: std::collections::HashMap<_, _> = snapshot
-                .inventory
-                .routes
-                .iter()
-                .map(|r| (&r.id, &r.title))
-                .collect();
-            for (id, reasons) in &run.gaps {
-                let name = names
-                    .get(id)
-                    .map_or_else(|| format!("Route {id}"), |title| format!("{title} · {id}"));
-                detail = detail.child(style::detail_line(name, reasons.join("\n")));
-            }
-        }
+        detail = detail.children(gap_lines(snapshot, run, "history"));
         if !expanded && !pending(run) {
             if !batch && !fields.is_empty() {
                 let n = run.changes.iter().filter(|c| c.restorable).count();

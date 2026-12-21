@@ -780,19 +780,28 @@ fn deferred_update_explains_what_was_left_unchanged(cx: &mut TestAppContext) {
         cx.set_reduce_motion(true);
         set_text_scale(1.5, cx);
     });
+    let reason =
+        "Title · Final review scored 73/100 (minimum 80). Too generic to distinguish this route.";
     let run = routesmith_application::Run {
+        id: "test-title".into(),
         status: "completed".into(),
         source: "Analysis".into(),
         checked: 1,
         deferred: 1,
         requests: 3,
-        gaps: [(
-            "1000".into(),
-            vec!["Title unavailable".into(), "No verified stop".into()],
-        )]
-        .into(),
+        gaps: [("1000".into(), vec![reason.into()])].into(),
         ..Default::default()
     };
+    let app = routesmith_application::Desktop::open_fixture("standard").unwrap();
+    app.connect(None, String::new(), String::new()).unwrap();
+    let mut data = app.snapshot().unwrap().unwrap();
+    data.history.insert(0, run.clone());
+    let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+    controller.update(cx, |c, cx| {
+        c.index = Some(Arc::new(crate::model::LibraryIndex::new(Arc::new(data))));
+        cx.notify();
+    });
+    cx.run_until_parked();
     p.update(cx, |w, cx| {
         p.view
             .update(cx, |v, cx| v.update_result(&run, false, w, cx))
@@ -802,10 +811,7 @@ fn deferred_update_explains_what_was_left_unchanged(cx: &mut TestAppContext) {
             w.find("sheet-heading").label(),
             Some("No verified edits available")
         );
-        assert_eq!(
-            w.find("update-reasons").label(),
-            Some("No verified stop\nTitle unavailable")
-        );
+        assert_eq!(w.find("update-reasons").label(), Some(reason));
         assert!(
             w.find("update-summary")
                 .label()
@@ -814,7 +820,24 @@ fn deferred_update_explains_what_was_left_unchanged(cx: &mut TestAppContext) {
         );
         assert!(w.try_find("review-apply").is_none());
         assert!(w.find("result-done").bounds().bottom() <= w.viewport_size().height);
-        w.click("result-done", cx);
+        w.click("result-history", cx);
+    });
+    p.check(cx, |w, cx| {
+        assert!(
+            w.find("history-reasons-1000")
+                .label()
+                .unwrap()
+                .contains(reason)
+        );
+        w.click("run-test-title", cx);
+    });
+    p.check(cx, |w, _| {
+        assert!(
+            w.find("detail-reasons-1000")
+                .label()
+                .unwrap()
+                .contains(reason)
+        );
     });
 }
 
