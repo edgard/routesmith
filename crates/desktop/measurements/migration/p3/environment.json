@@ -1,0 +1,39 @@
+{
+  "base": "3b69cfaf468ad5f28105dcb6f4d123f273592926",
+  "macOS": "27.3",
+  "build": "26C62",
+  "arch": "arm64",
+  "cpu": "Apple M4",
+  "ram": 17179869184,
+  "power": [
+    "lowpowermode         0"
+  ],
+  "versions": [
+    "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+    "cargo 1.100.1 (3acc79c0c 2026-11-05) (Homebrew)",
+    "27.3"
+  ],
+  "sha256": {
+    "target/release/routesmith-native-preview": "a235dbf371d898d1cc1208252a82ea604c89b7cbc66ebb4e036b763601bd95f1",
+    "target/capture": "e15a9f5ddeaa56e506622f2c69e7ec18a8b8d72f7e41ddc1c33d96b24d7f31eb",
+    "Cargo.lock": "9d3eb1fd50bf6c10fff681cd957967d2797cf232f902837a1ec687f94dec8352"
+  },
+  "phase": "p3",
+  "native": true,
+  "fixtures": {
+    "overview": "e324a1b71f213c91b55fbb14c6d7d2f4d5a45cc08f1c330fa17f98ce242c5f31",
+    "mixed": "47a4397df5be9dca18b4cb55c67788540fb5ae21ea0f0bcdbea5375058f1a7c8",
+    "long": "5ef8b545eb05aea42978aeabe0880ffc0642692e2d737147beb0a922c26d93aa"
+  },
+  "workloads": [
+    "1-overview-map-gpui",
+    "1-mixed-map-gpui",
+    "1-long-cursor-gpui",
+    "2-overview-map-gpui",
+    "2-mixed-map-gpui",
+    "2-long-cursor-gpui",
+    "3-overview-map-gpui",
+    "3-mixed-map-gpui",
+    "3-long-cursor-gpui"
+  ]
+}

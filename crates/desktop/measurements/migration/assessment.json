@@ -1,0 +1,21 @@
+{
+  "ratings": {
+    "responsiveness": 4,
+    "memory": 5,
+    "architecture": 4,
+    "native_experience": 4
+  },
+  "checks": {
+    "capabilities": true,
+    "installed": true,
+    "credentials": true,
+    "recovery": true
+  },
+  "sha256": {
+    "checks.json": "940bdc4907ddbbbdcf465408e732ba90015223ae50b1440ce018bbdb953963bb",
+    "layouts.txt": "9eee6ef0d61303e8b136371e5ffedf8943d278195c3f3860695c0d7d065ffdc4",
+    "events.txt": "6d22b9716bc225169c826e70b233a5aef40a700443f7835b7d76067e34c36f2d",
+    "installation.txt": "c5ba90523d82f352e10224b9c75d2f4c862839d071e06716c1c62f7abe2acc4d",
+    "resources/build.json": "f0fc55bc7f8b94346e264e8f5f7813a2a5580c00a95286c32a8f13f576c1407d"
+  }
+}

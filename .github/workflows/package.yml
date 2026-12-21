@@ -32,6 +32,12 @@ jobs:
           target/release/routesmith-native --licenses > /dev/null
           sh crates/desktop/macos-bundle.sh --release
           python3 -B crates/desktop/bench/macos_package.py
+      - name: Verify daily registration on the disposable Mac runner
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: |
+          cargo test --frozen --release -p routesmith-application --lib \
+            schedule::native::launchd::platform::hosted_launch_agent -- --ignored --exact --nocapture
       - uses: actions/upload-artifact@v7
         with:
           name: Routesmith-native-arm64-${{ github.sha }}

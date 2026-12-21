@@ -1,0 +1,85 @@
+native 11adc5e1013380c1a9b4c66895006261104b570643ebc358769abbfd16bed4d8 {'routesmith-native': '23c433a67864e3b7ab6cf81a927951c0b99dca4be3779ec1f225dfc3eb69d58d', 'routesmith-worker': '41d43cb993bee02936b095b03206f83badf46938c35c9e4aa51ebc985ab4c16e'}
+Found Connect Komoot
+Repeated launches restored one original window
+Concurrent relaunch acquired the same profile exactly once after exit
+Found All routes, 9
+Found All routes, 9
+saved unchanged
+Found Retry
+locked unchanged
+Found Retry
+damaged unchanged
+Found All routes, 9
+Unavailable vault reported
+Inspected and cancelled Edit provider
+Inspected and cancelled Analyst and pricing
+Inspected and cancelled Service addresses
+Inspected and cancelled Connect NextGIS
+Verified credential operation save
+Found All routes, 9
+Verified request history
+Verified credential operation read
+Verified credential operation remove
+Verified credential operation absent
+Missing session distinguished from restricted access
+Restricted credential returned to Connections without a system prompt
+Only temporary refresh progress changed
+Verified native save, Preview isolation, native restart, removal and cleanup
+
+Found Refresh
+Found Refresh
+Found Favorite Lakeside gravel
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+Verified native Favorite Lakeside gravel
+test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.45s
+
+
+test recovery::authority::cancel_reopen_replacement_and_external_changes_never_authorize_a_send ... ok
+test recovery::authority::double_submit_during_edit_and_restore_consumes_each_token_once ... ok
+test recovery::authority::second_session_stops_after_two_and_retry_has_no_stale_progress ... ok
+test recovery::authority::selected_updates_reject_empty_archived_unknown_and_changed_targets_before_work ... ok
+test recovery::authority::update_accepts_missing_elevation_evidence_once_and_rejects_later_changes ... ok
+test recovery::authority::update_excludes_new_arrivals_and_unselected_routes_even_with_deletion_permission ... ok
+test recovery::authority::withdrawal_is_acknowledged_on_each_side_of_the_actual_handoff ... ok
+test recovery::failed_pending_and_applied_writes_leave_one_recoverable_batch ... Interrupted Pending
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+Interrupted Applied
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+ok
+test recovery::process::interrupted_batch ... Interrupted before
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+before original run 9b468739-d4f7-4587-b964-fb675953d67c, unchanged, dispatches 0
+Interrupted accepted
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+accepted original run 588979bf-8c68-4e7c-9566-068c79d57ea3, completed, dispatches 1
+Interrupted verified
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+verified original run dded5cb8-909c-4ec5-aa72-7560c07144df, completed, dispatches 1
+ok
+test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 17.27s

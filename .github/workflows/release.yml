@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       publish:
-        description: Publish the native Apple silicon archive and sign their checksums publicly with Sigstore
+        description: Publish the native Apple silicon archive and sign its checksum publicly with Sigstore
         required: true
         type: boolean
         default: false
