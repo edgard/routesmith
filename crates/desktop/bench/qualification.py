@@ -6,6 +6,7 @@ import statistics
 import sys
 
 from report import analyze_trial, integrated, require
+from resources import report as resource_report
 from run import PHASES, ROOT, command, digest
 
 WEIGHTS = {"responsiveness": 30, "memory": 30, "architecture": 20, "native_experience": 20}
@@ -89,8 +90,7 @@ def qualification(root):
         return json.loads(gzip.decompress(filename.read_bytes()))
 
     launches = [trial("launch", i) for i in range(10)]
-    limit("launch-ms", statistics.median(float(t["events"][0].split()[1]) - t["start"]
-                                         for t in launches), 1500, 750)
+    limit("launch-ms", statistics.median(resource_report(t) for t in launches), 1500, 750)
     for mode, name in [("refresh", "overview"), ("resources", "mixed"), ("touring", "touring")]:
         data = trial(mode)
         events = [e.split() for e in data["events"]]

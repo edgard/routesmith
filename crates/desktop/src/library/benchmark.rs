@@ -367,7 +367,9 @@ async fn resources(handle: AnyWindowHandle, view: &Entity<Library>, mode: &str, 
                 let state = v.controller.read(cx);
                 assert!(!state.busy && state.error.is_none(), "{:?}", state.error);
                 assert_eq!(w.viewport_size(), target);
-                assert_eq!(w.scale_factor(), 2.);
+                let scale = w.scale_factor();
+                assert!(scale == 1. || scale == 2.);
+                println!("P2 SCALE {scale}");
                 if launch {
                     assert!(v.ids().eq((992..=1000).rev().map(|id| id.to_string())));
                 } else {

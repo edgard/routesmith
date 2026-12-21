@@ -55,9 +55,10 @@ def check_dependencies():
             raise ValueError(f"Unexpected production dependency or feature: {marker}")
 
 
-def display_rate(*, capture):
+def display_mode(*, capture):
     try:
-        return float(command(RECORDER, "--preflight" if capture else "--display"))
+        hz, scale = command(RECORDER, "--preflight" if capture else "--display").split()
+        return float(hz), int(scale)
     except subprocess.CalledProcessError as error:
         raise SystemExit(f"UNVERIFIED: {error.output.strip()}") from error
 
@@ -122,7 +123,7 @@ def environment(files):
 
 
 def run(directory, phase):
-    display_rate(capture=True)
+    mode = display_mode(capture=True)
     # Refuse to launch an ordinary build, particularly the installed desktop.
     if b"ROUTESMITH_BENCH_VIEW" not in APPS["gpui"].read_bytes():
         raise SystemExit("Build the native driver with bench/build.sh first")
@@ -135,16 +136,20 @@ def run(directory, phase):
     metadata = {
         **environment(files),
         "phase": phase,
+        "scale": mode[1],
         "native": True,
         "fixtures": fixtures(phase),
         "workloads": [],
     }
     for trial, fixture, view, app, key in workloads(phase):
-        display_rate(capture=True)
+        if display_mode(capture=True) != mode:
+            raise SystemExit("UNVERIFIED: Display mode changed between trials")
         if digest(APPS[app]) != metadata["sha256"][str(APPS[app].relative_to(ROOT))]:
             raise SystemExit("Executable changed during comparison")
         print(key, flush=True)
         trace = collect(app, fixture, view)
+        if display_mode(capture=True) != mode:
+            raise SystemExit("UNVERIFIED: Display mode changed during trial")
         (directory / (key + ".txt.gz")).write_bytes(
             gzip.compress(("\n".join(trace) + "\n").encode(), mtime=0)
         )

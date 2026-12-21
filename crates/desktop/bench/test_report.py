@@ -130,15 +130,24 @@ class DisplayTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unverified display"):
                 analyze(lines, "list")
 
+    def test_standard_scale_requires_matching_window_and_recorder(self):
+        lines = sample()
+        lines[:2] = ["READY 1440 940 1", "DISPLAY 60 1"]
+        self.assertEqual(analyze(lines, "list")["scale"], 1)
+        for ready in ("READY 1440 940 2", "READY 1440 800 1"):
+            lines[0] = ready
+            with self.assertRaisesRegex(ValueError, "Unverified display"):
+                analyze(lines, "list")
+
     def test_native_report_uses_recorded_rate(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             keys = [key for *_, key in workloads("p2")]
             (path / "environment.json").write_text(json.dumps(
-                {"fixtures": fixtures("p2"), "workloads": keys}))
+                {"fixtures": fixtures("p2"), "workloads": keys, "scale": 2}))
             for rate in [59.94, 60, 144]:
                 output = StringIO()
-                rows = [{"hz": rate, "filter_ms": 18,
+                rows = [{"hz": rate, "scale": 2, "filter_ms": 18,
                          "peak": 20} for key in keys]
                 with patch("report.analyze_trial", side_effect=rows), redirect_stdout(output):
                     report(path)
@@ -157,7 +166,7 @@ class DisplayTests(unittest.TestCase):
             for path in paths:
                 path.mkdir()
                 name = "build.json" if path.name == "resources" else "environment.json"
-                (path / name).write_text(json.dumps({"phase": path.name, "native": True, "base": "same", "sha256": hashes}))
+                (path / name).write_text(json.dumps({"phase": path.name, "scale": 2, "native": True, "base": "same", "sha256": hashes}))
             with patch("report.report", return_value=144), patch("resources.replay") as replay:
                 replay.return_value = 144
                 integrated(*paths)
@@ -166,6 +175,9 @@ class DisplayTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "refresh rate|Refresh rate"):
                         integrated(*paths)
                 replay.return_value = 144
+                (paths[-1] / "build.json").write_text(json.dumps({"native": True, "base": "same", "scale": 1, "sha256": hashes}))
+                with self.assertRaisesRegex(ValueError, "Different display scales"):
+                    integrated(*paths)
                 hashes[str(APPS["gpui"].relative_to(ROOT))] = "changed"
                 (paths[-1] / "build.json").write_text(json.dumps({"native": True, "base": "same", "sha256": hashes}))
                 with self.assertRaisesRegex(ValueError, "Different gpui builds"):
@@ -173,6 +185,10 @@ class DisplayTests(unittest.TestCase):
 
 
 class ResourceTests(unittest.TestCase):
+    def test_launch_uses_interactive_time_after_scale_check(self):
+        data = {"mode": "launch", "start": 10, "events": ["SCALE 1", "INTERACTIVE 210", "DONE 1"]}
+        self.assertEqual(resources.report(data), 200)
+
     def test_loss_of_focus_invalidates_a_completed_stress_run(self):
         with self.assertRaisesRegex(ValueError, "lost focus"):
             resources.report({"events": ["INTERACTIVE 10", "ERROR Benchmark preview lost focus", "DONE 1"]})
@@ -191,16 +207,21 @@ class ResourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()), patch(
                 "resources.report", return_value=100):
             root = Path(tmp)
-            (root / "build.json").write_text(json.dumps({"native": True, "fixtures": {**resources.INPUTS, "touring": resources.TOURING}}))
+            (root / "build.json").write_text(json.dumps({"native": True, "scale": 2, "fixtures": {**resources.INPUTS, "touring": resources.TOURING}}))
             for shell in APPS:
                 for mode in ("launch", "refresh", "resources", "touring"):
                     for i in range(10 if mode == "launch" else 1):
-                        data = {"shell": shell, "mode": mode, "hz": 144}
+                        data = {"shell": shell, "mode": mode, "hz": 144, "scale": 2, "events": ["SCALE 2"]}
                         if mode == "launch":
                             data["profile"] = "fresh" if i == 0 else "reused"
                         path = root / f"{mode}-{shell}-{i}.json.gz"
                         path.write_bytes(gzip.compress(json.dumps(data).encode()))
             self.assertEqual(resources.replay(root), 144)
+            data["events"] = ["SCALE 2", "SCALE 1"]
+            path.write_bytes(gzip.compress(json.dumps(data).encode()))
+            with self.assertRaisesRegex(ValueError, "resource display scale"):
+                resources.replay(root)
+            data["events"] = ["SCALE 2"]
             for rate in (None, 120):
                 data["hz"] = rate
                 path.write_bytes(gzip.compress(json.dumps(data).encode()))

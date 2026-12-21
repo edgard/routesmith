@@ -106,15 +106,15 @@ def analyze(lines, view, fixture="overview", *, legacy_grid=False):
         tag, *fields = line.split()
         require(tag != "ERROR", line)
         groups[tag].append(fields)
-    require(groups["READY"] == [["1440", "940", "2"]], "Wrong client size or scale")
     require(len(groups["DISPLAY"]) == 1, "Missing capture metadata")
     hz, scale = map(float, groups["DISPLAY"][0])
-    require(math.isfinite(hz) and hz > 0 and scale == 2, "Unverified display")
+    require(math.isfinite(hz) and hz > 0 and scale in (1, 2)
+            and groups["READY"] == [["1440", "940", str(int(scale))]], "Unverified display")
     require(len(groups["DONE"]) == 1, "Incomplete workload")
     peak = int(groups["DONE"][0][0])
     require(peak > 0, "Missing live counts")
     changes = presented_frames(groups)
-    result = dict(hz=hz, peak=peak)
+    result = dict(hz=hz, scale=scale, peak=peak)
     if view == "cursor":
         require(fixture == "long" and peak == 1, "Expected one long route")
         require(not groups["SCROLL"] and not groups["STEP"], "Unexpected cursor scroll")
@@ -297,6 +297,8 @@ def report(directory):
         print(key, " ".join(f"{k}={round(v, 3)}" for k, v in result.items()))
         by_case[fixture, view, app].append(result)
     require(meta["workloads"] == ordered, "Missing trial or incorrect run order")
+    require({r["scale"] for runs in by_case.values() for r in runs} == {meta.get("scale")},
+            "Display scale changed between trials")
     rate = matched_rate(r["hz"] for runs in by_case.values() for r in runs)
     print(f"\n{rate:g} Hz across valid traces, {1000 / rate:.3f} ms per refresh")
     timings = ["filter"] if phase == "p2" else ["area", "preview", "cursor"]
@@ -334,7 +336,9 @@ def integrated(filters, maps, usage):
     require(len({m["base"] for m in builds}) == 1, "Different candidate source revisions")
     key = str(APPS["gpui"].relative_to(ROOT))
     require(len({m["sha256"][key] for m in builds}) == 1, "Different gpui builds across suites")
-    print(f"Same binaries and {matched_rate(rates):g} Hz across all three suites")
+    scale = builds[0].get("scale")
+    require(scale in (1, 2) and all(m.get("scale") == scale for m in builds), "Different display scales")
+    print(f"Same binaries, {scale}× scale and {matched_rate(rates):g} Hz across all three suites")
 
 
 if __name__ == "__main__":

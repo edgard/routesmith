@@ -111,9 +111,10 @@ private struct Capture {
             guard let mode = CGDisplayCopyDisplayMode(CGMainDisplayID()),
                   mode.refreshRate.isFinite, mode.refreshRate > 0,
                   mode.width >= 1440, mode.height >= 940,
-                  mode.pixelWidth == 2 * mode.width
+                  (mode.pixelWidth == mode.width || mode.pixelWidth == 2 * mode.width),
+                  mode.pixelHeight * mode.width == mode.pixelWidth * mode.height
                 else { fail("Unverified display rate, size or scale") }
-            print(mode.refreshRate)
+            print(mode.refreshRate, mode.pixelWidth / mode.width)
             return
         }
         guard CommandLine.arguments.count == 2, let pid = pid_t(CommandLine.arguments[1]), pid > 0

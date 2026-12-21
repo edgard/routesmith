@@ -7,11 +7,11 @@ import sys
 import tempfile
 
 from macos_package import APP, TARGET, command, digest, sandbox
-from run import display_rate
+from run import display_mode
 
 
 def verify():
-    display_rate(capture=False)
+    display_mode(capture=False)
     with tempfile.TemporaryDirectory() as work:
         base = Path(work).resolve()
         if "--events" not in sys.argv:

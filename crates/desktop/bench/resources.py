@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from run import APPS, FIXTURES, ROOT, command, digest, display_rate, environment, matched_rate
+from run import APPS, FIXTURES, ROOT, command, digest, display_mode, environment, matched_rate
 
 INPUTS = {
     "standard": "95bfde788ef43bacf336526f7f15255fe7119a10058f9b38089834a1e366d1b0",
@@ -43,7 +43,7 @@ TOURING = "3b22f5600e4697a53ec2c15161ca2cb5575d06a41864306a6714fb61a756117e"
 
 def collect(mode, home):
     shell = "gpui"
-    hz = display_rate(capture=False)
+    hz, scale = display_mode(capture=False)
     fixture = {"launch": "standard", "refresh": "overview", "resources": "mixed", "touring": "touring"}[mode]
     env = dict(os.environ, ROUTESMITH_PREVIEW_FIXTURE=fixture, ROUTESMITH_BENCH_VIEW="resources" if mode == "touring" else mode)
     if mode == "launch":
@@ -78,11 +78,13 @@ def collect(mode, home):
         finally:
             if child.poll() is None:
                 child.kill()
+    if display_mode(capture=False) != (hz, scale):
+        raise ValueError("Display mode changed during resource trial")
     records = [s[3:] for s in log.splitlines() if s.startswith("P2 ")]
     if child.returncode or not records or records[-1] != "DONE 1":
         records.append(f"ERROR exit {child.returncode}: {log[-1200:]}")
     return {"start": 1000 * start, "events": records, "samples": samples, "shell": shell,
-            "mode": mode, "hz": hz}
+            "mode": mode, "hz": hz, "scale": scale}
 
 
 def phase_costs(events, shell, start, end):
@@ -105,7 +107,7 @@ def report(data):
     for event in data["events"]:
         if event.startswith("ERROR"):
             raise ValueError(event)
-    events = [s.split() for s in data["events"] if not s.startswith(("PHASE ", "MAP "))]
+    events = [s.split() for s in data["events"] if not s.startswith(("PHASE ", "MAP ", "SCALE "))]
     assert events[0][0] == "INTERACTIVE" and events[-1] == ["DONE", "1"]
     elapsed = float(events[0][1]) - data["start"]
     if data["mode"] == "launch":
@@ -148,12 +150,12 @@ def report(data):
 
 def main(directory):
     if not directory.exists():
-        display_rate(capture=False)
+        _, scale = display_mode(capture=False)
         binary = APPS["gpui"]
         if b"ROUTESMITH_BENCH_VIEW" not in binary.read_bytes():
             raise SystemExit("Run bench/build.sh first")
         metadata = environment([binary, ROOT / "Cargo.lock"])
-        metadata.update(native=True, fixtures={**INPUTS, "touring": TOURING})
+        metadata.update(native=True, scale=scale, fixtures={**INPUTS, "touring": TOURING})
         directory.mkdir(parents=True)
         (directory / "build.json").write_text(json.dumps(metadata, indent=2) + "\n")
         with tempfile.TemporaryDirectory() as work:
@@ -189,6 +191,10 @@ def replay(directory):
                     raise ValueError(f"Unexpected shell or workload in {f.name}")
                 if mode == "launch":
                     assert data["profile"] == ("fresh" if i == 0 else "reused")
+                scale = metadata.get("scale")
+                observed = {s for s in data["events"] if s.startswith("SCALE ")}
+                if scale not in (1, 2) or data.get("scale") != scale or observed != {f"SCALE {scale}"}:
+                    raise ValueError("Unverified resource display scale")
                 rates.append(data.get("hz"))
                 results.append(report(data))
             if mode == "launch":
