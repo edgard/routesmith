@@ -18,4 +18,10 @@ Routesmith lets a rider organize planned Komoot rides, review proposed edits and
 
 ## Verification boundary
 
-The [assessment](../crates/desktop/READINESS.md) records the source, test inventory, local archives and runtime evidence. The [release procedure](release.md) covers ad hoc signing, download verification and upgrade checks. Local verification cannot establish automatic Keychain access across builds or hosted scheduler behavior. The packaged app rendered live OpenStreetMap tiles for sample rides in an isolated profile. Keychain access to check the default OpenAI model required interaction, so that check stopped before any API request. No live route edits or paid AI requests were made. Intel Macs, Linux and Windows remain best-effort hosted targets.
+The [assessment](../crates/desktop/READINESS.md) records the source, test inventory, local archives and runtime evidence. The [release procedure](release.md) covers ad hoc signing, download verification and upgrade checks. Local verification cannot establish automatic Keychain access across builds or hosted scheduler behavior. The packaged app rendered live OpenStreetMap tiles for sample rides in an isolated profile. The unattended checks stopped at Keychain before sending an AI request. Intel Macs, Linux and Windows remain best-effort hosted targets.
+
+## Live provider check
+
+This optional check was separate from the unattended qualification. The native 1.1.0-rc.1 candidate confirmed access to the saved Komoot, AI and NextGIS credentials. A title-only review of one test route passed the library check but could not verify places, even after retrying with NextGIS access. The app made no AI requests and applied no edits. A separate public sample returned HTTP 502 from Overpass and HTTP 200 from Wikidata. The cause of the fallback failure remains unconfirmed.
+
+With one-time Keychain access, a separate local client sent a single paid request to OpenAI using the app’s title prompt, Chat Completions format and fictional ride facts. The default `gpt-6.3-astra` model returned HTTP 200 and JSON with a title containing the supplied place, an alternate and a numeric score. Usage was 100 input tokens and 31 output tokens. This confirms access to the model. End-to-end title generation in the native app remains unverified.
