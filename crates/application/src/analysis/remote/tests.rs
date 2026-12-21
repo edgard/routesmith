@@ -156,6 +156,24 @@ fn paired_titles_require_two_distinct_verified_names() {
 }
 
 #[test]
+fn reversing_the_same_pair_is_not_an_alternate() {
+    let places = ["Lake".into(), "Hill".into()];
+    let result = titles(&facts(&track(), &places), |_, payload, _| {
+        assert!(payload["alternate"].is_null());
+        Ok(Answer {
+            score: 95,
+            alternate_score: Some(95),
+            place: "Lake".into(),
+            title: "Lake & Hill".into(),
+            alternate: "Hill & Lake".into(),
+            ..Default::default()
+        })
+    })
+    .unwrap();
+    assert!(matches!(result, TitleDecision::Suggest(_, None)));
+}
+
+#[test]
 fn final_review_keeps_only_individually_approved_titles_and_redacts_unknown_reasons() {
     let places = ["Tyniec".into(), "Lake".into()];
     for (score, alternate_score) in [(85, Some(79)), (85, None), (80, Some(80)), (75, Some(90))] {
@@ -594,7 +612,7 @@ fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
                 })
             },
             |service, _| {
-                let result = service.places(&track(), true, &|| false);
+                let result = service.places(&track(), [true, false, false], &|| false);
                 assert_eq!(result.is_ok(), nextgis);
                 if let Ok((names, fallback, _)) = result {
                     assert!(names.is_empty() && fallback);
@@ -663,7 +681,9 @@ fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_st
         (|req| reply(req, true), true),
     ] {
         exercise(&prefs, transport, |service, _| {
-            let (names, fallback, _) = service.places(&track(), true, &|| false).unwrap();
+            let (names, fallback, _) = service
+                .places(&track(), [true, false, false], &|| false)
+                .unwrap();
             assert!(service.pace.contains_key("Overpass"));
             assert_eq!(fallback, expected_fallback);
             assert_eq!(service.pace.contains_key("NextGIS"), expected_fallback);
@@ -694,7 +714,9 @@ fn overpass_timeout_in_successful_json_uses_nextgis_but_empty_results_do_not() {
         (|_| json_reply(json!({"elements": []})), false),
     ] {
         exercise(&prefs, transport, |service, _| {
-            let (names, fallback, _) = service.places(&track(), true, &|| false).unwrap();
+            let (names, fallback, _) = service
+                .places(&track(), [true, false, false], &|| false)
+                .unwrap();
             assert!(names.is_empty());
             assert_eq!(fallback, expected);
             assert_eq!(service.pace.contains_key("NextGIS"), expected);
@@ -758,7 +780,7 @@ fn stop_during_pacing_write_prevents_transmission_and_charges() {
             let result = service.ask("editor", &json!({}), false, &mut run, &|| stopped("AI"));
             assert_eq!(result.err().as_deref(), Some(CANCEL));
             assert_eq!((run.requests, run.cost), (0, Some(0.)));
-            let result = service.places(&track(), true, &|| stopped("Overpass"));
+            let result = service.places(&track(), [true, false, false], &|| stopped("Overpass"));
             assert_eq!(result.err().as_deref(), Some(CANCEL));
         },
     );
@@ -1008,9 +1030,15 @@ fn keeping_a_verified_pair_finishes_the_review_without_an_edit_or_retry() {
             _ => panic!(),
         }
     }
-    exercise(&Preferences::default(), provider, |service, _| {
+    let prefs = Preferences {
+        geocoder: "https://example.org/reverse".into(),
+        private_points: true,
+        ..Default::default()
+    };
+    exercise(&prefs, provider, |service, _| {
         let mut r = track();
         r.title = "Town Park & Mill Bridge".into();
+        assert!(!geocode_points(&r, &prefs, true, 1).is_empty());
         let mut run = Run::default();
         let response = service
             .fetch(&r, [true, false, false], &mut run, &|| false)
@@ -1272,6 +1300,53 @@ fn extra_settlements_are_title_only_and_cannot_leak_into_stops_on_partial_output
     let mut partial = data;
     partial["elements"].as_array_mut().unwrap().pop();
     assert!(discover(&r, &partial).is_err());
+}
+
+#[test]
+fn local_waterway_match_survives_unavailable_stop_verification() {
+    fn provider(req: RequestBuilder) -> Result<Reply> {
+        match req.build().unwrap().url().host_str().unwrap() {
+            "overpass-api.de" => json_reply(extended_map(
+                &track(),
+                [
+                    vec![
+                        json!({"type":"node","lat":-51.011,"lon":-1.012345,"tags":{"place":"town","name":"Town","wikidata":"Q1"}}),
+                    ],
+                    vec![],
+                    vec![
+                        json!({"type":"way","id":9,"tags":{"waterway":"canal"},"geometry":[point(-51.012),point(-51.011)]}),
+                    ],
+                    vec![
+                        json!({"type":"relation","tags":{"type":"waterway","waterway":"canal","name":"Blue Canal"},"members":[{"type":"way","ref":9,"role":"main_stream"}]}),
+                    ],
+                ],
+            )),
+            "www.wikidata.org" => Ok(Reply {
+                status: 403,
+                retry: None,
+                body: vec![],
+            }),
+            _ => panic!("unexpected provider request"),
+        }
+    }
+    let prefs = Preferences {
+        geocoder: "https://example.org/reverse".into(),
+        private_points: true,
+        ..Default::default()
+    };
+    exercise(&prefs, provider, |service, _| {
+        let mut r = track();
+        r.distance = 65.;
+        r.title = "Blue Canal Circuit".into();
+        let response = service
+            .fetch(&r, [true, false, false], &mut Run::default(), &|| false)
+            .unwrap();
+        assert_eq!(response.title_gap.as_deref(), Some(KEPT));
+        assert!(!service.pace.contains_key("Wikidata"));
+        service.pace.clear();
+        let (places, _, keep) = service.places(&r, [true, false, true], &|| false).unwrap();
+        assert!(places.is_empty() && keep && service.pace.contains_key("Wikidata"));
+    });
 }
 
 #[test]

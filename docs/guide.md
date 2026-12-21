@@ -25,6 +25,8 @@
 
 Routesmith checks the whole library for title conflicts and exact copies. It restricts paid analysis and edits to the selected routes and enabled fields. A changed or missing selection requires a new decision. Automatic updates protect existing rider titles. Later manual and restored titles stay protected until the track or sport changes. Restoring a description or stop pauses both categories for that track.
 
+The first explicit title review after an upgrade can refresh older results and incur new AI charges. The upgrade alone does not trigger a scheduled recheck. If map evidence already protects the title, Routesmith skips precise geocoding for that title. A title that simply reverses the same two names is excluded from alternate suggestions.
+
 If a title is skipped, check **Left unchanged** in the result or open **History → Run details** for the reasons by route. Place selection, drafting and final review each require at least 80/100. When a score falls short, Routesmith shows the stage, score and any recognized reason. A draft can also fail local checks, for example if another route already uses the title. Final review scores the main title and alternate separately. A weak alternate cannot disqualify the main title.
 
 With all three categories off, Update checks inventory and duplicates without paid analysis or writes. Update never deletes routes. Review a pair in **Duplicates** to remove a copy with a separate confirmation.
