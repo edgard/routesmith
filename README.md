@@ -10,7 +10,7 @@ A native desktop library for planned Komoot rides. Search and organize routes, c
 
 ## Download
 
-The GPUI Kit desktop is an internal candidate for Apple silicon Macs running macOS 14 or later. [Published releases](https://github.com/edgard/routesmith/releases) have their own release notes. The native candidate has not been published. Intel Mac, Windows and Linux builds are best-effort CI targets.
+The [GPUI Kit desktop 1.1.0-rc.1](docs/releases/v1.1.0-rc.1.md) is an internal candidate for Apple silicon Macs running macOS 14 or later. [Published releases](https://github.com/edgard/routesmith/releases) have their own release notes. The native candidate has not been published. Intel Mac, Windows and Linux builds are best-effort CI targets.
 
 ## How it works
 

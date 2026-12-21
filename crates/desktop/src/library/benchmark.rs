@@ -112,22 +112,7 @@ pub(crate) async fn run(
     cx.background_executor()
         .timer(Duration::from_millis(1500))
         .await;
-    // GPUI throttles inactive windows, even when the display rate stays the same.
-    let Some(_activation) = handle
-        .update(cx, |_, window, cx| {
-            window.is_window_active().then(|| {
-                view.update(cx, |_, cx| {
-                    cx.observe_window_activation(window, |_, window, _| {
-                        if !window.is_window_active() {
-                            println!("P2 ERROR Benchmark preview lost focus");
-                        }
-                    })
-                })
-            })
-        })
-        .unwrap()
-    else {
-        println!("P2 ERROR Benchmark preview is in the background");
+    let Some(_activation) = watch_focus(handle, view, cx) else {
         return;
     };
     if cursor {
@@ -328,6 +313,31 @@ impl Scroll {
     }
 }
 
+// Background windows are throttled and macOS can reclaim much of their resident memory.
+fn watch_focus(
+    handle: AnyWindowHandle,
+    view: &Entity<Library>,
+    cx: &mut AsyncApp,
+) -> Option<gpui_kit::Subscription> {
+    let observer = handle
+        .update(cx, |_, window, cx| {
+            window.is_window_active().then(|| {
+                view.update(cx, |_, cx| {
+                    cx.observe_window_activation(window, |_, window, _| {
+                        if !window.is_window_active() {
+                            println!("P2 ERROR Benchmark preview lost focus");
+                        }
+                    })
+                })
+            })
+        })
+        .unwrap();
+    if observer.is_none() {
+        println!("P2 ERROR Benchmark preview is in the background");
+    }
+    observer
+}
+
 async fn resources(handle: AnyWindowHandle, view: &Entity<Library>, mode: &str, cx: &mut AsyncApp) {
     let target = size(px(1440.), px(940.));
     let (tx, rx) = async_channel::bounded(1);
@@ -341,6 +351,14 @@ async fn resources(handle: AnyWindowHandle, view: &Entity<Library>, mode: &str, 
         .unwrap();
     rx.recv().await.unwrap();
     let launch = mode == "launch";
+    let _activation = if launch {
+        None
+    } else {
+        let Some(observer) = watch_focus(handle, view, cx) else {
+            return;
+        };
+        Some(observer)
+    };
     let verify = |cx: &mut AsyncApp| {
         handle
             .update(cx, |_, w, cx| {

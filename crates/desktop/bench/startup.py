@@ -26,7 +26,7 @@ def observe(binary, home, label):
 
 def check(installed=None):
     tree = command("cargo", "tree", "--manifest-path", PREVIEW / "Cargo.toml", "--frozen",
-                   "-p", "routesmith-native", "-e", "normal,build", "--format", "{p} [{f}]")
+                   "-p", "routesmith-native", "-p", "routesmith-worker", "-e", "normal,build", "--format", "{p} [{f}]")
     for marker in ("synthetic", "window-check", "test-support", "tauri ", "wry "):
         assert marker not in tree, marker
     command("swiftc", "-module-cache-path", TARGET / "swift-module-cache",

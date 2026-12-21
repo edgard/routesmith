@@ -15,7 +15,10 @@ EVIDENCE = ("checks.json", "layouts.txt", "events.txt", "installation.txt", "res
 
 
 def evidence(root):
-    return {name: digest(root / name) for name in EVIDENCE}
+    files = [root / name for name in EVIDENCE]
+    for folder in ("p2", "p3", "resources"):
+        files.extend(p for p in sorted((root / folder).glob("*")) if p.suffix in (".gz", ".json"))
+    return {str(p.relative_to(root)): digest(p) for p in files}
 
 
 def assessment_for(root):
@@ -48,6 +51,9 @@ def verify_release(root, result):
             "Installed package hash mismatch")
     build = json.loads((root / "resources/build.json").read_text())
     require(build["arch"] == "arm64" and "macOS" in build, "Expected Apple silicon results")
+    require(build["base"] == checks["base"] and
+            build["sha256"]["Cargo.lock"] == checks["source_sha256"]["Cargo.lock"],
+            "Installed checks and measurements come from different builds")
 
 
 def qualification(root):

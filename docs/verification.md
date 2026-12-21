@@ -14,6 +14,12 @@ Run `make setup`, `make check`, then `make verify-mac` in an existing unlocked A
 
 Hosted jobs run connected and offline checks appropriate to their runners. Only the local Apple silicon run qualifies the app. A successful build alone cannot certify Keychain continuity or scheduled jobs on a signed upgrade.
 
+## Desktop profile reopen
+
+The [upgrade check](../crates/application/tests/upgrade.rs) reopens a temporary library containing saved organization, permissions, a daily registration and a recoverable change. The installed binary saves and reverses a favorite. The test verifies that Preview leaves the connected records alone and that active approvals cannot survive restart.
+
+On Mac, launchd still starts the sibling worker with an opaque registration ID. The worker replaces its process with the native executable in headless mode. This keeps credential reads under the same executable identity as interactive saves. The [installed checks](../crates/desktop/bench/candidate.py) verify the handoff and rejection of malformed and stale invocations before a window or database is created. The [vault check](../crates/desktop/bench/vault.py) verifies access to a dummy credential on restart, including a noninteractive read. These checks do not register a real task or authorize a live edit.
+
 ## Live checks
 
 [Komoot verification](komoot-verification.md) records separate, explicitly authorized testing. Live actions are never part of unattended verification.

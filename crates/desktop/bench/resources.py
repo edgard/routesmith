@@ -102,8 +102,9 @@ def phase_costs(events, shell, start, end):
 
 
 def report(data):
-    if data["events"] and data["events"][-1].startswith("ERROR"):
-        raise ValueError(data["events"][-1])
+    for event in data["events"]:
+        if event.startswith("ERROR"):
+            raise ValueError(event)
     events = [s.split() for s in data["events"] if not s.startswith(("PHASE ", "MAP "))]
     assert events[0][0] == "INTERACTIVE" and events[-1] == ["DONE", "1"]
     elapsed = float(events[0][1]) - data["start"]

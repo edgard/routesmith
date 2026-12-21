@@ -30,10 +30,44 @@ def run(mac, home, label, *favorite):
                 child.terminate()
 
 
+def check_worker(mac, home):
+    revision = "00000000-0000-4000-8000-000000000001"
+    worker = mac / "routesmith-worker"
+    native = mac / "routesmith-native"
+
+    def invoke(binary, *args):
+        opts = sandbox(binary, home)
+        opts["args"].extend(args)
+        return subprocess.run(**opts, capture_output=True, timeout=8)
+
+    # No registration exists. A stale launch cannot claim a window or create a catalog.
+    assert invoke(worker, revision).returncode == 1
+    for args in [(), ("bad",), (revision,), (revision, "--unregister")]:
+        assert invoke(native, "--scheduled", *args).returncode == 1
+    assert not list(home.rglob("*.sqlite")) and not list(home.rglob("*.lock"))
+    assert not (home / "Library/LaunchAgents").exists()
+
+    # Observe the private handoff in a disposable copy without modifying the app.
+    probe = home / "bin"
+    probe.mkdir()
+    copy = Path(shutil.copy2(worker, probe))
+    receiver = probe / native.name
+    receiver.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+    receiver.chmod(0o700)
+    result = invoke(copy, revision)
+    assert result.returncode == 0 and result.stdout.decode().splitlines() == ["--scheduled", revision]
+    assert invoke(copy, revision, "extra").returncode == 1
+    receiver.unlink()
+    receiver.symlink_to("/usr/bin/true")
+    assert invoke(copy, revision).returncode == 1
+    print("Verified worker handoff, stale registration refusal and no window or database")
+
+
 def verify():
     with tempfile.TemporaryDirectory() as work:
         base = Path(work).resolve()
         mac = stage(base)
+        check_worker(mac, base / "worker")
         check(mac / "routesmith-native")
     assert not base.exists()
 

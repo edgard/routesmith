@@ -33,6 +33,11 @@ class NativeQualificationTests(unittest.TestCase):
                 (root / name).write_text(name)
             (root / "assessment.json").write_text(json.dumps({"sha256": evidence(root)}))
             self.assertEqual(assessment_for(root)["sha256"], evidence(root))
+            trace = root / "resources/touring-gpui-0.json.gz"
+            trace.write_bytes(b"added after scoring")
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                assessment_for(root)
+            trace.unlink()
             (root / "resources/build.json").write_text("another candidate")
             with self.assertRaises(ValueError):
                 assessment_for(root)
@@ -163,6 +168,11 @@ class DisplayTests(unittest.TestCase):
 
 
 class ResourceTests(unittest.TestCase):
+    def test_loss_of_focus_invalidates_a_completed_stress_run(self):
+        with self.assertRaisesRegex(ValueError, "lost focus"):
+            resources.report({"events": ["INTERACTIVE 10", "ERROR Benchmark preview lost focus", "DONE 1"]})
+
+
     def test_only_ordered_refresh_phases_count(self):
         events = [("PHASE", name, t) for t, name in enumerate(
             ["snapshot", "service", "snapshot", "index", "geometry", "handoff"])]
