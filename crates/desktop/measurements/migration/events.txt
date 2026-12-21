@@ -1,10 +1,10 @@
 Signed arm64 preview, macOS 14.0, 21 system dependencies
-Executable SHA-256 c4451898a42dc0db756ea6f191c1c743219e2b1ed9deae848af39937497bb1ed
-Archive SHA-256 0a939e17e8dc2b0148c1d8809454da7b51f22c45a08b45d13b1d1da7f3efb65a 16683222 bytes
+Executable SHA-256 86391d3bb204ae7b533d71a640658a7de19fa0d9e587596d12d2eda93a327115
+Archive SHA-256 14cf4d046b88338c084bb1461c53f6dbd899a1af316e8a226e8a79a2da75ccb7 16678607 bytes
 Stable window, temporary SQLite store, no unexpected open files, sockets or children
 Stable window, temporary SQLite store, no unexpected open files, sockets or children
 Removed extracted app and temporary profiles.
-Extracted preview SHA-256 c4451898a42dc0db756ea6f191c1c743219e2b1ed9deae848af39937497bb1ed
+Extracted preview SHA-256 86391d3bb204ae7b533d71a640658a7de19fa0d9e587596d12d2eda93a327115
 Moved, minimized and restored Preview
 scroll 1 momentum 0 offset 48.0
 scroll 2 momentum 0 offset 48.0
@@ -12,19 +12,19 @@ scroll 4 momentum 0 offset 48.0
 scroll 0 momentum 1 offset 48.0
 scroll 0 momentum 2 offset 48.0
 Dead key, Escape and phased scroll with momentum passed
-events quit exit_ms 33
+events quit exit_ms 37
 Temporary profiles and app removed.
-Extracted preview SHA-256 c4451898a42dc0db756ea6f191c1c743219e2b1ed9deae848af39937497bb1ed
+Extracted preview SHA-256 86391d3bb204ae7b533d71a640658a7de19fa0d9e587596d12d2eda93a327115
 Combined matching and selected status 9/0 -> 9/9 -> 9/0
-browse close exit_ms 12
+browse close exit_ms 13
 Combined matching and selected status 9/0 -> 9/9 -> 9/0
-browse cmd-w exit_ms 70
+browse cmd-w exit_ms 98
 Combined matching and selected status 9/0 -> 9/9 -> 9/0
-browse quit exit_ms 76
-search close exit_ms 34
-search cmd-w exit_ms 29
-search quit exit_ms 31
-refresh close exit_ms 14
-refresh cmd-w exit_ms 84
-refresh quit exit_ms 73
+browse quit exit_ms 60
+search close exit_ms 30
+search cmd-w exit_ms 25
+search quit exit_ms 24
+refresh close exit_ms 12
+refresh cmd-w exit_ms 80
+refresh quit exit_ms 94
 Temporary profiles and app removed.

@@ -2,7 +2,7 @@
 
 Routesmith lets a rider organize planned Komoot rides, review proposed edits and recover interrupted work. The reference workload is one rider with up to 10,000 routes, a foreground window and a daily worker sharing the same profile. The audit followed those paths from the GPUI controls through Rust services, storage and packaging. It also checked the boundary between testing a build and releasing it.
 
-## Must fix before a candidate
+## Issues resolved before qualification
 
 1. **Keep Update inside its selection.** The current UI already sent a selection. The [service](../crates/application/src/service/jobs.rs) still exposed an older whole-library command and the [planner](../crates/application/src/mutations.rs) relied on its caller to filter IDs. Restricted the old command to tests and fixtures, kept the scheduled entry point internal in production and bound the plan to the selected IDs and operation type. Review cannot remove a route. Duplicate review accepts one removal and no edits. [Regression tests](../crates/application/src/recovery/authority.rs) cover mismatched operations, stale selections, changed targets and unselected routes.
 2. **Publish complete files.** Backups and scheduler registrations previously wrote directly to the final name. An interruption could leave a partial backup or an unrecognizable scheduler file. The [shared writer](../crates/adapters/src/store/private.rs) now writes privately in the same directory, syncs the file and publishes without overwriting. The test injects a failure after writing partial content and checks retry and collision behavior. A hard kill can leave a private temporary file.
@@ -145,3 +145,11 @@ With the current title hidden, the top three included at least one original name
 Nine originals were retained locally, up from four. Six distinct primary drafts remained, with no exact library conflicts. The most repeated river appeared in two of six drafts, down from eight of eleven. Each changed input was regenerated. The final replay matched the retained paid inputs. The trial used 27 paid requests with 4,446 input and 996 output tokens. No changes were applied and History was unchanged.
 
 The full run passed 421 Rust test executions and 25 reporting tests. Ten Rust tests were ignored by default. Application Clippy passed with warnings denied and the workspace formatting check passed.
+
+## Final Apple silicon recheck
+
+The provider audit found that a protected title could still trigger precise geocoding. The review now skips that transmission when map evidence already protects the title. A matching unlinked waterway can settle a title-only review locally. If a simultaneous stop lookup needs Wikidata and fails, the original title stays protected. The final rating step also excludes alternate drafts that simply reverse the same two names. Regression tests exercise all three cases.
+
+The connected analysis tests replayed the same 15 cached rides. All shortlists and retention decisions matched the prior comparison with no new paid calls. A fresh History capture exposed a singular count displayed as plural. The final build corrects the pair and token labels. All 108 layout records matched the prior measurements and the workflow produced 50 additional captures.
+
+The [qualification record](../crates/desktop/READINESS.md) covers disposable accounts and the previous native 1.0.0 ZIP. The published 1.0.0 DMG is a different product build. No sign-in, account changes, real scheduling or remote writes were part of this recheck. The local ZIP uses ad hoc signing. Actual account access can require fresh Keychain permission after installation.

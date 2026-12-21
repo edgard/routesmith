@@ -1,17 +1,21 @@
-Found Connect Komoot
-Found All routes, 9
-Found All routes, 9
-Found Retry
-Found Retry
-Found All routes, 9
-Verified map header and expanded fallback, shared opt-out and return
-native 5f12b45a72d7f4fac931f08f5d212c6c5ea12af7dc0e5ee6677212c8aca3fee1 {'routesmith-native': 'b0544fca612677e98c3cf9bdb18f757d3eb3a1da6e91325b2dfd373de3de0103', 'routesmith-worker': 'f1769ef9580dc4166139ae4f7d4c3eeafdda9abd321760917bf5362968cbc88a'}
+installation
+native f3a39e6ea5c9faf8497308a7030466c725506e000edb7f6983c747de298b659a {'routesmith-native': '9973cd6d7960ca3499bec70b738c31e7696088c3536c5bee73b97dfae765e324', 'routesmith-worker': 'a48fb760b402e7e3a5db089f0e236ad8a176a8a96a22c613b78583adb6f9d50a'}
 Verified worker handoff, stale registration refusal and no window or database
+Found Connect Komoot
 Repeated launches restored one original window
 Concurrent relaunch acquired the same profile exactly once after exit
+Found All routes, 9
+Found All routes, 9
 saved unchanged
+Found Retry
 locked unchanged
+Found Retry
 damaged unchanged
+Found All routes, 9
+Verified map header and expanded fallback, shared opt-out and return
+
+vault
+Installed 1.1.0fc1 f3a39e6ea5c9faf8497308a7030466c725506e000edb7f6983c747de298b659a
 Found All routes, 9
 Unavailable vault reported
 Inspected and cancelled Edit provider
@@ -28,6 +32,9 @@ Missing session distinguished from restricted access
 Restricted credential returned to Connections without a system prompt
 Only temporary refresh progress changed
 Verified native save, Preview isolation, native restart, removal and cleanup
+
+reopen
+running 1 test
 Found Refresh
 Found Refresh
 Found Favorite Lakeside gravel
@@ -37,7 +44,10 @@ Verified native Refresh
 Verified native Favorite Lakeside gravel
 test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.36s
+
+recovery
+running 11 tests
 test recovery::authority::cancel_reopen_replacement_and_external_changes_never_authorize_a_send ... ok
 test recovery::authority::double_submit_during_edit_and_restore_consumes_each_token_once ... ok
 test recovery::authority::plans_enforce_the_confirmed_operation_and_selected_ids ... ok
@@ -62,19 +72,19 @@ Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-before original run 5c3b51b3-266a-48c7-aed2-1c19c3f7722c, unchanged, dispatches 0
+before original run 543aa278-218f-449e-a24f-5fae1374a90b, unchanged, dispatches 0
 Interrupted accepted
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-accepted original run 02e936da-2e49-4670-b403-2b462f2f1e8a, completed, dispatches 1
+accepted original run 98d61032-f9da-450b-be8e-09e1500d80df, completed, dispatches 1
 Interrupted verified
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-verified original run 37efe950-a27f-44ba-a384-3ec9329b7779, completed, dispatches 1
+verified original run b1b4898c-b390-4b25-9271-f7ab92bcd866, completed, dispatches 1
 ok
 test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
 Found Refresh
@@ -83,53 +93,14 @@ Verified native Refresh
 Verified native Refresh
 ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 61 filtered out; finished in 16.39s
-Found All routes, 9
-Installed 1.0.0 46a55db3bfdd37a34d837ab6441273bef1fcf674e87364decba23aed5a6d7dd4
-Found Refresh
-Verified native Refresh
-Installed 1.1.0fc1 21ba1f5da16a3bc70825f98662d28f8df0892a2655cba734c252ec4cdc3e9213
-Verified worker handoff, stale registration refusal and no window or database
-Found Unfavorite Lakeside gravel
-Verified native Unfavorite Lakeside gravel
-Found Refresh
-Verified native Refresh
-Found Favorite Lakeside gravel
-Verified native Favorite Lakeside gravel
-Verified same-path native upgrade, unchanged records on open, favorite reversal and restart
-Both executables match the installed test archive
-Found All routes, 9
-Verified map header and expanded fallback, shared opt-out and return
-Verified cached tiles for header, expanded, collapsed, individual and duplicate maps
-Found All routes, 9
-Live tiles decoded in header and expanded native map on temporary sample data
-Visible OSM tiles cached in temporary profile: 49
-
-Ad hoc packaging recheck at de6be01179c44c0f4d8d884bae78274e93c52d09
-Both extracted app bundles match all eight qualified files and modes. Verified app and worker ad hoc signatures.
-
-installation
-native 22701f5c192a5152b59fcf3ffdf469fae82c370fe5df7c8398c024283c067ed1 {'routesmith-native': 'b0544fca612677e98c3cf9bdb18f757d3eb3a1da6e91325b2dfd373de3de0103', 'routesmith-worker': 'f1769ef9580dc4166139ae4f7d4c3eeafdda9abd321760917bf5362968cbc88a'}
-Verified worker handoff, stale registration refusal and no window or database
-Found Connect Komoot
-Repeated launches restored one original window
-Concurrent relaunch acquired the same profile exactly once after exit
-Found All routes, 9
-Found All routes, 9
-saved unchanged
-Found Retry
-locked unchanged
-Found Retry
-damaged unchanged
-Found All routes, 9
-Verified map header and expanded fallback, shared opt-out and return
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 17.36s
 
 upgrade
 Installed 1.0.0 46a55db3bfdd37a34d837ab6441273bef1fcf674e87364decba23aed5a6d7dd4
 Found All routes, 9
 Found Refresh
 Verified native Refresh
-Installed 1.1.0fc1 b7427aaa985ec5d5c02a6a8a338d9a3e6fbd77a628d58b9a2c6a3b034b8b0ee4
+Installed 1.1.0fc1 b073b5705e6f49c7f72681f0f19ecbaf8a7fca0671dee1667bd8e9c785df95a1
 Verified worker handoff, stale registration refusal and no window or database
 Found Unfavorite Lakeside gravel
 Verified native Unfavorite Lakeside gravel
@@ -154,23 +125,13 @@ Restricted credential returned to Connections without a system prompt
 Only temporary refresh progress changed
 Verified native save, Preview isolation, native restart, removal and cleanup
 
-vault
-Installed 1.1.0fc1 22701f5c192a5152b59fcf3ffdf469fae82c370fe5df7c8398c024283c067ed1
+sample-map
 Found All routes, 9
-Unavailable vault reported
-Inspected and cancelled Edit provider
-Inspected and cancelled Analyst and pricing
-Inspected and cancelled Service addresses
-Inspected and cancelled Connect NextGIS
-Verified credential operation save
-Found All routes, 9
-Verified request history
-Verified credential operation read
-Verified credential operation remove
-Verified credential operation absent
-Missing session distinguished from restricted access
-Restricted credential returned to Connections without a system prompt
-Only temporary refresh progress changed
-Verified native save, Preview isolation, native restart, removal and cleanup
+Verified street tile attribution in header, expanded and collapsed map
+Live 44 visible tiles in disposable sample profile
+Verified street tile attribution in header, expanded and collapsed map
+Offline cache 44 visible tiles in disposable sample profile
 
-Local release manifest checks accepted the candidate and rejected a modified ZIP, a wrong digest, an extra file and a symlink.
+Confirmed matching SHA-256 and permissions for all eight files in the installed test and upgrade archives.
+Final package dca54bd31e7cba7b7db668f779ec18694452432c85173fa974a113c5f45cd8cc
+Its eight files and their modes match both tested application bundles. Verified the extracted signature and ZIP checksum.
