@@ -22,6 +22,12 @@ The [assessment](../crates/desktop/READINESS.md) records the source, test invent
 
 ## Live provider check
 
-This optional check was separate from the unattended qualification. The native 1.1.0-rc.1 candidate confirmed access to the saved Komoot, AI and NextGIS credentials. A title-only review of one test route passed the library check but could not verify places, even after retrying with NextGIS access. The app made no AI requests and applied no edits. A separate public sample returned HTTP 502 from Overpass and HTTP 200 from Wikidata. The cause of the fallback failure remains unconfirmed.
+The native 1.1.0-rc.1 candidate confirmed access to the saved Komoot, AI and NextGIS credentials. Its first title-only reviews stopped before contacting OpenAI and applied no edits.
+
+Replaying the same coarse query isolated the failure. Public Overpass returned HTTP 502. NextGIS responded with HTTP 200 in 0.4 seconds and returned 65 named nodes with Wikidata IDs. Routesmith requested 65 but discarded the entire response above 64, so it never checked those IDs.
+
+The [fix](../crates/application/src/analysis/remote.rs) ranks candidates locally by distance to the track, checks up to 40 against Wikidata and keeps up to 12 distinct verified names for title analysis. A capped sample cannot supply a stop. A timeout reported inside an HTTP 200 response now triggers the opted-in fallback. A successful empty response stays empty and shares nothing with NextGIS.
 
 With one-time Keychain access, a separate local client sent a single paid request to OpenAI using the app’s title prompt, Chat Completions format and fictional ride facts. The default `gpt-6.3-astra` model returned HTTP 200 and JSON with a title containing the supplied place, an alternate and a numeric score. Usage was 100 input tokens and 31 output tokens. This confirms access to the model. End-to-end title generation in the native app remains unverified.
+
+The local rebuild passed all 396 Rust test executions and 25 reporting tests in `make test`. Nine Rust tests are excluded by default. The [provider tests](../crates/application/src/analysis/remote/tests.rs) reproduce an HTTP 502 followed by a capped NextGIS response, a timeout inside JSON and an empty primary response. The live review requires fresh Keychain access for this executable.

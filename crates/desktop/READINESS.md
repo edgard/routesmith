@@ -1,6 +1,6 @@
 # Apple silicon readiness for Routesmith 1.1.0-rc.1
 
-**86/100. All mandatory local checks passed. The build remains internal.** Routesmith now launches directly into GPUI Kit. The installed app contains the connected executable and its Rust worker. The disposable Preview and its measurement driver are separate builds.
+**The previously qualified build scored 86/100. The place discovery fix needs fresh release qualification. Both builds remain internal.** Routesmith now launches directly into GPUI Kit. The installed app contains the connected executable and its Rust worker. The disposable Preview and its measurement driver are separate builds.
 
 ## Candidate and coverage
 
