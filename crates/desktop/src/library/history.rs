@@ -233,12 +233,16 @@ impl Library {
             ("Estimated cost", estimated_cost(run)),
         ];
         let metrics = format!(
-            "{} archived · {} pairs · {} proposed · {} deferred",
-            run.archived, run.pairs, run.proposed, run.deferred
+            "{} archived · {} · {} proposed · {} deferred",
+            run.archived,
+            counted(run.pairs as u64, "pair"),
+            run.proposed,
+            run.deferred
         );
         let tokens = format!(
-            "{} input tokens · {} output tokens",
-            run.input_tokens, run.output_tokens
+            "{} · {}",
+            counted(run.input_tokens, "input token"),
+            counted(run.output_tokens, "output token")
         );
         let account = snapshot.account.clone();
         let source = snapshot.clone();
@@ -863,6 +867,10 @@ impl Library {
     }
 }
 
+fn counted(n: u64, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
 pub(super) fn field_counts(run: &Run) -> String {
     let mut labels = Vec::new();
     for (key, noun) in [
@@ -876,7 +884,7 @@ pub(super) fn field_counts(run: &Run) -> String {
             .filter(|c| c.status == "applied" && c.field == key)
             .count();
         if n > 0 {
-            labels.push(format!("{n} {noun}{}", if n > 1 { "s" } else { "" }));
+            labels.push(counted(n as u64, noun));
         }
     }
     labels.join(", ")
@@ -952,6 +960,13 @@ impl Library {
         );
         w.focus(&initial, cx);
     }
+}
+
+#[test]
+fn run_details_pluralize_counts() {
+    assert_eq!(counted(1, "pair"), "1 pair");
+    assert_eq!(counted(0, "input token"), "0 input tokens");
+    assert_eq!(counted(2, "title"), "2 titles");
 }
 
 #[test]
