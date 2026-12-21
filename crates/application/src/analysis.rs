@@ -19,7 +19,7 @@ type Result<T> = std::result::Result<T, String>;
 type Proposals = BTreeMap<String, Suggestion>;
 const PAUSED: &str =
     "A restore paused description and stop edits until the track or sport changes.";
-const TITLE_VERSION: u8 = 4;
+const TITLE_VERSION: u8 = 5;
 const MONTH: i64 = 30 * 24 * 60 * 60 * 1000;
 const STALE: &str =
     "The proposal or supporting evidence changed. Select the route and choose Update again.";
@@ -578,6 +578,15 @@ impl Context<'_> {
                 };
                 if (self.stop)() {
                     break;
+                }
+                if due[0]
+                    && !response.deferred[0]
+                    && let Some(reason) = &response.title_gap
+                {
+                    run.gaps
+                        .entry(r.id.clone())
+                        .or_default()
+                        .push(reason.clone());
                 }
                 let mut q = response.suggestion;
                 if let Some(reason) = without_missing(&mut q, r, &reserved)

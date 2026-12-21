@@ -1,0 +1,116 @@
+use super::*;
+
+// Read the desktop cache. Only paid mode accesses the OpenAI item. Pacing writes go to a temporary store.
+#[test]
+#[ignore = "opt-in local trial with private map fixtures and optional paid generation"]
+fn urban_trial() {
+    let Ok(folder) = std::env::var("ROUTESMITH_TRIAL") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(folder);
+    let mode = std::env::var("TRIAL_MODE").unwrap();
+    assert!(matches!(mode.as_str(), "maps" | "rank" | "paid" | "verify"));
+    let data: Vec<(String, Vec<String>)> = serde_json::from_reader(std::io::stdin()).unwrap();
+    assert!((1..=5).contains(&data.len()));
+    assert!(dir.is_absolute());
+    let store = Store::desktop().unwrap();
+    let account = store.read_account().unwrap().unwrap();
+    let inventory: crate::Inventory = store.read(&account, Record::Downloads).unwrap().unwrap();
+    let prefs: Preferences = store.read(&account, Record::Preferences).unwrap().unwrap();
+    assert_eq!(prefs.ai, "https://api.openai.com/v1");
+    prefs.validate().unwrap();
+    assert_eq!(prefs.overpass, Preferences::default().overpass);
+    assert_eq!(prefs.wikidata, Preferences::default().wikidata);
+    let mut run = Run::default();
+    let org = store
+        .read(&account, Record::Organization)
+        .unwrap()
+        .unwrap_or_default();
+    let (suggestions, _) =
+        crate::analysis::current(&store, &account, &inventory, &prefs, &org).unwrap();
+    let titles_in_use = library_titles(&inventory.routes, &suggestions);
+    exercise(&prefs, Reply::receive, |service, _| {
+        service.library = titles_in_use;
+        service.ai = None;
+        for (original, mut choices) in data {
+            let mut matching = inventory.routes.iter().filter(|r| r.title == original);
+            let r = matching.next().expect("No matching route");
+            assert!(matching.next().is_none(), "Route title is ambiguous");
+            assert!(r.distance < SHORT_KM);
+            let query = query(r, true);
+            let key = crate::analysis::digest(&query);
+            let path = |kind: &str| dir.join(format!("{key}-{kind}.json"));
+            let read = |key: &str| -> Value {
+                serde_json::from_slice(&std::fs::read(path(key)).unwrap()).unwrap()
+            };
+            let save = |key: &str, v: &Value| {
+                routesmith_adapters::store::write_private_output(
+                    &path(key),
+                    &serde_json::to_vec(v).unwrap(),
+                )
+                .unwrap()
+            };
+            let km = (r.distance * 10.).round() / 10.;
+            if mode == "maps" && !path("map").exists() {
+                let req = service
+                    .client
+                    .post(&prefs.overpass)
+                    .form(&[("data", &query)]);
+                let raw = service.request("Overpass", req, &|| false).unwrap();
+                landmarks(r, &raw).unwrap();
+                save("map", &raw);
+            }
+            let raw = read("map");
+            let points = landmarks(r, &raw).unwrap();
+            if matches!(mode.as_str(), "maps" | "verify") && !path("wiki").exists() {
+                let wiki = service.wikidata(&points, true, true, &|| false).unwrap();
+                assert!(wiki.get("entities").is_some());
+                save("wiki", &wiki);
+            }
+            let wiki = read("wiki");
+            assert!(
+                points.iter().all(|(id, _)| !wiki["entities"][id].is_null()),
+                "Missing Wikidata results. Refresh the fixture."
+            );
+            let places = verified_names(points, &wiki);
+            if mode != "paid" {
+                assert!(choices.is_empty());
+                choices = title_names(
+                    r,
+                    places,
+                    &service.library,
+                    shared_start(r, &inventory.routes),
+                );
+                println!("rank {km} {}", json!(choices));
+                continue;
+            }
+            assert!(!choices.is_empty() && choices.len() <= 3);
+            assert!(choices.iter().all(|n| places.iter().any(|p| p.name == *n)));
+            if service.ai.is_none() {
+                assert!(vault::check_credential(&account, "ai", &prefs.ai).unwrap());
+                service.ai = vault::load_provider_key(&account, "ai", &prefs.ai).unwrap();
+            }
+            let answer = titles(&facts(r, &choices), |task, payload, a| {
+                service.ask(task, payload, a, &mut run, &|| false)
+            })
+            .unwrap();
+            match answer {
+                TitleDecision::Suggest(t, a) => {
+                    let keep = keep_title(r, &choices, &t);
+                    let alternative = a
+                        .as_ref()
+                        .is_some_and(|s| !keep && !keep_title(r, &choices, s));
+                    println!(
+                        "draft {km} {} keep={keep} alternate={alternative}",
+                        json!([t, a])
+                    );
+                }
+                TitleDecision::Reject(reason) => println!("rejection {km} {reason}"),
+            }
+        }
+        println!(
+            "{} calls, {} input, {} output",
+            run.requests, run.input_tokens, run.output_tokens
+        );
+    });
+}

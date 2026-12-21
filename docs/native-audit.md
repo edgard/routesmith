@@ -91,3 +91,25 @@ Offline checks passed 407 Rust test executions and 25 reporting tests, with nine
 All four native title reviews returned two choices. Version 4 evidence matched the four new History timestamps and the displayed suggestions. All four used NextGIS and Wikidata. History recorded 12 AI requests, 1,974 input tokens, 435 output tokens, no deferred fields and no edits.
 
 The short ride changed from a regional park and river to the river and a local park, preserving both landmarks in the existing title. The alternate combined the river with a neighbourhood. Both choices stayed identical on each of the three longer rides. Only one live ride exercised the new ranking.
+
+## Short urban title review
+
+The previous five reviews preserved a place from the original title on only one ride. Replaying provider evidence exposed three gaps. Local map names could differ from longer Wikidata labels, an exact label in another language could disappear during language selection, and a dense cell could fill its 12 places with ways before returning a lake relation.
+
+Version 5 checks exact aliases and corroborating Wikipedia article links for local areas. The 40-candidate verification limit remains. Short rides allow up to 24 features per cell and fill spare samples at the furthest point and start within the existing six-cell limit. Ranking considers distance to points or bounding boxes, length of nearby track segments, the furthest point on loops and starts shared with at least two other rides. The current title stays local. A concise pair with a verified place survives review, as does a title whose verified landmark the draft drops. A retained title is marked checked and the reason is recorded. Bounding boxes approximate proximity and cannot verify stops.
+
+### Repeatable comparison outside the desktop
+
+The ignored `analysis::remote::tests::trial::urban_trial` test reads the active desktop library. It uses a temporary store for pacing and never applies changes or writes to desktop History. Use a private absolute `ROUTESMITH_TRIAL` directory outside version control. The map and Wikidata responses identify areas of rides. Each run takes one to five unique original titles on standard input as JSON pairs, for example `[["Example ride", []]]`.
+
+Build the test executable with `cargo test --frozen --release -p routesmith-application --lib --no-run`. Run the resulting executable with `--ignored --exact analysis::remote::tests::trial::urban_trial --nocapture`. The `TRIAL_MODE` variable selects the operation.
+
+- `maps` requests approximate map cells from public Overpass and public identifiers from Wikidata, saving missing responses by query digest. `verify` completes missing Wikidata files from existing maps.
+- `rank` uses only those local files and the library. Rebuild this executable for ranking changes.
+- `paid` uses the listed, verified names from the ranking as the second element in each pair. It runs the three title stages against OpenAI with the saved model settings. Keep a separate unchanged copy of this executable for repeated paid comparisons. Replace it when the prompt, verification rules or generation code change. Keychain access belongs to that build. The paid test reports drafts and local retention decisions. Desktop conflict checks still run separately before edits.
+
+### Five-ride replay
+
+The public Overpass requests needed longer timeouts and retries outside the app. NextGIS was used during diagnosis. The final replay used five public Overpass responses and Wikidata, and produced identical shortlists across two local builds. The pinned generator made 15 paid requests with 2,462 input and 497 output tokens. Three primary titles retained a landmark from the original and passed the local comparison. Two original pairs were kept, one because the draft reversed the order and one because a second feature was missing. The three primary choices and two eligible alternatives did not conflict with existing library titles or cached suggestions. History and the five original titles remained unchanged.
+
+The native suite passed 411 Rust test executions and 25 reporting tests. Ten Rust tests were ignored by default, including the opt-in trial. Application Clippy passed with warnings denied.

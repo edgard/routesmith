@@ -259,6 +259,7 @@ fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote
             .unwrap(),
         prefs: p,
         library: BTreeMap::new(),
+        routes: &[],
         writer: &writer,
         account: "710",
         pace: BTreeMap::new(),
@@ -304,7 +305,7 @@ fn titles_cover_separate_areas_while_minor_sights_can_still_be_stops() {
         .collect();
     assert_eq!(candidate(&r, &places).unwrap().name, "Crypt");
     assert_eq!(
-        title_names(&r, places, &BTreeMap::new()),
+        title_names(&r, places, &BTreeMap::new(), false),
         ["Park", "Summit"]
     );
 }
@@ -340,11 +341,11 @@ fn landscapes_outrank_towns_and_never_supply_stops() {
     assert_eq!(candidate(&r, &places).unwrap().name, "Town");
     assert!(candidate(&r, &places[1..]).is_none());
     assert_eq!(
-        title_names(&r, places[..2].to_vec(), &BTreeMap::new()),
+        title_names(&r, places[..2].to_vec(), &BTreeMap::new(), false),
         ["River", "Town"]
     );
     assert_eq!(
-        title_names(&r, places, &BTreeMap::new()),
+        title_names(&r, places, &BTreeMap::new(), false),
         ["Park", "Range", "River"]
     );
     assert!(
@@ -380,10 +381,13 @@ fn separate_cells_reward_coverage_without_counting_duplicate_river_segments() {
         (r.id.clone(), title_words("Brook")),
         ("2".into(), title_words("Brookside")),
     ]);
-    assert_eq!(title_names(&r, places.clone(), &library), ["Brook", "Park"]);
+    assert_eq!(
+        title_names(&r, places.clone(), &library, false),
+        ["Brook", "Park"]
+    );
     library.insert("3".into(), title_words("North & BROOK"));
     library.insert("4".into(), title_words("Brook – West"));
-    assert_eq!(title_names(&r, places, &library), ["Park", "Brook"]);
+    assert_eq!(title_names(&r, places, &library, false), ["Park", "Brook"]);
 }
 
 #[test]
@@ -414,13 +418,16 @@ fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
     for p in &mut unlabelled {
         p.languages.clear();
     }
-    assert_eq!(title_names(&r, unlabelled, &library), ["Park Miejski"]);
     assert_eq!(
-        title_names(&r, places.clone(), &library),
+        title_names(&r, unlabelled, &library, false),
+        ["Park Miejski"]
+    );
+    assert_eq!(
+        title_names(&r, places.clone(), &library, false),
         ["Park Miejski", "Rzeka"]
     );
     r.distance = 160.;
-    let names = title_names(&r, places, &library);
+    let names = title_names(&r, places, &library, false);
     assert_eq!(names, ["Rzeka", "Góry", "Park Miejski"]);
     assert!(title_problem("Rzeka & Western Range", &names).is_some());
     assert!(title_problem("Rzeka Ride", &names).is_some());
@@ -457,10 +464,18 @@ fn short_titles_prefer_nearby_features_to_enclosing_regions() {
     }});
     let places = verified_names(features.clone(), &reply);
     assert!(candidate(&r, &places).is_none());
-    assert_eq!(title_names(&r, places, &BTreeMap::new()), ["Stone Bridge"]);
+    assert_eq!(
+        title_names(&r, places, &BTreeMap::new(), false),
+        ["Stone Bridge"]
+    );
     reply["entities"]["Q2"] = Value::Null;
     assert_eq!(
-        title_names(&r, verified_names(features, &reply), &BTreeMap::new()),
+        title_names(
+            &r,
+            verified_names(features, &reply),
+            &BTreeMap::new(),
+            false
+        ),
         ["Regional Park"]
     );
     r.distance = 30.;
@@ -487,16 +502,19 @@ fn short_ride_can_prefer_a_verified_name_already_in_the_title() {
     );
     r.title = "Eastern Coast".into();
     assert_eq!(
-        title_names(&r, places.clone(), &BTreeMap::new()),
+        title_names(&r, places.clone(), &BTreeMap::new(), false),
         ["West", "East"]
     );
     r.title = "East & Coast".into();
     assert_eq!(
-        title_names(&r, places.clone(), &BTreeMap::new()),
+        title_names(&r, places.clone(), &BTreeMap::new(), false),
         ["East", "West"]
     );
     r.distance = 30.;
-    assert_eq!(title_names(&r, places, &BTreeMap::new()), ["West", "East"]);
+    assert_eq!(
+        title_names(&r, places, &BTreeMap::new(), false),
+        ["West", "East"]
+    );
 }
 
 #[test]
@@ -519,14 +537,17 @@ fn prominent_range_can_outweigh_repeated_river_cells_on_long_tours() {
     let library = BTreeMap::new();
     let places = verified_names(features.clone(), &reply);
     assert_eq!(places[0].articles, 0);
-    assert_eq!(title_names(&r, places, &library), ["Brook", "Alps"]);
+    assert_eq!(title_names(&r, places, &library, false), ["Brook", "Alps"]);
     for site in WIKIPEDIAS.split('|') {
         reply["entities"]["Q2"]["sitelinks"][site] = json!({"title":"Alps"});
     }
     let places = verified_names(features.clone(), &reply);
-    assert_eq!(title_names(&r, places.clone(), &library), ["Alps", "Brook"]);
+    assert_eq!(
+        title_names(&r, places.clone(), &library, false),
+        ["Alps", "Brook"]
+    );
     r.distance = 14.;
-    assert_eq!(title_names(&r, places, &library), ["Brook"]);
+    assert_eq!(title_names(&r, places, &library, false), ["Brook"]);
     reply["entities"]["Q2"]["labels"]["en"]["value"] = json!("Other");
     assert_eq!(verified_names(features, &reply).len(), 1);
 }
@@ -620,7 +641,7 @@ fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_st
             }
             "www.wikidata.org" => {
                 let params = request.url().query_pairs().collect::<BTreeMap<_, _>>();
-                assert_eq!(params["props"], "labels|sitelinks");
+                assert_eq!(params["props"], "labels|aliases|sitelinks");
                 assert_eq!(params["sitefilter"], WIKIPEDIAS);
                 let ids = request
                     .url()
@@ -842,4 +863,144 @@ fn measured_briefing_never_replaces_rider_text_or_warnings() {
     assert!(metric.chars().count() <= 250 && imperial.chars().count() <= 250);
     r.distance = 0.;
     assert_eq!(describe(&r, false), None);
+}
+
+mod trial;
+#[test]
+fn short_local_names_need_an_alias_or_matching_article_and_label() {
+    let r = track();
+    let mut feature = json!({"type":"way","bounds":{"minlat":-51.012,"maxlat":-51.011,"minlon":-1.014,"maxlon":-1.011},
+        "tags":{"name":"Old Bridge","man_made":"bridge","wikidata":"Q1","wikipedia":"en:Old Bridge in Town"}});
+    let mut reply = json!({"entities":{"Q1":{"labels":{"en":{"value":"Old Bridge in Town"}},"sitelinks":{"enwiki":{"title":"Old Bridge in Town"}}}}});
+    let found = |f: &Value, w: &Value| {
+        !verified_names(landmarks(&r, &json!({"elements":[f]})).unwrap(), w).is_empty()
+    };
+    assert!(found(&feature, &reply));
+    feature["tags"]["name"] = json!("Old Mill");
+    assert!(!found(&feature, &reply));
+    feature["tags"]["name"] = json!("Old Bridge");
+    feature["tags"]["wikipedia"] = json!("en:Another bridge");
+    assert!(!found(&feature, &reply));
+    reply["entities"]["Q1"]["aliases"] = json!({"en":[{"value":"Old Bridge"}]});
+    assert!(found(&feature, &reply));
+    let node = json!({"type":"node","lat":-51.011111,"lon":-1.012345,"tags":feature["tags"]});
+    assert!(!found(&node, &reply));
+    feature["tags"]["name"] = json!("Silver Lake");
+    feature["tags"]["wikipedia"] = json!("en:Silver (Town)");
+    reply["entities"]["Q1"] = json!({"labels":{"en":{"value":"Silver in Town"}},"sitelinks":{"enwiki":{"title":"Silver (Town)"}}});
+    assert!(found(&feature, &reply));
+    feature["tags"]["name"] = json!("Silver Lake Hotel");
+    assert!(!found(&feature, &reply));
+}
+
+#[test]
+fn urban_turnaround_and_shared_start_use_track_geometry() {
+    let mut r = track();
+    let start = point(-51.011);
+    let far = point(-51.041);
+    r.segments = vec![vec![
+        start.clone(),
+        point(-51.02),
+        far.clone(),
+        point(-51.02),
+        start.clone(),
+    ]];
+    let mut others = vec![r.clone(); 3];
+    others[1].id = "other".into();
+    others[2].id = "another".into();
+    assert!(!shared_start(&r, &others[..2]));
+    assert!(shared_start(&r, &others));
+    let nodes = json!({"elements":[
+        {"type":"node","tags":{"name":"Start Park","wikidata":"Q1","leisure":"park"},"lat":start.lat,"lon":start.lon},
+        {"type":"node","tags":{"name":"End Park","wikidata":"Q2","leisure":"park"},"lat":far.lat,"lon":far.lon}
+    ]});
+    let mut places = verified_names(
+        landmarks(&r, &nodes).unwrap(),
+        &json!({"entities":{
+            "Q1":{"labels":{"en":{"value":"Start Park"}}},
+            "Q2":{"labels":{"en":{"value":"End Park"}}}
+        }}),
+    );
+    assert_eq!(
+        title_names(&r, places.clone(), &BTreeMap::new(), false)[0],
+        "End Park"
+    );
+    places[0].fit.score = places[1].fit.score;
+    places[0].articles = 2;
+    assert_eq!(
+        title_names(&r, places.clone(), &BTreeMap::new(), false)[0],
+        "Start Park"
+    );
+    assert_eq!(
+        title_names(&r, places, &BTreeMap::new(), true)[0],
+        "End Park"
+    );
+    assert!(local_cells(&r).contains(&cell(&far)));
+    assert!(local_cells(&r).len() <= SAMPLES);
+    assert!(query(&r, true).contains("out tags bb 24"));
+    assert!(!query(&r, false).contains("out tags"));
+    assert!(
+        landmarks(
+            &r,
+            &json!({"elements":vec![json!({"type":"way"});cell_limit(&r)+1]})
+        )
+        .is_err()
+    );
+    r.segments = vec![
+        vec![start.clone(), start.clone()],
+        vec![far.clone(), far.clone()],
+    ];
+    let split = proximity(&r, None, |_| 0.).unwrap();
+    r.segments = vec![vec![start, far]];
+    assert!(proximity(&r, None, |_| 0.).unwrap().score > split.score);
+}
+
+#[test]
+fn urban_drafts_should_improve_the_current_name() {
+    let mut r = track();
+    let names = vec!["River".to_owned(), "Old Bridge".to_owned()];
+    r.title = "River & Old Bridge".into();
+    assert!(keep_title(&r, &names, "Old Bridge & River"));
+    r.title = "Old Bridge Spin".into();
+    assert!(keep_title(&r, &names, "River"));
+    assert!(!keep_title(&r, &names, "Old Bridge"));
+    r.title = "Old Bridge".into();
+    assert!(keep_title(&r, &names, "Old Bridge & River"));
+    r.distance = 30.;
+    assert!(!keep_title(&r, &names, "River"));
+}
+
+#[test]
+fn keeping_a_verified_pair_finishes_the_review_without_an_edit_or_retry() {
+    fn provider(req: RequestBuilder) -> Result<Reply> {
+        match req.build().unwrap().url().host_str().unwrap() {
+            "overpass-api.de" => json_reply(json!({"elements":[
+                {"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Town Park","leisure":"park","wikidata":"Q1"}}
+            ]})),
+            "www.wikidata.org" => {
+                json_reply(json!({"entities":{"Q1":{"labels":{"en":{"value":"Town Park"}}}}}))
+            }
+            "api.openai.com" => json_reply(
+                json!({"choices":[{"message":{"content":json!({"place":"Town Park","title":"Town Park","score":95}).to_string()}}]}),
+            ),
+            _ => panic!(),
+        }
+    }
+    exercise(&Preferences::default(), provider, |service, _| {
+        let mut r = track();
+        r.title = "Town Park & Mill Bridge".into();
+        let mut run = Run::default();
+        let response = service
+            .fetch(&r, [true, false, false], &mut run, &|| false)
+            .unwrap();
+        assert_eq!(run.requests, 3);
+        assert!(response.suggestion.title.is_none() && response.suggestion.alternate.is_none());
+        assert!(!response.deferred[0]);
+        assert!(
+            response
+                .title_gap
+                .unwrap()
+                .contains("Kept the current title")
+        );
+    });
 }
