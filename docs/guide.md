@@ -39,7 +39,7 @@ The [Komoot verification guide](komoot-verification.md) distinguishes verified l
 
 ## Keychain access on Mac
 
-When Update reports a Keychain issue, open **Settings → Connections**. For Komoot choose **Manage → Check**. For a provider choose **Configure → Check**. Confirm that macOS names the expected app and saved item. **Allow Once** covers the check itself. **Always Allow** permits future reads for that app and item. Only grant ongoing access to a build you trust. A locally signed rebuild may require fresh permission.
+When Update reports a Keychain issue, open **Settings → Connections**. For Komoot choose **Manage → Check**. For a provider choose **Configure → Check**. Confirm that macOS names the expected app and saved item. **Allow Once** covers the check itself. **Always Allow** permits future reads for that app and item. Only grant ongoing access to a build you trust. Each ad hoc Mac release may require fresh permission. If access is restricted, reconnect before the next scheduled update.
 
 Return to the Library and choose **Update** again. A failed place lookup can be retried later. If no place name can be verified, the title stays unchanged and no AI request is sent for that route.
 

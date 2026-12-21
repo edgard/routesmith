@@ -2,7 +2,7 @@
 
 [Latest Apple silicon assessment](../crates/desktop/READINESS.md) · [Scenario inventory](../crates/desktop/parity.md) · [Recovery tests](../crates/desktop/recovery.md)
 
-[Final native code audit](native-audit.md) · [Signed upgrade procedure](release.md#check-a-signed-upgrade)
+[Final native code audit](native-audit.md) · [Mac upgrade procedure](release.md#check-an-upgrade)
 
 ## Reproduce the checks
 
@@ -17,7 +17,7 @@ Run `make setup`, `make check`, then `make verify-mac` in an existing unlocked A
 - Use a dedicated temporary directory for the workflow, layout and benchmark drivers. On this Mac the preview can leave synthetic profile databases behind after exit. Remove only the disposable run directory once the drivers have exited and the evidence is saved.
 - Run `make benchmark` last. [Measurement details](../crates/desktop/bench/README.md) explain the traces and replay. Network latency and live providers are outside this score.
 
-Hosted jobs run connected and offline checks appropriate to their runners. Only the local Apple silicon run qualifies the app. A successful build alone cannot certify Keychain continuity or scheduled jobs on a signed upgrade.
+Hosted jobs run connected and offline checks appropriate to their runners. Only the local Apple silicon run qualifies the app. A new ad hoc build may need fresh Keychain permission. The upgrade test checks profile continuity and restricted access. A disposable hosted runner separately checks scheduling.
 
 ## Desktop profile reopen
 

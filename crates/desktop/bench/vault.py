@@ -8,8 +8,8 @@ import subprocess
 import sys
 import tempfile
 
-from candidate import ARCHIVE, check_worker
-from package import VERSION, verify_notarized
+from candidate import ARCHIVE, check_worker, run as run_app
+from package import VERSION
 from macos_package import sandbox
 from run import PREVIEW, TARGET, command, digest
 from startup import observe
@@ -25,18 +25,16 @@ POLICY = """(version 1)
 """
 
 
-def install_signed(archive, base):
+def install(archive, base):
     command("ditto", "-x", "-k", archive, base)
     app = base / "Routesmith.app"
-    verify_notarized(app)
+    command("codesign", "--verify", "--deep", "--strict", app)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     assert info["CFBundleIdentifier"] == "org.routesmith.desktop"
-    details = subprocess.check_output(["codesign", "-dv", "--verbose=4", app],
-                                      stderr=subprocess.STDOUT, text=True)
-    assert "Authority=Developer ID Application:" in details
-    team = next(line for line in details.splitlines() if line.startswith("TeamIdentifier="))
-    assert team.split("=", 1)[1].isalnum()
-    return info["CFBundleVersion"], team
+    assert info["CFBundleExecutable"] == "routesmith-native"
+    assert {p.name for p in (app / "Contents/MacOS").iterdir()} == {"routesmith-native", "routesmith-worker"}
+    print("Installed", info["CFBundleVersion"], digest(archive))
+    return info["CFBundleVersion"]
 
 
 def verify(upgrade=None):
@@ -50,12 +48,7 @@ def verify(upgrade=None):
         keys = home / "Library/Keychains"
         keys.mkdir(parents=True)
         vault = keys / "login.keychain-db"
-        if upgrade:
-            previous, candidate = upgrade
-            old_version, old_team = install_signed(previous, base)
-            print("Previous ZIP", digest(previous))
-        else:
-            command("ditto", "-x", "-k", ARCHIVE, base)
+        version = install(upgrade[0] if upgrade else ARCHIVE, base)
         binary = base / "Routesmith.app/Contents/MacOS/routesmith-native"
         preview = Path(shutil.copy2(TARGET / "release/routesmith-native-preview", base))
         with observe(preview, base / "fixture", "All routes, 9"):
@@ -63,6 +56,26 @@ def verify(upgrade=None):
             shutil.copytree(seed, home / "Library/Application Support/Routesmith Desktop")
             if seed.with_name("Cache").exists():
                 shutil.copytree(seed.with_name("Cache"), home / "Library/Caches/Routesmith Desktop")
+        if upgrade:
+            # Exercise the previous build with no Keychain access. A new ad hoc
+            # signature cannot be assumed to inherit the old build's grants.
+            favorite = "Favorite Lakeside gravel"
+            undo = "Unfavorite Lakeside gravel"
+            run_app(binary.parent, home, "Refresh", favorite, undo)
+            records = {p: digest(p) for p in home.glob("Library/**/*.sqlite")}
+            assert records
+            (base / "Routesmith.app").rename(base / "previous.app")
+            previous = version
+            version = install(upgrade[1], base)
+            assert version != previous
+        assert version == VERSION.replace("-rc.", "fc")
+        if upgrade:
+            check_worker(binary.parent, base / "worker")
+            run_app(binary.parent, home, undo)
+            assert records == {p: digest(p) for p in home.glob("Library/**/*.sqlite")}
+            run_app(binary.parent, home, "Refresh", undo, favorite)
+            run_app(binary.parent, home, favorite)
+            print("Verified same-path native upgrade, unchanged records on open, favorite reversal and restart")
         env = sandbox(binary, home)["env"]
 
         def security(*args):
@@ -120,12 +133,6 @@ def verify(upgrade=None):
         with observe(preview, home, "All routes, 9"):
             assert present()
             assert all(digest(p) == value for p, value in protected.items())
-        if upgrade:
-            (base / "Routesmith.app").rename(base / "previous.app")
-            version, team = install_signed(candidate, base)
-            assert team == old_team and version != old_version and version == VERSION.replace("-rc.", "fc")
-            check_worker(binary.parent, base / "worker")
-            print("Candidate ZIP", digest(candidate))
         run("read")
         assert present()
         run("remove")
@@ -154,5 +161,5 @@ def verify(upgrade=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upgrade", type=Path, nargs=2, metavar=("PREVIOUS_ZIP", "CANDIDATE_ZIP"),
-                        help="Use two trusted, notarized native archives from the same developer")
+                        help="Use two independently verified native ZIPs to check profile upgrades and credential recovery")
     verify(parser.parse_args().upgrade)

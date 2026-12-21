@@ -245,15 +245,17 @@ The installed app SHALL reuse the desktop account, private profile, credential n
 - **THEN** the connected profile, credentials, permissions and jobs are unchanged and Preview has issued no external requests
 
 ### Requirement: Native release qualification
-The replacement SHALL remain internal until all required Apple silicon checks pass, the runtime score is at least 80/100 and release is separately approved. Failed or missing mandatory evidence MUST block release.
+The replacement SHALL remain internal until all required Apple silicon checks pass, the runtime score is at least 80/100 and release is separately approved. Failed or missing mandatory evidence MUST block release. Mac releases SHALL use ad hoc app and worker signatures and a Sigstore-signed SHA-256 manifest. They MUST NOT require an Apple developer account, Developer ID, notarization or stapling.
 
 #### Scenario: Evaluate a native candidate
 - **WHEN** qualification runs on the local Apple silicon Mac
 - **THEN** the report identifies the exact native build, results across the six capabilities, profile continuity, interrupted recovery and measured native performance and memory
+- **AND** the extracted app and worker pass signature and integrity checks, and upgrade checks verify profile continuity and safe handling of restricted credentials without assuming continued Keychain access
+- **AND** release instructions explain how to verify the download, handle a macOS first-open warning for this app and reauthorize credentials if needed
 - **AND** no paired run, build duration or package size contributes to the decision
 
 #### Scenario: Withhold an unqualified release
-- **WHEN** any mandatory evidence is missing or fails, or the weighted score is below 80
+- **WHEN** any mandatory evidence is missing or fails, the weighted score is below 80, or the proposed ZIP differs from the approved candidate
 - **THEN** the native candidate remains unpublished and the report lists the outstanding checks
 
 ### Requirement: Update preferences

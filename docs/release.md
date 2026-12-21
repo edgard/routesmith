@@ -16,30 +16,34 @@ shasum -a 256 -c SHA256SUMS
 
 Extract the archive and move Routesmith.app to Applications. Keep the worker inside the app. Verify the installed app before enabling a schedule. See [recovery](recovery.md) for profile locations and removal.
 
+## Install on Mac
+
+Routesmith uses ad hoc signatures for the app and worker. These let macOS check the bundle's integrity but provide no verified publisher identity. Apple has not notarized the app. Use the Sigstore and checksum checks above to verify a published release.
+
+Move Routesmith.app to Applications before launching it. If macOS cannot verify the developer, review [Apple’s first-open guidance](https://support.apple.com/en-us/102445). For a verified download you trust, try opening it once, then choose **System Settings → Privacy & Security → Open Anyway** for Routesmith if macOS offers that option. Keep system protections enabled. Stop if the checksum fails or macOS reports damage or malware.
+
 ## Prepare a candidate
 
-`make package` creates a local archive on Mac, a per-user NSIS installer on Windows or an amd64 Debian package on Linux. Local artifacts go to `target/packages`. A successful Mac distribution build writes to `target/distribution`. Only Apple silicon is eligible for publication in the current workflow. Mac local builds use ad hoc signatures. Never publish those archives. A rebuild can require new permission for existing Keychain entries.
+`make package` creates a ZIP on Mac, a per-user NSIS installer on Windows or an amd64 Debian package on Linux. Artifacts go to `target/packages`. Only the Apple silicon ZIP is eligible for publication.
 
-For a private candidate on a trusted Apple silicon Mac, use an existing Developer ID Application certificate fingerprint in `ROUTESMITH_SIGN_IDENTITY` and the name of an existing notarytool profile in `ROUTESMITH_NOTARY_PROFILE`. After separate authorization, `make candidate` checks the qualification, signs both binaries, submits the app to Apple, staples the accepted result and verifies the extracted archive with codesign, stapler and Gatekeeper. This sends the app to Apple and leaves the ZIP locally. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+On an Apple silicon Mac, `make candidate` checks the current [qualification](../crates/desktop/READINESS.md), then builds the app and its worker, signs them ad hoc and verifies the extracted archive. The ZIP and its local `.zip.sha256` file stay on the Mac. This requires no Apple account, certificate or submission to Apple. A local checksum helps detect file changes. Publication separately signs the checksum manifest.
 
-## Check a signed upgrade
+## Check an upgrade
 
-Use two trusted native archives. Verify the prior release as above and compare the candidate ZIP digest with the signing run. In a checkout of the candidate with the [local checks](verification.md) built, run the following unattended check.
+Use two trusted native archives. Verify the prior release as above and compare the candidate ZIP digest with the approved candidate record. With the [local checks](verification.md) built, run the following unattended check.
 
 ~~~sh
 python3 -B crates/desktop/bench/vault.py --upgrade "$PREVIOUS_ZIP" "$CANDIDATE_ZIP"
 ~~~
 
-The check uses a disposable Mac home. It saves a dummy AI credential with the prior app, replaces that app at the same path, requires the same signing team and current candidate version, then checks the worker handoff, credential read and removal, History and unchanged profile data. The worker starts the native executable headlessly for credential access. This check neither installs a real schedule nor contacts Komoot. Verify registration on the disposable hosted Mac and inspect the [profile and recovery checks](verification.md#desktop-profile-reopen). Record missing evidence explicitly, including the absence of a signed predecessor.
+The previous build saves a favorite in a disposable library. Its replacement opens the same profile at the same path, preserves the records, reverses the favorite and checks the result after restart. The test checks the worker handoff and exercises the candidate with a disposable Keychain, including a restricted session. A new build may require [fresh Keychain permission](guide.md#keychain-access-on-mac). Scheduled work must stop safely if access is unavailable.
 
 ## Publication
 
 The [release workflow](../.github/workflows/release.yml) has three operations. Supply the workspace version with a leading v for all three.
 
-1. **verify** is the default. It runs package checks without distribution credentials.
-2. **candidate** runs verification, signs and notarizes on upstream master, then uploads the ZIP and SHA256SUMS as a workflow artifact. It creates no tag or GitHub release. **Artifacts of this public repository can be downloaded by others.** Use the local path above for a private build.
-3. **publish** requires separate approval, the successful candidate run ID, the verified ZIP SHA-256 in lowercase and an existing matching tag on the same master commit. The job checks the run, repository, branch, workflow, commit and latest attempt. It downloads the signed artifact and checks its contents and digest without rebuilding or executing it. If the artifact expires, prepare and verify a new candidate.
+1. **verify** is the default. It runs package checks.
+2. **candidate** takes the Apple silicon ZIP from that run’s verification job and records its SHA-256 digest. It uploads the unchanged ZIP and SHA256SUMS without creating a tag or GitHub release. **Artifacts of this public repository can be downloaded by others.** Use the local path above for a private build.
+3. **publish** requires separate approval, the successful candidate run ID, the verified ZIP SHA-256 in lowercase and an existing matching tag on the same master commit. The job checks the run, repository, branch, workflow, commit and latest attempt. It verifies the exact candidate archive, signs the manifest with Sigstore using GitHub OIDC, compares the downloaded draft with the originals and rechecks the tag before publication. It never rebuilds or executes the candidate. If the artifact expires, prepare and verify a new candidate.
 
-Both signing and publication require matching release notes, current passing source-bound qualification and the protected desktop-release environment. Never move or reuse a release tag. Keep the workspace version, release notes and qualification together. Changing the version changes the binaries and requires fresh evidence.
-
-For the protected Apple silicon signing job, provision the certificate fingerprint as MAC_SIGN_IDENTITY and supply MAC_CERTIFICATE_BASE64, MAC_CERTIFICATE_PASSWORD, MAC_NOTARY_KEY_BASE64, MAC_NOTARY_KEY_ID and MAC_NOTARY_ISSUER as environment secrets. Use a disposable hosted Mac. The signing job creates a temporary signing keychain and removes it on exit. The separate publishing job verifies the exact signed archive, signs the checksum manifest with Sigstore, compares the downloaded draft with the originals and rechecks the tag before publication. Secondary builds remain test artifacts.
+Candidate preparation and publication require upstream master, matching release notes, current passing source-bound qualification and the protected desktop-release environment. Never move or reuse a release tag. Keep the workspace version, release notes and qualification together. Changing the version changes the binaries and requires fresh evidence. Secondary builds remain test artifacts.

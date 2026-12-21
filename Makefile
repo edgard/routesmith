@@ -40,8 +40,9 @@ package:
 	python3 -B crates/desktop/package.py
 
 candidate:
+	test "$$(uname -sm)" = "Darwin arm64"
 	python3 -B $(BENCH)/qualification.py crates/desktop/measurements/migration --release
-	python3 -B crates/desktop/package.py --distribution
+	$(MAKE) package
 
 verify-mac: build test
 	sh $(BENCH)/verify-mac.sh

@@ -62,7 +62,7 @@ The [ratings](measurements/migration/assessment.json) are engineering judgments.
 
 ## Distribution and recovery
 
-Separate [release approval](../../docs/release.md), Developer ID signing, notarization and signed-upgrade verification of Keychain and worker access remain outstanding. This run used no live provider writes, paid requests or real schedule registration. [Earlier account checks](../../docs/komoot-verification.md) apply only to the builds and actions described there. Intel macOS, Windows and Linux remain best-effort CI targets. No hosted job ran for this local decision.
+Publication still requires separate [release approval](../../docs/release.md). Mac releases use ad hoc signatures and a Sigstore-signed checksum manifest. Users may need to approve first launch and renew Keychain access after an upgrade. This run used no live provider writes, paid requests or real schedule registration. [Earlier account checks](../../docs/komoot-verification.md) apply only to the builds and actions described there. Intel macOS, Windows and Linux remain best-effort CI targets. No hosted job ran for this local decision.
 
 If startup fails, preserve the current private profile and journal. Resolve the lock or credential error and retry with a verified build. Avoid restoring stale data over newer evidence. Open History and use **Check status** for read-only reconciliation. Only authorize **Resume** after checking the remaining work. An independent scheduled job can continue after the window closes. See [recovery guidance](../../docs/recovery.md).
 

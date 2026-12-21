@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       operation:
-        description: Verify, sign a candidate without releasing it, or publish a verified candidate
+        description: Verify, prepare a candidate without releasing it, or publish a verified candidate
         type: choice
         required: true
         default: verify
@@ -16,7 +16,7 @@ on:
         description: Successful candidate workflow run ID (publish only)
         type: string
       candidate_sha256:
-        description: Verified SHA-256 of the signed ZIP (publish only)
+        description: Verified SHA-256 of the candidate ZIP (publish only)
         type: string
 
 permissions:
@@ -65,7 +65,7 @@ jobs:
               raise SystemExit("Candidate inputs are only valid for publication")
           if operation != "verify":
               if os.environ["GITHUB_REPOSITORY"] != "edgard/routesmith" or os.environ["GITHUB_REF"] != "refs/heads/master":
-                  raise SystemExit("Sign and publish only from upstream master")
+                  raise SystemExit("Prepare and publish candidates only from upstream master")
               if not Path(f"docs/releases/{tag}.md").read_text().strip():
                   raise SystemExit("Missing release notes")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -86,60 +86,38 @@ jobs:
     if: inputs.operation != 'publish'
     uses: ./.github/workflows/package.yml
 
-  sign:
+  candidate:
     needs: [plan, verify]
     if: inputs.operation == 'candidate' && github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
     environment: desktop-release
-    runs-on: macos-15
-    timeout-minutes: 90
-    env:
-      RUSTUP_TOOLCHAIN: "1.100.1"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
     steps:
-      - uses: actions/checkout@v6
+      - name: Fetch the verified Apple silicon package from this run
+        uses: actions/download-artifact@v8
         with:
-          persist-credentials: false
-      - name: Build before loading signing material
-        run: |
-          test "$(uname -m)" = arm64
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
-          make setup build
-      - name: Sign and notarize the native Mac package
+          name: Routesmith-native-arm64-${{ github.sha }}
+          path: installers
+          digest-mismatch: error
+      - name: Record the candidate digest
+        working-directory: installers
         env:
-          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
-          CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          NOTARY_KEY_BASE64: ${{ secrets.MAC_NOTARY_KEY_BASE64 }}
-          NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
-          NOTARY_ISSUER: ${{ secrets.MAC_NOTARY_ISSUER }}
-          ROUTESMITH_SIGN_IDENTITY: ${{ vars.MAC_SIGN_IDENTITY }}
-          ROUTESMITH_NOTARY_PROFILE: routesmith-release
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
-          umask 077
-          dir=$(mktemp -d)
-          keychain="$dir/release.keychain-db"
-          trap 'security delete-keychain "$keychain" || true; rm -rf "$dir"' EXIT
-          password=$(openssl rand -hex 32)
-          security create-keychain -p "$password" "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security list-keychains -d user -s "$keychain"
-          security default-keychain -d user -s "$keychain"
-          printf '%s' "$CERTIFICATE_BASE64" | base64 -D > "$dir/developer.p12"
-          security import "$dir/developer.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
-          printf '%s' "$NOTARY_KEY_BASE64" | base64 -D > "$dir/AuthKey.p8"
-          xcrun notarytool store-credentials "$ROUTESMITH_NOTARY_PROFILE" --key "$dir/AuthKey.p8" \
-            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
-          unset CERTIFICATE_BASE64 CERTIFICATE_PASSWORD NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER
-          CARGO_NET_OFFLINE=true python3 -B crates/desktop/package.py --distribution
-          cd target/distribution
-          shasum -a 256 "Routesmith_${RELEASE_TAG#v}_arm64.zip" | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          archive="Routesmith_${TAG#v}_arm64.zip"
+          test "$(find . -mindepth 1 | wc -l)" -eq 1
+          test -f "$archive"
+          test ! -L "$archive"
+          sha256sum "$archive" | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: Routesmith-distribution-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            target/distribution/Routesmith_*_arm64.zip
-            target/distribution/SHA256SUMS
+            installers/Routesmith_*_arm64.zip
+            installers/SHA256SUMS
           if-no-files-found: error
 
   publish:
@@ -158,7 +136,7 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
-      - name: Require a successful signing run from this workflow and commit
+      - name: Require a successful candidate run from this workflow and commit
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -178,7 +156,7 @@ jobs:
           name: Routesmith-distribution-${{ inputs.candidate_run }}-${{ steps.source.outputs.attempt }}
           path: installers
           digest-mismatch: error
-      - name: Verify the exact notarized archive
+      - name: Verify the exact approved archive
         env:
           EXPECTED: ${{ inputs.candidate_sha256 }}
         working-directory: installers
