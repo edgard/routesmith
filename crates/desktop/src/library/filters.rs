@@ -245,7 +245,11 @@ impl Library {
                 .icon(IconName::Map)
                 .accessibility_label("Map")
                 .when(wide, |b| b.label("Map").w(text_units(84.)))
-                .when(!wide, |b| b.tooltip("Map"))
+                .when_else(
+                    !map && self.results.as_deref().is_some_and(map::uses_street_map),
+                    |b| b.tooltip("Map · Shares the visible area with OpenStreetMap"),
+                    |b| b.when(!wide, |b| b.tooltip("Map")),
+                )
                 .h(px(36.))
                 .disabled(self.results.is_none())
                 .on_click(cx.listener(|view, _, window, cx| {

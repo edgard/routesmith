@@ -515,11 +515,11 @@ impl Library {
         use gpui_kit::component::{Side, Sizable, switch::Switch};
         super::settings::controls::compact_row(
             "OpenStreetMap",
-            "Expanded maps share the visible area, even for private rides. No key needed. Offline maps take priority.",
+            "Map headers and expanded maps share the visible area, even for private rides. No key needed. Offline maps take priority.",
             Switch::new("street-map-setting")
                 .checked(!off)
                 .disabled(busy)
-                .accessibility_label("OpenStreetMap on expanded maps")
+                .accessibility_label("OpenStreetMap on interactive maps")
                 .label(if off { "Off" } else { "On" })
                 .label_side(Side::Left)
                 .large()

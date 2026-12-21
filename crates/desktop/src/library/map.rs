@@ -14,6 +14,11 @@ use crate::{
 use gpui_kit::{Bounds, Pixels, Point, Role, canvas, point};
 use std::collections::HashSet;
 
+pub(super) fn uses_street_map(data: &Results) -> bool {
+    let s = &data.index.snapshot;
+    !s.synthetic && s.preferences.map_path.is_empty() && !s.preferences.disable_online_map
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Origin {
     Row(usize),
@@ -315,9 +320,7 @@ impl Library {
             .map
             .current_mut()
             .fit(geo, width, map_h, window.scale_factor());
-        let raster = self
-            .controller
-            .update(cx, |c, cx| c.raster(layout, expanded, cx));
+        let raster = self.controller.update(cx, |c, cx| c.raster(layout, cx));
         let controls = self.map_controls(rail == 0., raster.credit.as_deref(), cx);
         let chart = (expanded || (detail && !self.review.comparing()))
             .then(|| self.profile(&data, pad, chart_h, cx));

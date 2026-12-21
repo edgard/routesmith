@@ -1,4 +1,4 @@
-//! Only the expanded, connected viewport can request visible XYZ cells.
+//! Only connected, interactive maps can request visible XYZ cells.
 use super::*;
 use std::io::Read;
 

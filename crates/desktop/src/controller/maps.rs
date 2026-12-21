@@ -62,20 +62,12 @@ impl Controller {
         );
     }
 
-    pub(crate) fn raster(
-        &mut self,
-        layout: Layout,
-        expanded: bool,
-        cx: &mut Context<Self>,
-    ) -> Raster {
+    pub(crate) fn raster(&mut self, layout: Layout, cx: &mut Context<Self>) -> Raster {
         let (Some(desktop), Some(snapshot)) = (self.desktop.clone(), self.snapshot()) else {
             return Raster::default();
         };
         let online = snapshot.preferences.map_path.is_empty();
-        if self.busy
-            || online
-                && (!expanded || snapshot.synthetic || snapshot.preferences.disable_online_map)
-        {
+        if self.busy || online && (snapshot.synthetic || snapshot.preferences.disable_online_map) {
             self.tiles.stop_online(cx);
             return Raster::default();
         }

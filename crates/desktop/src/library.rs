@@ -885,6 +885,9 @@ impl Render for Library {
             self.position.layout(1, row_height * scale);
         }
         let on_map = self.page == Page::Library && self.map.open && self.results.is_some();
+        if !on_map && self.controller.read(cx).tiles.online_active() {
+            self.controller.update(cx, |c, cx| c.tiles.stop_online(cx));
+        }
         let body = if on_map {
             self.map_body(rail, large, window, cx).into_any_element()
         } else {

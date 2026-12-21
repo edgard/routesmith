@@ -48,7 +48,6 @@ impl ActionStyle for Button {
     fn inline_action(self) -> Button {
         self.ghost()
             .h(px(32.))
-            .hover(|s| s.underline())
             .px(px(6.))
             .text_size(text_units(14.))
             .font_weight(FontWeight::BOLD)

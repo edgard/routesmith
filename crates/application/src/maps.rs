@@ -1,4 +1,4 @@
-//! Offline MBTiles and visible XYZ tiles for the expanded map.
+//! Offline MBTiles and visible XYZ tiles for interactive maps.
 //! Only the native picker can select an atlas. Local maps never fall back to the network.
 mod osm;
 use crate::{Desktop, Scope};

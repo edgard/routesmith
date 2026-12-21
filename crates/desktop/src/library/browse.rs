@@ -382,6 +382,9 @@ impl Library {
                                         .inline_action()
                                         .label(if row.trace.is_empty() { "No track" } else { "Inspect track" })
                                         .disabled(row.trace.is_empty())
+                                        .when(!row.trace.is_empty() && map::uses_street_map(data), |b| {
+                                            b.tooltip("Inspect track · Shares the visible area with OpenStreetMap")
+                                        })
                                         .on_click(move |_, w, cx| {
                                             w.close_dialog(cx);
                                             let _ = target.update(cx, |v, cx| {

@@ -30,11 +30,38 @@ fn session(cx: &mut TestAppContext) -> (Entity<Controller>, Arc<LibraryIndex>, V
 }
 
 fn settled(controller: &Entity<Controller>, layout: Layout, cx: &mut TestAppContext) -> Raster {
-    let request =
-        |state: &mut Controller, cx: &mut Context<Controller>| state.raster(layout, false, cx);
+    let request = |state: &mut Controller, cx: &mut Context<Controller>| state.raster(layout, cx);
     let _ = controller.update(cx, request);
     cx.run_until_parked();
     controller.update(cx, request)
+}
+
+#[gpui_kit::test]
+fn undecodable_street_tiles_finish_in_tracks_only_mode(cx: &mut TestAppContext) {
+    let (controller, index, rows) = session(cx);
+    let layout = index.geo.layout(&rows, 860., 280., 1.);
+    let visible = layout.street_tiles();
+    assert!(!visible.is_empty());
+    controller.update(cx, |c, cx| {
+        let desktop = Arc::new(Desktop::open().unwrap());
+        let scope = routesmith_application::Scope {
+            account: index.snapshot.account.clone(),
+            version: index.snapshot.version.clone(),
+        };
+        let tiles = &mut c.tiles;
+        tiles.layout = Some(layout);
+        tiles.online = Some(Arc::new(()));
+        tiles.visible = visible;
+        for tile in &tiles.visible {
+            tiles.cache.put(tile.key, None, cx, &mut tiles.stats);
+        }
+        let raster = tiles.show(layout, true, desktop, scope, cx);
+        assert_eq!(
+            raster.credit.as_deref(),
+            Some("Map unavailable · Tracks only")
+        );
+        assert_eq!(tiles.stats.tile_reads, 0);
+    });
 }
 
 #[gpui_kit::test]
@@ -118,7 +145,7 @@ fn calibrated_atlas(cx: &mut TestAppContext) {
         assert!(on_screen > 0);
         let before = cx.read(|cx| controller.read(cx).tile_stats());
         for _ in 0..50 {
-            let _ = controller.update(cx, |state, cx| state.raster(layout, false, cx));
+            let _ = controller.update(cx, |state, cx| state.raster(layout, cx));
         }
         cx.run_until_parked();
         assert_eq!(before, cx.read(|cx| controller.read(cx).tile_stats()));
@@ -156,7 +183,7 @@ fn partial_coverage_and_no_idle_retry_or_network_fallback(cx: &mut TestAppContex
     controller.update(cx, |c, cx| c.use_test_map(path.clone(), cx));
     cx.run_until_parked();
     for _ in 0..10 {
-        let _ = controller.update(cx, |c, cx| c.raster(layout, false, cx));
+        let _ = controller.update(cx, |c, cx| c.raster(layout, cx));
     }
     cx.run_until_parked();
     let partial = settled(&controller, layout, cx);
@@ -255,8 +282,8 @@ fn viewport_and_source_changes_discard_late_batches(cx: &mut TestAppContext) {
     controller.update(cx, |c, cx| c.use_test_map(path.clone(), cx));
     cx.run_until_parked();
     controller.update(cx, |c, cx| {
-        let _ = c.raster(layout, false, cx);
-        let _ = c.raster(layout.transformed(1., XY { x: 4., y: 0. }), false, cx);
+        let _ = c.raster(layout, cx);
+        let _ = c.raster(layout.transformed(1., XY { x: 4., y: 0. }), cx);
     });
     cx.run_until_parked();
     cx.read(|cx| {
@@ -267,7 +294,7 @@ fn viewport_and_source_changes_discard_late_batches(cx: &mut TestAppContext) {
     let replacement = tmp.path().join("other.mbtiles");
     atlas::create(&replacement, [layout.tiles()[1].key], &[]);
     controller.update(cx, |c, cx| {
-        let _ = c.raster(layout, false, cx);
+        let _ = c.raster(layout, cx);
         c.use_test_map(replacement, cx);
     });
     cx.run_until_parked();

@@ -69,12 +69,22 @@ if ["vault", "street-map"].contains(args[3]) {
     }
     if args[3] == "street-map" {
         press("Map")
-        press("Expand with OpenStreetMap · Shares the visible area")
         _ = waitFor("Map unavailable · Tracks only")
         press("Turn off street map")
         _ = waitFor("Show street map", enabled: true)
         _ = waitFor("Track only")
-        print("Verified expanded map fallback and street map opt-out")
+        press("Expand map")
+        _ = waitFor("Collapse map")
+        _ = waitFor("Track only")
+        press("Show street map")
+        _ = waitFor("Map unavailable · Tracks only")
+        press("Collapse map")
+        _ = waitFor("Expand map")
+        _ = waitFor("Map unavailable · Tracks only")
+        press("Turn off street map")
+        _ = waitFor("Show street map", enabled: true)
+        _ = waitFor("Track only")
+        print("Verified map header and expanded fallback, shared opt-out and return")
         exit(0)
     }
     let action = args[4]

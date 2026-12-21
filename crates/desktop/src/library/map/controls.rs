@@ -245,9 +245,12 @@ impl Library {
         let prefs = &data.index.snapshot.preferences;
         let imperial = prefs.imperial;
         let local = !prefs.map_path.is_empty();
-        let online = expanded && !local && !crate::PREVIEW;
+        let online = !local && !data.index.snapshot.synthetic;
         let enabled = !prefs.disable_online_map;
-        let (bar, label) = scale(p.layout.unwrap(), imperial);
+        let layout = p.layout.unwrap();
+        let (bar, label) = scale(layout, imperial);
+        // Keep attribution and both actions visible at larger text sizes.
+        let show_scale = detail || !online || layout.width >= 760. * f64::from(text_scale(cx));
         let inset = if cfg!(target_os = "macos") && (compact || expanded) {
             30.
         } else {
@@ -424,11 +427,7 @@ impl Library {
                                     if expanded {
                                         "Collapse map"
                                     } else {
-                                        if enabled && !local && !crate::PREVIEW {
-                                            "Expand with OpenStreetMap · Shares the visible area"
-                                        } else {
-                                            "Expand map"
-                                        }
+                                        "Expand map"
                                     },
                                 )
                                 .track_focus(&self.map.expand)
@@ -473,7 +472,7 @@ impl Library {
             .when(!detail, |el| el.child(div().occlude().child(action)))
             .when(online, |el| el.child(div().occlude().child(
                 Button::new("online-map")
-                    .secondary_action()
+                    .floating()
                     .label(if enabled { "Turn off street map" } else { "Show street map" })
                     .tooltip("OpenStreetMap receives visible map areas, including areas around private routes.")
                     .disabled(self.controller.read(cx).busy)
@@ -484,6 +483,7 @@ impl Library {
             .when(p.draft.is_some(), |el| {
                 el.child(
                     div()
+                        .when(online, |hint| hint.absolute().left_0().bottom(px(48.)))
                         .bg(rgb(PAPER))
                         .rounded_md()
                         .p(px(6.))
@@ -502,7 +502,7 @@ impl Library {
                     .py(px(6.))
                     .text_size(text_units(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .when(bar > 0., |el| {
+                    .when(bar > 0. && show_scale, |el| {
                         el.child(
                             div()
                                 .w(px(bar))

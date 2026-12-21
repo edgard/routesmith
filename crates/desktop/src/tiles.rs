@@ -89,6 +89,10 @@ impl Tiles {
         self.selecting = true;
     }
 
+    pub(crate) fn online_active(&self) -> bool {
+        self.online.is_some()
+    }
+
     pub(crate) fn stop_online(&mut self, cx: &mut App) {
         if self.online.is_some() {
             self.clear(cx);
@@ -154,7 +158,7 @@ impl Tiles {
             }
         }
         let credit = match self.credit.as_ref() {
-            _ if online && self.failed && images.is_empty() => {
+            _ if online && self.settled && images.is_empty() => {
                 "Map unavailable · Tracks only".into()
             }
             _ if online && images.is_empty() => "Loading OpenStreetMap".into(),
