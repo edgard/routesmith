@@ -75,7 +75,7 @@ fn local_feature(tags: &Value) -> bool {
     ) || tags["natural"] == "grassland"
         || matches!(
             tags["landuse"].as_str(),
-            Some("grass" | "meadow" | "recreation_ground")
+            Some("grass" | "meadow" | "village_green" | "recreation_ground")
         )
         || tags["man_made"] == "bridge"
         || matches!(tags["bridge"].as_str(), Some("yes" | "viaduct"))
@@ -118,17 +118,33 @@ fn proximity(r: &Route, turn: Option<&Point>, distance: impl Fn(&Point) -> f64) 
     let mut closest = f64::INFINITY;
     let mut length = 0.;
     for segment in &r.segments {
-        let mut previous = None;
-        for point in segment {
-            let d = distance(point);
-            closest = closest.min(d);
-            if d <= 100. {
-                if let Some(last) = previous {
-                    length += evidence::metres(last, point);
+        let Some(first) = segment.first() else {
+            continue;
+        };
+        let mut last = distance(first);
+        closest = closest.min(last);
+        for pair in segment.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            let metres = evidence::metres(a, b);
+            // Interpolate sparse legs so a crossing between recorded samples still counts.
+            let parts = (metres / 25.).ceil().clamp(1., 128.) as usize;
+            for step in 1..=parts {
+                let d = if step == parts {
+                    distance(b)
+                } else {
+                    let t = step as f64 / parts as f64;
+                    let delta = (b.lon - a.lon + 180.).rem_euclid(360.) - 180.;
+                    distance(&Point {
+                        lat: a.lat + (b.lat - a.lat) * t,
+                        lon: (a.lon + delta * t + 180.).rem_euclid(360.) - 180.,
+                        ele: None,
+                    })
+                };
+                closest = closest.min(d);
+                if last <= 100. && d <= 100. {
+                    length += metres / parts as f64;
                 }
-                previous = Some(point);
-            } else {
-                previous = None;
+                last = d;
             }
         }
     }
@@ -141,53 +157,18 @@ fn proximity(r: &Route, turn: Option<&Point>, distance: impl Fn(&Point) -> f64) 
         .flatten()
         .next()
         .is_some_and(|p| distance(p) <= NEAR_TRACK_METRES);
-    let at_turn = turn.is_some_and(|p| distance(p) <= NEAR_TRACK_METRES);
-    let score = if closest <= 50. { 2 } else { 0 }
-        + (length / 250.).min(3.) as i32
-        + if at_turn { 5 } else { 0 };
+    let at_turn = turn.is_some_and(|p| distance(p) <= 100.);
+    // Give sustained exposure diminishing weight beyond the first 750 metres.
+    let exposure = (length / 250.).min(3.) + ((length - 750.) / 500.).clamp(0., 4.);
+    let score = if closest <= 50. { 2 } else { 0 } + exposure as i32 + if at_turn { 5 } else { 0 };
     Some(Fit { score, near_start })
 }
 
-// A bounding box can establish proximity for naming, never a stop or a visit.
-fn local_extent(r: &Route, bounds: &Value, turn: Option<&Point>) -> Option<(Kind, Fit)> {
-    if bounds.is_null() {
-        return Some((Kind::Regional, Fit::default()));
-    }
-    let min = Point {
-        lat: bounds["minlat"].as_f64()?,
-        lon: bounds["minlon"].as_f64()?,
-        ele: None,
-    };
-    let max = Point {
-        lat: bounds["maxlat"].as_f64()?,
-        lon: bounds["maxlon"].as_f64()?,
-        ele: None,
-    };
-    if min.lat < -90.
-        || max.lat > 90.
-        || min.lon < -180.
-        || max.lon > 180.
-        || min.lat > max.lat
-        || min.lon > max.lon
-    {
-        return None;
-    }
-    if evidence::metres(&min, &max) > (r.distance * 250.).clamp(750., 3000.) {
-        return Some((Kind::Regional, Fit::default()));
-    }
-    let fit = proximity(r, turn, |p| {
-        let closest = Point {
-            lat: p.lat.clamp(min.lat, max.lat),
-            lon: p.lon.clamp(min.lon, max.lon),
-            ele: None,
-        };
-        evidence::metres(p, &closest)
-    })?;
-    Some((Kind::Local, fit))
-}
+mod geometry;
 
 fn landmark_kind(tags: &Value, distance: f64, short: bool) -> Kind {
-    if distance > 1500.
+    let region = region_kind(tags, short);
+    if (distance > 1500. && !(short && region == Some(Kind::Local)))
         || matches!(
             tags["historic"].as_str(),
             Some("tomb" | "memorial" | "wayside_cross" | "wayside_shrine")
@@ -196,12 +177,8 @@ fn landmark_kind(tags: &Value, distance: f64, short: bool) -> Kind {
         || tags.get("shop").is_some()
     {
         Kind::Detail
-    } else if let Some(kind) = region_kind(tags, short) {
-        if short && kind == Kind::Local && distance > NEAR_TRACK_METRES {
-            Kind::Area
-        } else {
-            kind
-        }
+    } else if let Some(kind) = region {
+        kind
     } else if tags.get("place").is_some()
         || tags["mountain_pass"] == "yes"
         || matches!(
@@ -226,7 +203,7 @@ struct Place {
     coverage: usize,
     articles: i32,
     fit: Fit,
-    wikipedia: Option<String>,
+    wikipedia: Vec<String>,
     languages: Vec<String>,
     cell: Option<(i32, i32)>,
     name: String,
@@ -315,7 +292,8 @@ fn query(r: &Route, titles: bool) -> String {
     let mut out = "[out:json][timeout:18];(".to_owned();
     let mut regions = String::new();
     let limit = cell_limit(r);
-    let (local, geometry) = if r.distance < SHORT_KM {
+    // Bound the detailed output separately so a long river cannot consume the response.
+    let (local, output) = if r.distance < SHORT_KM {
         (
             r#"wr.near["place"~"^(neighbourhood|quarter|suburb)$"];
             wr.near["man_made"="bridge"];
@@ -323,11 +301,13 @@ fn query(r: &Route, titles: bool) -> String {
             wr.near["historic"="castle"];
             wr.near["tourism"="viewpoint"];
             wr.near["natural"~"^(water|grassland)$"];
-            wr.near["landuse"~"^(grass|meadow|recreation_ground)$"];"#,
-            " bb",
+            wr.near["landuse"~"^(grass|meadow|village_green|recreation_ground)$"];"#,
+            format!(
+                "->.features;wr.features(if:length()<=15000)->.compact;.compact out geom {limit};(.features; - .compact;);out tags bb {CELL_LIMIT};"
+            ),
         )
     } else {
-        ("", "")
+        ("", format!(";out tags {limit};"))
     };
     let cells = if titles && r.distance < SHORT_KM {
         local_cells(r)
@@ -360,7 +340,7 @@ fn query(r: &Route, titles: bool) -> String {
                 area.near["wikidata"]["natural"~"^(mountain_range|wood)$"];
                 area.near["wikidata"]["landuse"="forest"];
                 area.near["wikidata"]["leisure"~"^(park|nature_reserve)$"];
-                {local});out tags{geometry} {limit};out count;"#
+                {local}){output}out count;"#
             );
         }
     }
@@ -438,20 +418,25 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
             })
             .map(|start| furthest(r, start));
     let region = |v: &Value| matches!(v["type"].as_str(), Some("way" | "relation" | "area"));
-    if value.get("remark").is_some() || elements.len() > NODE_LIMIT + SAMPLES * (cell_limit(r) + 1)
-    {
+    let max_features = cell_limit(r) + if short { CELL_LIMIT } else { 0 };
+    if value.get("remark").is_some() || elements.len() > NODE_LIMIT + SAMPLES * (max_features + 1) {
         return Err(UNAVAILABLE.into());
     }
     // Each count terminates one distinct map cell, including empty cells.
     let mut coverage = BTreeMap::new();
-    let (mut nodes, mut section, mut features) = (0, 0, 0);
+    let (mut nodes, mut section, mut features, mut broad) = (0, 0, 0, 0);
     for v in elements {
         if v["type"] == "count" {
             section += 1;
             features = 0;
+            broad = 0;
         } else if region(v) {
-            features += 1;
-            if features > cell_limit(r) || section >= SAMPLES {
+            if short && v.get("geometry").is_none() && v.get("members").is_none() {
+                broad += 1;
+            } else {
+                features += 1;
+            }
+            if features > cell_limit(r) || broad > CELL_LIMIT || section >= SAMPLES {
                 return Err(UNAVAILABLE.into());
             }
             if let Some(id) = v["tags"]["wikidata"].as_str().filter(|id| valid_id(id))
@@ -489,7 +474,7 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
                     && (kind == Kind::Local
                         || matches!(tags["water"].as_str(), Some("lake" | "reservoir")))
                 {
-                    (kind, fit) = local_extent(r, &node["bounds"], turn)?;
+                    (kind, fit) = geometry::local_fit(r, node, turn)?;
                 }
                 let place = Place {
                     kind,
@@ -497,9 +482,13 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
                     coverage: coverage.get(&(id, fold(name)))?.len(),
                     articles: 0,
                     wikipedia: if short && kind == Kind::Local {
-                        tags["wikipedia"].as_str().map(str::to_owned)
+                        tags["wikipedia"]
+                            .as_str()
+                            .map(str::to_owned)
+                            .into_iter()
+                            .collect()
                     } else {
-                        None
+                        vec![]
                     },
                     languages: vec![],
                     cell: None,
@@ -525,8 +514,9 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
                 .map(|p| evidence::metres(p, &point))
                 .reduce(f64::min)?;
             let kind = landmark_kind(tags, distance, short);
+            // Interpolation supports naming only. Keep the recorded-point distance for stops.
             let fit = if short && kind == Kind::Local {
-                proximity(r, turn, |p| evidence::metres(p, &point)).unwrap_or_default()
+                proximity(r, turn, |p| evidence::metres(p, &point))?
             } else {
                 Fit::default()
             };
@@ -535,7 +525,7 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
                 fit,
                 coverage: 1,
                 articles: 0,
-                wikipedia: None,
+                wikipedia: vec![],
                 languages: vec![],
                 cell: Some(cell(&point)),
                 name: name.into(),
@@ -555,13 +545,25 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
             std::cmp::Reverse((p.fit.score, p.coverage)),
         )
     });
-    let mut regions = BTreeSet::new();
-    Ok(ranked
-        .into_iter()
-        .filter(|(_, id, p)| p.cell.is_some() || regions.insert((*id, fold(&p.name))))
-        .take(40)
-        .map(|(_, id, place)| (id.into(), place))
-        .collect())
+    // A bridge outline and its road may link different spellings of the same article.
+    let mut regions: BTreeMap<_, usize> = BTreeMap::new();
+    let mut result: Vec<(String, Place)> = Vec::new();
+    for (_, id, p) in ranked {
+        if p.cell.is_none() {
+            let key = (id, fold(&p.name));
+            if let Some(&index) = regions.get(&key) {
+                result[index].1.wikipedia.extend(p.wikipedia);
+                continue;
+            }
+            if result.len() < 40 {
+                regions.insert(key, result.len());
+            }
+        }
+        if result.len() < 40 {
+            result.push((id.into(), p));
+        }
+    }
+    Ok(result)
 }
 
 // Short-ride areas can also match an exact alias or a corroborated local article name.
@@ -577,11 +579,10 @@ fn local_label(place: &Place, entity: &Value, lang: &str, label: &str) -> bool {
     }) {
         return true;
     }
-    let Some((language, article)) = place.wikipedia.as_deref().and_then(|w| w.split_once(':'))
-    else {
+    let Some(article) = entity["sitelinks"][format!("{lang}wiki")]["title"].as_str() else {
         return false;
     };
-    if lang != language || entity["sitelinks"][format!("{lang}wiki")]["title"] != article {
+    if article.trim().is_empty() || !place.wikipedia.contains(&format!("{lang}:{article}")) {
         return false;
     }
     let words = title_words(label);
@@ -680,6 +681,9 @@ fn title_names(
             && matches!(p.kind, Kind::Local | Kind::Area | Kind::Landscape)
             && original.contains(&title_words(&p.name))
     };
+    let strong = |p: &Place| {
+        r.distance < SHORT_KM && p.fit.score >= 8 && !(common_start && p.fit.near_start)
+    };
     let mut languages = BTreeMap::new();
     for p in &places {
         for lang in &p.languages {
@@ -717,7 +721,8 @@ fn title_names(
         let repeats = library
             .iter()
             .filter(|(id, text)| **id != r.id && text.contains(&key))
-            .take(3)
+            // A well-supported destination can distinguish several rides in the same city.
+            .take(if strong(p) { 1 } else { 3 })
             .count();
         // Cap recognition across Wikipedia editions so local names still compete on short rides.
         let prominence = match p.kind {
@@ -741,9 +746,16 @@ fn title_names(
             base + prominence + local + 2 * extra as i32 - 2 * repeats as i32,
         ))
     });
-    // A named destination can stand alone. Avoid padding it with an incidental local sight.
+    // A third name cannot survive review if the draft must preserve two existing landmarks.
     if places.iter().any(|p| familiar(p) && p.kind == Kind::Local) {
-        places.retain(|p| familiar(p) || (p.fit.score >= 8 && !(common_start && p.fit.near_start)));
+        let pair = places
+            .iter()
+            .filter(|p| familiar(p))
+            .map(|p| fold(&p.name))
+            .collect::<BTreeSet<_>>()
+            .len()
+            >= 2;
+        places.retain(|p| familiar(p) || (!pair && strong(p)));
     }
     let mut names = BTreeSet::new();
     let mut cells = BTreeSet::new();
@@ -857,18 +869,18 @@ fn title_problem(title: &str, places: &[String]) -> Option<&'static str> {
 }
 
 // Compare locally. The current title never goes to the model.
-fn keep_title(r: &Route, names: &[String], draft: &str) -> bool {
+fn keep_title(r: &Route, names: &[String], draft: Option<&str>) -> bool {
     if r.distance >= SHORT_KM || r.title.chars().count() > 50 {
         return false;
     }
     let current = title_words(&r.title);
-    let proposed = title_words(draft);
+    let proposed = draft.map(title_words);
     let mut matched = false;
     for name in names {
         let key = title_words(name);
         if current.contains(&key) {
             matched = true;
-            if !proposed.contains(&key) || current == key {
+            if proposed.as_ref().is_some_and(|text| !text.contains(&key)) || current == key {
                 return true;
             }
         }
@@ -880,6 +892,7 @@ fn keep_title(r: &Route, names: &[String], draft: &str) -> bool {
             .is_some_and(|(a, b)| named(a) && named(b) && fold(a) != fold(b))
 }
 
+const KEPT: &str = "Title · Kept the current title to preserve its landmarks.";
 const MIN_SCORE: u16 = 80;
 enum TitleDecision {
     Suggest(String, Option<String>),
@@ -1324,7 +1337,7 @@ impl Source for Remote<'_> {
                                     coverage: 1,
                                     articles: 0,
                                     fit: Fit::default(),
-                                    wikipedia: None,
+                                    wikipedia: vec![],
                                     languages: vec![],
                                     cell: Some(cell(point)),
                                     name: name.into(),
@@ -1347,6 +1360,11 @@ impl Source for Remote<'_> {
                     return Err(CANCEL.into());
                 }
                 let names = title_names(r, places, &self.library, shared_start(r, self.routes));
+                if keep_title(r, &names, None) {
+                    res.title_gap = Some(KEPT.into());
+                    res.suggestion.reason = attribution.join(" · ");
+                    return Ok(res);
+                }
                 match titles(&facts(r, &names), |task, data, is_analyst| {
                     if self.ai.is_none() {
                         self.ai =
@@ -1355,16 +1373,14 @@ impl Source for Remote<'_> {
                     self.ask(task, data, is_analyst, run, stop)
                 })? {
                     TitleDecision::Suggest(title, alt) => {
-                        let alt = alt.filter(|t| !keep_title(r, &names, t));
-                        if !keep_title(r, &names, &title) {
+                        let alt = alt.filter(|t| !keep_title(r, &names, Some(t)));
+                        if !keep_title(r, &names, Some(&title)) {
                             self.library
                                 .insert(r.id.clone(), title_words(&r.title) + &title_words(&title));
                             res.suggestion.title = Some(title);
                             res.suggestion.alternate = alt;
                         } else {
-                            res.title_gap = Some(
-                                "Title · Kept the current title to preserve its landmarks.".into(),
-                            );
+                            res.title_gap = Some(KEPT.into());
                         }
                     }
                     TitleDecision::Reject(reason) => {

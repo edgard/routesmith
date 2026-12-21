@@ -82,7 +82,7 @@ Both choices stayed the same on the two shorter rides. The third primary reverse
 
 ## Short local rides
 
-For rides under 30 km, the title search includes neighbourhoods, bridges, castles, viewpoints and named water features in the same approximate map cells. Compact features get priority when their map bounds come within 250 m of a recorded point. The diagonal limit is a quarter of the ride distance, clamped to 750 m through 3 km. Enclosing parks and other large areas serve as fallbacks. A bounding box can overstate proximity and can never supply a stop.
+In version 4, the title search for rides under 30 km included neighbourhoods, bridges, castles, viewpoints and named water features in the same approximate map cells. Compact features get priority when their map bounds come within 250 m of a recorded point. The diagonal limit is a quarter of the ride distance, clamped to 750 m through 3 km. Enclosing parks and other large areas serve as fallbacks. A bounding box can overstate proximity and can never supply a stop.
 
 An exact whole-name match in the existing title gives a verified local name extra weight. This comparison stays on the device. Rides of 30 km or more keep the previous ranking. The next explicit title review refreshes older evidence.
 
@@ -105,7 +105,7 @@ The ignored `analysis::remote::tests::trial::urban_trial` test reads the active 
 Build the test executable with `cargo test --frozen --release -p routesmith-application --lib --no-run`. Run the resulting executable with `--ignored --exact analysis::remote::tests::trial::urban_trial --nocapture`. The `TRIAL_MODE` variable selects the operation.
 
 - `maps` requests approximate map cells from public Overpass and public identifiers from Wikidata, saving missing responses by query digest. `verify` completes missing Wikidata files from existing maps.
-- `rank` uses only those local files and the library. Rebuild this executable for ranking changes.
+- `rank` uses only those local files and the library. `blind` clears the original title on a copy before selecting candidates, so the ranking has to rediscover each landmark. Both modes require cached Wikidata evidence for every shortlisted ID and make no AI requests. Rebuild this executable for ranking changes.
 - `paid` uses the listed, verified names from the ranking as the second element in each pair. It runs the three title stages against OpenAI with the saved model settings. Keep a separate unchanged copy of this executable for repeated paid comparisons. Replace it when the prompt, verification rules or generation code change. Keychain access belongs to that build. The paid test reports drafts and local retention decisions. Desktop conflict checks still run separately before edits.
 
 ### Five-ride replay
@@ -113,3 +113,13 @@ Build the test executable with `cargo test --frozen --release -p routesmith-appl
 The public Overpass requests needed longer timeouts and retries outside the app. NextGIS was used during diagnosis. The final replay used five public Overpass responses and Wikidata, and produced identical shortlists across two local builds. The pinned generator made 15 paid requests with 2,462 input and 497 output tokens. Three primary titles retained a landmark from the original and passed the local comparison. Two original pairs were kept, one because the draft reversed the order and one because a second feature was missing. The three primary choices and two eligible alternatives did not conflict with existing library titles or cached suggestions. History and the five original titles remained unchanged.
 
 The native suite passed 411 Rust test executions and 25 reporting tests. Ten Rust tests were ignored by default, including the opt-in trial. Application Clippy passed with warnings denied.
+
+### Version 6 geometry checks
+
+Both the map query and the local filter missed greens tagged `landuse=village_green`. Short rides now use edges and polygon interiors, including holes, to measure proximity. Bounds classify size only. Each cell can return 24 detailed features and 12 larger features. Missing local geometry gives no proximity credit. The search still checks at most 40 candidates with Wikidata. For multiple outlines or paths with the same public ID and name, it checks all available article links.
+
+Continuous track legs are sampled at about 25 m or closer, with at most 128 subdivisions per leg. Only features within 250 m qualify as local. Length within 100 m and proximity within 100 m of the furthest point on a loop affect ranking. Interpolation never establishes a stop. A separate line and polygon check found one feature 323 m away whose bounding box came within 93 m. The omitted green had about 3.37 km of track within 100 m on the longest ride.
+
+All five rides used fresh Overpass and Wikidata responses. The public map requests needed retries and longer timeouts outside the desktop. With original titles hidden, the first two names recovered both landmarks on the shortest and longest rides. With titles visible, two existing pairs were retained locally before AI access. The unchanged, authorized generator used the three remaining verified pairs. The three primary drafts matched the previous run. One alternate changed. The three primary and two alternate drafts cleared the library conflict check. No edits or History entries were made.
+
+The native suite passed 414 Rust test executions and 25 reporting tests. Ten Rust tests were ignored by default. Application Clippy passed with warnings denied. The opt-in ranking and blind replays passed separately.

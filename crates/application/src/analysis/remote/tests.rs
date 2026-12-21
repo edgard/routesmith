@@ -396,7 +396,7 @@ fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
     let data = json!({"elements":[
         {"type":"relation","tags":{"name":"Western Range","wikidata":"Q1","natural":"mountain_range"}},
         {"type":"way","tags":{"name":"Rzeka","wikidata":"Q2","waterway":"river"}},
-        {"type":"way","bounds":{"minlat":-51.012,"maxlat":-51.010,"minlon":-1.014,"maxlon":-1.011},"tags":{"name":"Park Miejski","wikidata":"Q3","leisure":"park"}},
+        {"type":"way","geometry":[{"lat":-51.012,"lon":-1.014},{"lat":-51.011,"lon":-1.011}],"bounds":{"minlat":-51.012,"maxlat":-51.010,"minlon":-1.014,"maxlon":-1.011},"tags":{"name":"Park Miejski","wikidata":"Q3","leisure":"park"}},
         {"type":"area","tags":{"name":"Góry","wikidata":"Q4","natural":"mountain_range"}}
     ]});
     let mut places = verified_names(
@@ -437,18 +437,20 @@ fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
 #[test]
 fn short_titles_prefer_nearby_features_to_enclosing_regions() {
     let mut r = track();
-    assert!(query(&r, true).contains("out tags bb"));
+    assert!(query(&r, true).contains("out geom 24"));
+    assert!(query(&r, true).contains("village_green"));
     assert!(query(&r, true).contains("neighbourhood"));
     assert!(!query(&r, false).contains("out tags"));
     let park = json!({"type":"relation","bounds":{"minlat":-51.1,"maxlat":-51.0,"minlon":-1.1,"maxlon":-1.0},
         "tags":{"name":"Regional Park","wikidata":"Q1","leisure":"nature_reserve"}});
-    let bridge = json!({"type":"way","bounds":{"minlat":-51.012,"maxlat":-51.011,"minlon":-1.014,"maxlon":-1.011},
+    let bridge = json!({"type":"way","geometry":[{"lat":-51.012,"lon":-1.014},{"lat":-51.011,"lon":-1.011}],"bounds":{"minlat":-51.012,"maxlat":-51.011,"minlon":-1.014,"maxlon":-1.011},
         "tags":{"name":"Stone Bridge","wikidata":"Q2","man_made":"bridge"}});
     let mut other = bridge.clone();
     other["tags"]["name"] = json!("Far Bridge");
     other["tags"]["wikidata"] = json!("Q3");
     other["bounds"]["minlat"] = json!(-51.006);
     other["bounds"]["maxlat"] = json!(-51.005);
+    other["geometry"] = json!([{"lat":-51.006,"lon":-1.014},{"lat":-51.005,"lon":-1.011}]);
     let mut reversed = other.clone();
     reversed["bounds"]["maxlat"] = json!(-51.008);
     let end = json!({"type":"count"});
@@ -869,7 +871,7 @@ mod trial;
 #[test]
 fn short_local_names_need_an_alias_or_matching_article_and_label() {
     let r = track();
-    let mut feature = json!({"type":"way","bounds":{"minlat":-51.012,"maxlat":-51.011,"minlon":-1.014,"maxlon":-1.011},
+    let mut feature = json!({"type":"way","geometry":[{"lat":-51.012,"lon":-1.014},{"lat":-51.011,"lon":-1.011}],"bounds":{"minlat":-51.012,"maxlat":-51.011,"minlon":-1.014,"maxlon":-1.011},
         "tags":{"name":"Old Bridge","man_made":"bridge","wikidata":"Q1","wikipedia":"en:Old Bridge in Town"}});
     let mut reply = json!({"entities":{"Q1":{"labels":{"en":{"value":"Old Bridge in Town"}},"sitelinks":{"enwiki":{"title":"Old Bridge in Town"}}}}});
     let found = |f: &Value, w: &Value| {
@@ -881,6 +883,11 @@ fn short_local_names_need_an_alias_or_matching_article_and_label() {
     feature["tags"]["name"] = json!("Old Bridge");
     feature["tags"]["wikipedia"] = json!("en:Another bridge");
     assert!(!found(&feature, &reply));
+    let mut road = feature.clone();
+    road["tags"]["wikipedia"] = json!("en:Old Bridge in Town");
+    let candidates = landmarks(&r, &json!({"elements":[feature,road]})).unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(verified_names(candidates, &reply).len(), 1);
     reply["entities"]["Q1"]["aliases"] = json!({"en":[{"value":"Old Bridge"}]});
     assert!(found(&feature, &reply));
     let node = json!({"type":"node","lat":-51.011111,"lon":-1.012345,"tags":feature["tags"]});
@@ -932,17 +939,30 @@ fn urban_turnaround_and_shared_start_use_track_geometry() {
         "Start Park"
     );
     assert_eq!(
-        title_names(&r, places, &BTreeMap::new(), true)[0],
+        title_names(&r, places.clone(), &BTreeMap::new(), true)[0],
         "End Park"
     );
+    let library = (0..3)
+        .map(|id| (id.to_string(), title_words("End Park")))
+        .collect();
+    places[0].fit.score = 4;
+    places[1].fit.score = 9;
+    assert_eq!(title_names(&r, places, &library, false)[0], "End Park");
     assert!(local_cells(&r).contains(&cell(&far)));
     assert!(local_cells(&r).len() <= SAMPLES);
-    assert!(query(&r, true).contains("out tags bb 24"));
+    assert!(query(&r, true).contains("out geom 24"));
     assert!(!query(&r, false).contains("out tags"));
     assert!(
         landmarks(
             &r,
-            &json!({"elements":vec![json!({"type":"way"});cell_limit(&r)+1]})
+            &json!({"elements":vec![json!({"type":"way"});CELL_LIMIT+1]})
+        )
+        .is_err()
+    );
+    assert!(
+        landmarks(
+            &r,
+            &json!({"elements":vec![json!({"type":"way","geometry":[]});cell_limit(&r)+1]})
         )
         .is_err()
     );
@@ -960,14 +980,14 @@ fn urban_drafts_should_improve_the_current_name() {
     let mut r = track();
     let names = vec!["River".to_owned(), "Old Bridge".to_owned()];
     r.title = "River & Old Bridge".into();
-    assert!(keep_title(&r, &names, "Old Bridge & River"));
+    assert!(keep_title(&r, &names, Some("Old Bridge & River")));
     r.title = "Old Bridge Spin".into();
-    assert!(keep_title(&r, &names, "River"));
-    assert!(!keep_title(&r, &names, "Old Bridge"));
+    assert!(keep_title(&r, &names, Some("River")));
+    assert!(!keep_title(&r, &names, Some("Old Bridge")));
     r.title = "Old Bridge".into();
-    assert!(keep_title(&r, &names, "Old Bridge & River"));
+    assert!(keep_title(&r, &names, Some("Old Bridge & River")));
     r.distance = 30.;
-    assert!(!keep_title(&r, &names, "River"));
+    assert!(!keep_title(&r, &names, Some("River")));
 }
 
 #[test]
@@ -980,9 +1000,6 @@ fn keeping_a_verified_pair_finishes_the_review_without_an_edit_or_retry() {
             "www.wikidata.org" => {
                 json_reply(json!({"entities":{"Q1":{"labels":{"en":{"value":"Town Park"}}}}}))
             }
-            "api.openai.com" => json_reply(
-                json!({"choices":[{"message":{"content":json!({"place":"Town Park","title":"Town Park","score":95}).to_string()}}]}),
-            ),
             _ => panic!(),
         }
     }
@@ -993,7 +1010,7 @@ fn keeping_a_verified_pair_finishes_the_review_without_an_edit_or_retry() {
         let response = service
             .fetch(&r, [true, false, false], &mut run, &|| false)
             .unwrap();
-        assert_eq!(run.requests, 3);
+        assert_eq!(run.requests, 0);
         assert!(response.suggestion.title.is_none() && response.suggestion.alternate.is_none());
         assert!(!response.deferred[0]);
         assert!(
@@ -1003,4 +1020,82 @@ fn keeping_a_verified_pair_finishes_the_review_without_an_edit_or_retry() {
                 .contains("Kept the current title")
         );
     });
+}
+
+#[test]
+fn actual_edges_exclude_empty_corners_and_include_sparse_crossings() {
+    let mut r = track();
+    let pt = |lat, lon| Point {
+        lat,
+        lon,
+        ele: None,
+    };
+    let mut area = json!({"type":"way","bounds":{"minlat":0.0,"maxlat":0.01,"minlon":0.0,"maxlon":0.01},
+      "geometry":[pt(0.,0.),pt(0.01,0.),pt(0.,0.01),pt(0.,0.)],
+      "tags":{"landuse":"village_green","name":"Town Green","wikidata":"Q8"}});
+    r.segments = vec![vec![pt(0.009, 0.009), pt(0.009, 0.008)]];
+    let find = |r: &Route, v: &Value| landmarks(r, &json!({"elements":[v]})).unwrap();
+    assert!(find(&r, &area).is_empty());
+    r.segments = vec![vec![pt(0.003, 0.003), pt(0.003, 0.004)]];
+    let hit = find(&r, &area);
+    assert_eq!(hit[0].1.kind, Kind::Local);
+    assert!(hit[0].1.fit.near_start);
+    assert!(hit[0].1.point.is_none());
+    area["geometry"] = json!([pt(0., 0.), pt(0.01, 0.01)]);
+    r.segments = vec![vec![pt(0., 0.01), pt(0.01, 0.)]];
+    let hit = find(&r, &area);
+    assert_eq!(hit[0].1.fit.score, 2);
+    r.segments = vec![vec![pt(0., 0.01)], vec![pt(0.01, 0.)]];
+    assert!(find(&r, &area).is_empty());
+    r.segments = vec![vec![pt(0., 0.), pt(0.01, 0.01)]];
+    for invalid in [
+        Value::Null,
+        json!([pt(0., 0.)]),
+        json!([pt(0., 0.), pt(91., 0.)]),
+        json!([pt(0., 0.), null, pt(0.01, 0.01)]),
+    ] {
+        area["geometry"] = invalid;
+        assert!(find(&r, &area).is_empty());
+    }
+}
+
+#[test]
+fn local_boundaries_handle_split_rings_and_islands() {
+    let mut r = track();
+    let pt = |lat, lon| Point {
+        lat,
+        lon,
+        ele: None,
+    };
+    let mut lake = json!({"type":"relation","bounds":{"minlat":-0.009,"maxlat":0.009,"minlon":-0.009,"maxlon":0.009},"members":[
+        {"type":"way","role":"outer","geometry":[pt(-0.009,-0.009),pt(-0.009,0.009),pt(0.009,0.009)]},
+        {"type":"way","role":"outer","geometry":[pt(-0.009,-0.009),pt(0.009,-0.009),pt(0.009,0.009)]},
+        {"type":"way","role":"inner","geometry":[pt(-0.004,-0.004),pt(0.004,-0.004),pt(0.004,0.004),pt(-0.004,0.004),pt(-0.004,-0.004)]}
+    ],"tags":{"type":"multipolygon","water":"lake","name":"Lake","wikidata":"Q8"}});
+    r.segments = vec![vec![pt(0., 0.), pt(0., 0.001)]];
+    assert!(geometry::local_fit(&r, &lake, None).is_none());
+    r.segments = vec![vec![pt(0., 0.006), pt(0.001, 0.006)]];
+    assert_eq!(geometry::local_fit(&r, &lake, None).unwrap().1.score, 2);
+    lake["members"][1]["geometry"][0] = json!(pt(-0.007, -0.009));
+    assert!(geometry::local_fit(&r, &lake, None).is_none());
+}
+
+#[test]
+fn sparse_local_points_distinguish_crossings_from_gaps_and_distant_turns() {
+    let mut r = track();
+    let start = point(-51.);
+    let end = point(-51.03);
+    let park = |r: &Route, lat| {
+        let data = json!({"elements":[{"type":"node","lat":lat,"lon":start.lon,
+            "tags":{"name":"Town Park","wikidata":"Q8","leisure":"park"}}]});
+        landmarks(r, &data).unwrap()
+    };
+    r.segments = vec![vec![start.clone(), end.clone()]];
+    assert_eq!(park(&r, -51.015)[0].1.fit.score, 2);
+    assert_eq!(park(&r, -51.0303)[0].1.fit.score, 2);
+    r.segments[0].push(start.clone());
+    assert_eq!(park(&r, -51.0303)[0].1.fit.score, 7);
+    assert_eq!(park(&r, -51.0315)[0].1.fit.score, 0);
+    r.segments = vec![vec![start.clone()], vec![end]];
+    assert!(park(&r, -51.015).is_empty());
 }

@@ -9,7 +9,10 @@ fn urban_trial() {
     };
     let dir = std::path::PathBuf::from(folder);
     let mode = std::env::var("TRIAL_MODE").unwrap();
-    assert!(matches!(mode.as_str(), "maps" | "rank" | "paid" | "verify"));
+    assert!(matches!(
+        mode.as_str(),
+        "maps" | "rank" | "blind" | "paid" | "verify"
+    ));
     let data: Vec<(String, Vec<String>)> = serde_json::from_reader(std::io::stdin()).unwrap();
     assert!((1..=5).contains(&data.len()));
     assert!(dir.is_absolute());
@@ -34,7 +37,11 @@ fn urban_trial() {
         service.ai = None;
         for (original, mut choices) in data {
             let mut matching = inventory.routes.iter().filter(|r| r.title == original);
-            let r = matching.next().expect("No matching route");
+            let mut route = matching.next().expect("No matching route").clone();
+            if mode == "blind" {
+                route.title.clear();
+            }
+            let r = &route;
             assert!(matching.next().is_none(), "Route title is ambiguous");
             assert!(r.distance < SHORT_KM);
             let query = query(r, true);
@@ -81,11 +88,19 @@ fn urban_trial() {
                     &service.library,
                     shared_start(r, &inventory.routes),
                 );
-                println!("rank {km} {}", json!(choices));
+                println!(
+                    "{mode} {km} {} keep={}",
+                    json!(choices),
+                    keep_title(r, &choices, None)
+                );
                 continue;
             }
             assert!(!choices.is_empty() && choices.len() <= 3);
             assert!(choices.iter().all(|n| places.iter().any(|p| p.name == *n)));
+            if keep_title(r, &choices, None) {
+                println!("keep {km}");
+                continue;
+            }
             if service.ai.is_none() {
                 assert!(vault::check_credential(&account, "ai", &prefs.ai).unwrap());
                 service.ai = vault::load_provider_key(&account, "ai", &prefs.ai).unwrap();
@@ -96,10 +111,10 @@ fn urban_trial() {
             .unwrap();
             match answer {
                 TitleDecision::Suggest(t, a) => {
-                    let keep = keep_title(r, &choices, &t);
+                    let keep = keep_title(r, &choices, Some(&t));
                     let alternative = a
                         .as_ref()
-                        .is_some_and(|s| !keep && !keep_title(r, &choices, s));
+                        .is_some_and(|s| !keep && !keep_title(r, &choices, Some(s)));
                     println!(
                         "draft {km} {} keep={keep} alternate={alternative}",
                         json!([t, a])
