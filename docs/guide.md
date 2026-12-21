@@ -13,7 +13,9 @@
 4. Select one or more active routes and choose **Update**. **Select all matching routes** uses your current filter. Choose titles, descriptions and stops for this run, then **Review before applying** or **Apply automatically**. Inspect the location and price disclosure before starting. **Review** lets you select individual fields or an alternate title. Keeping a title, skipping a ride or leaving the queue submits no change. An approval expires if its account, evidence, candidates or policy changes.
 5. In **History**, inspect verified changes and any outstanding decisions. Restore an eligible field from its original run. Already verified portions of a stopped restore stay applied. Use **Check status** for uncertain changes before resuming or ending remaining work. A permanently deleted route has no restore operation.
 
-![Map and elevation profile in the offline library](screenshots/map.png)
+![Sample routes over the street map in the native Library](screenshots/map.png)
+
+[Map data © OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The offline preview shows these sample tracks without loading streets.
 
 **Track unavailable** means Routesmith could load the route but could not verify its track. If the route details and GPX disagree, Routesmith checks that route once more during refresh. You can still browse and organize it. Use **Refresh** to check again before editing, restoring, exporting or removing it as a duplicate. **Reconnect** is only for sign-in problems.
 

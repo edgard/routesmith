@@ -1,5 +1,5 @@
 {
-  "base": "7d3979b28c1e4f7621cb5a5108e165bec469854a",
+  "base": "457531020f1f1de8ace2969bd0ad4825b51703d0",
   "macOS": "27.3",
   "build": "26C62",
   "arch": "arm64",
@@ -14,7 +14,7 @@
     "27.3"
   ],
   "sha256": {
-    "target/release/routesmith-native-preview": "a410b3f44b012fde78c813d01164803078fe0c6cba829515b4b4b085a27a128b",
+    "target/release/routesmith-native-preview": "e500517bfb013b1eb3658ec623a3a5d6c6fc7519cb10d9fdf580ef94b1579175",
     "target/capture": "5210c0aca3bbc6b9668a2c3cb3690a4f3c81e73c389eb9f6af7b395fab44186f",
     "Cargo.lock": "b44fa0d878071097f6f3dc10e9d5eec12e0e65239c3b41c21ed3cbff15e3b5b8"
   },

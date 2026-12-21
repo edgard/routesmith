@@ -1,17 +1,17 @@
-native 51d47c9eac71d100fee12f136d39e419bbad56cef56a1a3c5fd13170275aaebc {'routesmith-native': 'cf22a287f540199d59e76a2aad5c26ae1e01cd07fca6b975f53009802a0ed6fc', 'routesmith-worker': 'f1769ef9580dc4166139ae4f7d4c3eeafdda9abd321760917bf5362968cbc88a'}
-Verified worker handoff, stale registration refusal and no window or database
 Found Connect Komoot
+Found All routes, 9
+Found All routes, 9
+Found Retry
+Found Retry
+Found All routes, 9
+Verified map header and expanded fallback, shared opt-out and return
+native 5f12b45a72d7f4fac931f08f5d212c6c5ea12af7dc0e5ee6677212c8aca3fee1 {'routesmith-native': 'b0544fca612677e98c3cf9bdb18f757d3eb3a1da6e91325b2dfd373de3de0103', 'routesmith-worker': 'f1769ef9580dc4166139ae4f7d4c3eeafdda9abd321760917bf5362968cbc88a'}
+Verified worker handoff, stale registration refusal and no window or database
 Repeated launches restored one original window
 Concurrent relaunch acquired the same profile exactly once after exit
-Found All routes, 9
-Found All routes, 9
 saved unchanged
-Found Retry
 locked unchanged
-Found Retry
 damaged unchanged
-Found All routes, 9
-Verified expanded map fallback and street map opt-out
 Found All routes, 9
 Unavailable vault reported
 Inspected and cancelled Edit provider
@@ -28,7 +28,6 @@ Missing session distinguished from restricted access
 Restricted credential returned to Connections without a system prompt
 Only temporary refresh progress changed
 Verified native save, Preview isolation, native restart, removal and cleanup
-
 Found Refresh
 Found Refresh
 Found Favorite Lakeside gravel
@@ -38,9 +37,7 @@ Verified native Refresh
 Verified native Favorite Lakeside gravel
 test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.16s
-
-
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s
 test recovery::authority::cancel_reopen_replacement_and_external_changes_never_authorize_a_send ... ok
 test recovery::authority::double_submit_during_edit_and_restore_consumes_each_token_once ... ok
 test recovery::authority::plans_enforce_the_confirmed_operation_and_selected_ids ... ok
@@ -65,19 +62,19 @@ Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-before original run b0b1953e-ee1c-4ab1-8dd4-b8e9b44fc100, unchanged, dispatches 0
+before original run 5c3b51b3-266a-48c7-aed2-1c19c3f7722c, unchanged, dispatches 0
 Interrupted accepted
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-accepted original run ac086efd-2403-44d4-be9c-61b95d3daae7, completed, dispatches 1
+accepted original run 02e936da-2e49-4670-b403-2b462f2f1e8a, completed, dispatches 1
 Interrupted verified
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-verified original run cd7030e0-a51d-47e3-a00e-8848c68dbfc5, completed, dispatches 1
+verified original run 37efe950-a27f-44ba-a384-3ec9329b7779, completed, dispatches 1
 ok
 test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
 Found Refresh
@@ -86,12 +83,12 @@ Verified native Refresh
 Verified native Refresh
 ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 61 filtered out; finished in 16.74s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 61 filtered out; finished in 16.39s
 Found All routes, 9
-Installed 1.0.0 11adc5e1013380c1a9b4c66895006261104b570643ebc358769abbfd16bed4d8
+Installed 1.0.0 46a55db3bfdd37a34d837ab6441273bef1fcf674e87364decba23aed5a6d7dd4
 Found Refresh
 Verified native Refresh
-Installed 1.1.0fc1 8bc5a749b08a53100208470b9af0938c3cb43ca554acfec788e4890cab8c3f30
+Installed 1.1.0fc1 21ba1f5da16a3bc70825f98662d28f8df0892a2655cba734c252ec4cdc3e9213
 Verified worker handoff, stale registration refusal and no window or database
 Found Unfavorite Lakeside gravel
 Verified native Unfavorite Lakeside gravel
@@ -100,3 +97,10 @@ Verified native Refresh
 Found Favorite Lakeside gravel
 Verified native Favorite Lakeside gravel
 Verified same-path native upgrade, unchanged records on open, favorite reversal and restart
+Both executables match the installed test archive
+Found All routes, 9
+Verified map header and expanded fallback, shared opt-out and return
+Verified cached tiles for header, expanded, collapsed, individual and duplicate maps
+Found All routes, 9
+Live tiles decoded in header and expanded native map on temporary sample data
+Visible OSM tiles cached in temporary profile: 49
