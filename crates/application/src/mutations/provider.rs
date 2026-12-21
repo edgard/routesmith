@@ -23,7 +23,7 @@ pub(super) enum Readback {
 pub(super) enum Submission {
     Remote(transport::Prepared),
     #[cfg(feature = "synthetic")]
-    Local(Request),
+    Local(Box<Request>),
 }
 
 pub(super) enum Ticket {
@@ -130,7 +130,7 @@ impl Dispatcher {
         match &self.0 {
             Readback::Connected(session) => req.prepare(session).map(Submission::Remote),
             #[cfg(feature = "synthetic")]
-            Readback::Offline(_) => Ok(Submission::Local(req)),
+            Readback::Offline(_) => Ok(Submission::Local(Box::new(req))),
         }
     }
 
@@ -139,7 +139,7 @@ impl Dispatcher {
             (Readback::Connected(_), Submission::Remote(req)) => req.submit().map(Ticket::Remote),
             #[cfg(feature = "synthetic")]
             (Readback::Offline(sandbox), Submission::Local(req)) => {
-                let receipt = sandbox.submit(req).unwrap_or(Receipt::Rejected);
+                let receipt = sandbox.submit(*req).unwrap_or(Receipt::Rejected);
                 #[cfg(test)]
                 if receipt == Receipt::Sent
                     && let Some(provider) = &sandbox.provider

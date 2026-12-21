@@ -363,3 +363,38 @@ fn update_excludes_new_arrivals_and_unselected_routes_even_with_deletion_permiss
     assert_eq!(snapshot(&app).preferences, before.preferences);
     Ok(())
 }
+
+#[test]
+fn plans_enforce_the_confirmed_operation_and_selected_ids() {
+    let (app, provider) = setup();
+    let s = snapshot(&app);
+    let mut route = s
+        .inventory
+        .routes
+        .iter()
+        .find(|r| r.id == "1000")
+        .unwrap()
+        .clone();
+    route.title = "Proposed title".into();
+    assert!(
+        mutations::prepare(&app.store, &s, "Review", vec![], vec![s.pairs[0].clone()]).is_err()
+    );
+    assert!(mutations::prepare(&app.store, &s, "Duplicates", vec![route.clone()], vec![]).is_err());
+    let usage = crate::Run {
+        id: "run".into(),
+        source: "Update".into(),
+        ..Default::default()
+    };
+    let mut request = crate::RouteUpdate {
+        ids: ["997".into()].into(),
+        fields: [true; 3],
+        automatic: true,
+    };
+    let prepare = |u: &crate::RouteUpdate| {
+        mutations::prepare_automatic(&app.store, &s, &usage, Some(u), vec![route.clone()], vec![])
+    };
+    assert!(prepare(&request).is_err());
+    request.ids.insert(route.id.clone());
+    assert!(prepare(&request).is_ok());
+    assert_eq!(provider.requests(), "");
+}

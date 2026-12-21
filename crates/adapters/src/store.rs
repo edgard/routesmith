@@ -3,7 +3,7 @@
 //! application writer. Recovery and local changes both require a writer guard.
 mod private;
 mod progress;
-pub use private::create_private_output;
+pub use private::write_private_output;
 mod schedule;
 #[cfg(test)]
 mod tests;

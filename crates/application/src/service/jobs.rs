@@ -196,10 +196,12 @@ impl Desktop {
         analysis::observe(&self.store, &writer, &s.account)?;
         Ok(r)
     }
+    #[cfg(any(test, feature = "synthetic"))]
     pub fn analyze(&self, scope: &Scope, send: impl Fn(Progress)) -> Result<Run> {
         let (writer, s) = self.exclusive(scope)?;
         self.run(&writer, s, "Analysis", None, send)
     }
+    #[cfg(any(test, feature = "synthetic"))]
     pub fn auto(&self, scope: &Scope, send: impl Fn(Progress)) -> Result<Run> {
         let (writer, s) = self.exclusive(scope)?;
         self.run(&writer, s, "Full Auto", None, send)
@@ -321,7 +323,9 @@ impl Job<'_> {
             !auto || prefs.titles || prefs.descriptions || prefs.stops,
             |u| u.fields.contains(&true),
         );
-        let removing = request.is_none() && auto && launch.policy.enabled;
+        let removing = launch.policy.enabled
+            && (usage.source == "Daily"
+                || cfg!(any(test, feature = "synthetic")) && usage.source == "Full Auto");
         if auto {
             // A crash can leave a verified operation with an unresolved run.
             // Wait for explicit readback before replacing the cached inventory.
@@ -422,9 +426,6 @@ impl Job<'_> {
         }
         if !auto || self.stopped() {
             return Ok(None);
-        }
-        if request.is_some_and(|u| changes.iter().any(|r| !u.ids.contains(&r.id))) {
-            return Err(STALE.into());
         }
         let rechecked = self.app.snapshot()?.ok_or(STALE)?;
         let removals = if removing && rechecked.policy == launch.policy {

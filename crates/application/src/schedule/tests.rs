@@ -1008,23 +1008,29 @@ fn daily_reopens_an_isolated_account_in_a_fresh_process() -> Result<()> {
             .lines()
             .any(|line| line.unwrap().ends_with("CLAIMED"))
     );
-    let desktop = app.reopen();
-    let current = desktop.snapshot()?.unwrap();
-    assert_eq!(current.organization, first.organization);
-    assert_eq!(current.inventory.routes, first.inventory.routes);
-    let scope = crate::Scope {
-        version: current.version,
-        account: current.account,
-    };
-    assert!(desktop.disconnect(&scope).is_err());
-    assert!(desktop.refresh(&scope, |_| {}).is_err());
-    desktop.revoke(&scope.account)?;
-    drop(desktop);
-    assert!(child.try_wait().unwrap().is_none());
-    child.stdin.take().unwrap().write_all(&[1]).unwrap();
+    let result = (|| -> Result<()> {
+        let desktop = app.reopen();
+        let current = desktop.snapshot()?.unwrap();
+        assert_eq!(current.organization, first.organization);
+        assert_eq!(current.inventory.routes, first.inventory.routes);
+        let scope = crate::Scope {
+            version: current.version,
+            account: current.account,
+        };
+        assert!(desktop.disconnect(&scope).is_err());
+        assert!(desktop.refresh(&scope, |_| {}).is_err());
+        desktop.revoke(&scope.account)?;
+        drop(desktop);
+        assert!(child.try_wait().unwrap().is_none());
+        child.stdin.take().unwrap().write_all(&[1]).unwrap();
+        Ok(())
+    })();
+    drop(child.stdin.take());
     let mut rest = String::new();
     output.read_to_string(&mut rest).unwrap();
-    assert!(child.wait().unwrap().success(), "{rest}");
+    let status = child.wait().unwrap();
+    result?;
+    assert!(status.success(), "{rest}");
     let reopened = state();
     assert_eq!(reopened.history.len(), 1);
     let run = &reopened.history[0];

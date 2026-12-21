@@ -308,8 +308,12 @@ pub fn prepare(
     desired: Vec<Route>,
     removals: Vec<Pair>,
 ) -> Result<(Plan, String)> {
-    if !matches!(source, "Review" | "Duplicates" | "Full Auto" | "Daily") {
-        return Err(STALE.into());
+    match source {
+        "Review" if !desired.is_empty() && removals.is_empty() => {}
+        "Duplicates" if desired.is_empty() && removals.len() == 1 => {}
+        #[cfg(any(test, feature = "synthetic"))]
+        "Full Auto" | "Daily" => {}
+        _ => return Err(STALE.into()),
     }
     prepare_plan(begin(store, s, source)?, s, None, desired, removals)
 }
@@ -328,7 +332,9 @@ pub(crate) fn prepare_automatic(
     if !plan.automatic
         || usage.id.is_empty()
         || (usage.source == "Update") != request.is_some()
-        || request.is_some_and(|u| !u.automatic || !removals.is_empty())
+        || request.is_some_and(|u| {
+            !u.automatic || !removals.is_empty() || desired.iter().any(|r| !u.ids.contains(&r.id))
+        })
     {
         return Err(STALE.into());
     }
@@ -345,9 +351,6 @@ fn prepare_plan(
     removals: Vec<Pair>,
 ) -> Result<(Plan, String)> {
     plan.journal.ensure_ready(&s.account)?;
-    if !plan.automatic && (removals.len() > 1 || !removals.is_empty() && !desired.is_empty()) {
-        return Err("Confirm one permanent removal separately from reversible edits.".into());
-    }
     if plan.automatic && !removals.is_empty() && !s.policy.enabled {
         return Err(STALE.into());
     }

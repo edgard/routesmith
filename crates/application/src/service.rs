@@ -19,7 +19,10 @@ use std::{path::Path, sync::Mutex};
 use uuid::Uuid;
 mod jobs;
 use jobs::Job;
+#[cfg(feature = "synthetic")]
 pub use jobs::scheduled_auto;
+#[cfg(not(feature = "synthetic"))]
+pub(crate) use jobs::scheduled_auto;
 
 type Result<T> = std::result::Result<T, String>;
 const STALE: &str = "The active account or library has changed. Reopen this view and try again.";

@@ -407,6 +407,7 @@ impl<'a> Remote<'a> {
         let client = Client::builder()
             .user_agent(&s.preferences.agent)
             .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(30))
             .no_proxy()
             .build()
