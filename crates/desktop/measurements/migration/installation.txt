@@ -1,4 +1,4 @@
-native 26890f19b197a31d8cd1c1cb882035d0fd4866170fedb6bcd4602706093786fe {'routesmith-native': 'f674d1f24fcdffd8637d643d70590446ad10ee4bf90c9c888be1a3c2c64fcef7', 'routesmith-worker': '6766b9c54966de3afbf2c2dd50f5a9f33b2132f065e47d8788617c7bfcfc6693'}
+native 51d47c9eac71d100fee12f136d39e419bbad56cef56a1a3c5fd13170275aaebc {'routesmith-native': 'cf22a287f540199d59e76a2aad5c26ae1e01cd07fca6b975f53009802a0ed6fc', 'routesmith-worker': 'f1769ef9580dc4166139ae4f7d4c3eeafdda9abd321760917bf5362968cbc88a'}
 Verified worker handoff, stale registration refusal and no window or database
 Found Connect Komoot
 Repeated launches restored one original window
@@ -10,6 +10,8 @@ Found Retry
 locked unchanged
 Found Retry
 damaged unchanged
+Found All routes, 9
+Verified expanded map fallback and street map opt-out
 Found All routes, 9
 Unavailable vault reported
 Inspected and cancelled Edit provider
@@ -36,11 +38,12 @@ Verified native Refresh
 Verified native Favorite Lakeside gravel
 test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.16s
 
 
 test recovery::authority::cancel_reopen_replacement_and_external_changes_never_authorize_a_send ... ok
 test recovery::authority::double_submit_during_edit_and_restore_consumes_each_token_once ... ok
+test recovery::authority::plans_enforce_the_confirmed_operation_and_selected_ids ... ok
 test recovery::authority::second_session_stops_after_two_and_retry_has_no_stale_progress ... ok
 test recovery::authority::selected_updates_reject_empty_archived_unknown_and_changed_targets_before_work ... ok
 test recovery::authority::update_accepts_missing_elevation_evidence_once_and_rejects_later_changes ... ok
@@ -62,19 +65,19 @@ Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-before original run ad25c9f2-a771-45d3-ab63-549a043b8a0d, unchanged, dispatches 0
+before original run b0b1953e-ee1c-4ab1-8dd4-b8e9b44fc100, unchanged, dispatches 0
 Interrupted accepted
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-accepted original run 96f417a7-f6ab-4633-896a-ed0f397527ea, completed, dispatches 1
+accepted original run ac086efd-2403-44d4-be9c-61b95d3daae7, completed, dispatches 1
 Interrupted verified
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-verified original run b9da1c87-bc60-47c0-8cf8-4dc49719b07a, completed, dispatches 1
+verified original run cd7030e0-a51d-47e3-a00e-8848c68dbfc5, completed, dispatches 1
 ok
 test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
 Found Refresh
@@ -83,12 +86,12 @@ Verified native Refresh
 Verified native Refresh
 ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 16.08s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 61 filtered out; finished in 16.74s
 Found All routes, 9
 Installed 1.0.0 11adc5e1013380c1a9b4c66895006261104b570643ebc358769abbfd16bed4d8
 Found Refresh
 Verified native Refresh
-Installed 1.1.0fc1 a93e6fa2fad3e8599cf63cd5f45ad54def9d56f47f076b41d9be0ac3ff7856a2
+Installed 1.1.0fc1 8bc5a749b08a53100208470b9af0938c3cb43ca554acfec788e4890cab8c3f30
 Verified worker handoff, stale registration refusal and no window or database
 Found Unfavorite Lakeside gravel
 Verified native Unfavorite Lakeside gravel
