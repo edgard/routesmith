@@ -345,7 +345,7 @@ fn landscapes_outrank_towns_and_never_supply_stops() {
     );
     assert_eq!(
         title_names(&r, places, &BTreeMap::new()),
-        ["River", "Park", "Range"]
+        ["Park", "Range", "River"]
     );
     assert!(
         landmarks(
@@ -395,7 +395,7 @@ fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
         {"type":"way","tags":{"name":"Park Miejski","wikidata":"Q3","leisure":"park"}},
         {"type":"area","tags":{"name":"Góry","wikidata":"Q4","natural":"mountain_range"}}
     ]});
-    let places = verified_names(
+    let mut places = verified_names(
         landmarks(&r, &data).unwrap(),
         &json!({"entities":{
             "Q1":{"labels":{"en":{"value":"Western Range"},"pl":{"value":"Góry Zachodnie"}}},
@@ -405,6 +405,11 @@ fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
         }}),
     );
     let library = BTreeMap::new();
+    places
+        .iter_mut()
+        .find(|p| p.name == "Rzeka")
+        .unwrap()
+        .articles = 6;
     let mut unlabelled = places.clone();
     for p in &mut unlabelled {
         p.languages.clear();
@@ -416,10 +421,42 @@ fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
     );
     r.distance = 160.;
     let names = title_names(&r, places, &library);
-    assert_eq!(names, ["Rzeka", "Park Miejski", "Góry"]);
+    assert_eq!(names, ["Rzeka", "Góry", "Park Miejski"]);
     assert!(title_problem("Rzeka & Western Range", &names).is_some());
     assert!(title_problem("Rzeka Ride", &names).is_some());
     assert!(title_problem("Rzeka & Góry", &names).is_none());
+}
+
+#[test]
+fn prominent_range_can_outweigh_repeated_river_cells_on_long_tours() {
+    let mut r = track();
+    r.distance = 180.;
+    let river = json!({"type":"way","tags":{"name":"Brook","waterway":"river","wikidata":"Q1"}});
+    let range =
+        json!({"type":"area","tags":{"name":"Alps","natural":"mountain_range","wikidata":"Q2"}});
+    let end = json!({"type":"count"});
+    let features = landmarks(
+        &r,
+        &json!({"elements":[river,range,end,river,end,river,end]}),
+    )
+    .unwrap();
+    let mut reply = json!({"entities":{
+        "Q1":{"labels":{"en":{"value":"Brook"}},"sitelinks":{"commonswiki":{"title":"Brook"},"enwiki":{"title":""}}},
+        "Q2":{"labels":{"en":{"value":"Alps"}}}
+    }});
+    let library = BTreeMap::new();
+    let places = verified_names(features.clone(), &reply);
+    assert_eq!(places[0].articles, 0);
+    assert_eq!(title_names(&r, places, &library), ["Brook", "Alps"]);
+    for site in WIKIPEDIAS.split('|') {
+        reply["entities"]["Q2"]["sitelinks"][site] = json!({"title":"Alps"});
+    }
+    let places = verified_names(features.clone(), &reply);
+    assert_eq!(title_names(&r, places.clone(), &library), ["Alps", "Brook"]);
+    r.distance = 14.;
+    assert_eq!(title_names(&r, places, &library), ["Brook"]);
+    reply["entities"]["Q2"]["labels"]["en"]["value"] = json!("Other");
+    assert_eq!(verified_names(features, &reply).len(), 1);
 }
 
 #[test]
@@ -510,6 +547,9 @@ fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_st
                 json_reply(json!({"elements":nodes}))
             }
             "www.wikidata.org" => {
+                let params = request.url().query_pairs().collect::<BTreeMap<_, _>>();
+                assert_eq!(params["props"], "labels|sitelinks");
+                assert_eq!(params["sitefilter"], WIKIPEDIAS);
                 let ids = request
                     .url()
                     .query_pairs()

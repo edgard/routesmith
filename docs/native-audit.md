@@ -69,3 +69,13 @@ The offline suite passed 404 Rust test executions and 25 reporting tests, with n
 Four separate title-only reviews in the rebuilt native app each returned two choices. The saved title version and check time matched the new analysis for every route. Three reviews used NextGIS and the fourth used the primary map provider. All four credited Wikidata. History recorded 12 AI requests, 2,045 input tokens, 480 output tokens, no skipped fields and no edits.
 
 The mixed-language pair disappeared. Three primary titles changed and one stayed the same. Two primary titles still shared a feature. The shortest ride still received a broad park name and the longest lost a distinctive range from its first choice. These runs demonstrate the ranking tradeoffs on four rides. They do not establish an overall improvement in title quality.
+
+## Geographic prominence
+
+The ranking gives national parks extra weight from 30 km and mountain ranges extra weight from 100 km. For natural features it also counts Wikipedia editions linked by [Wikidata](https://www.wikidata.org/w/api.php?action=help&modules=wbgetentities) in the same six languages used for label checks. The bonus is capped at two points under 30 km, four under 100 km and six thereafter. This estimates recognizability and can favor features documented in those languages. It uses the existing public ID request. An article cannot substitute for a verified name or prove a visit.
+
+Offline checks passed 405 Rust test executions and 25 reporting tests, with nine Rust tests ignored by default. Application Clippy passed with warnings denied.
+
+Four new title-only reviews on the same rides returned two choices each in the native comparison dialog. Evidence version 3 and the check timestamps matched all four History entries. All four credited NextGIS and Wikidata. History recorded 12 AI requests, 2,020 input tokens, 453 output tokens, no skipped fields and no edits.
+
+Both choices stayed the same on the two shorter rides. The third primary reversed the same pair of rivers and the alternate paired a different river with the same forest. The longest primary restored the river and mountain range pairing. The previous run for that ride used the primary map provider, so differences in available features and model output could also have affected the result.
