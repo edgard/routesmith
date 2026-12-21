@@ -242,7 +242,7 @@ fn installed_reopen(owner: &Desktop, phase: &str) -> Test {
         .arg("-B")
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../prototypes/gpui/bench/candidate.py"
+            "/../../crates/desktop/bench/candidate.py"
         ))
         .arg("--handoff")
         .arg(&home)

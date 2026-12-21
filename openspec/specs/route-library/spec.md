@@ -135,12 +135,12 @@ List, Grid and Map SHALL share the same collection, search, filters, order and e
 - **THEN** the rider can still inspect known details and accessible itinerary information, with missing evidence identified and no invented trace or profile
 
 ### Requirement: Explicit selection and bulk actions
-Selection SHALL start empty. List and Grid SHALL support individual checkboxes, select all matching routes, an indeterminate state and clear selection. The action bar SHALL identify the selection count and offer Tag, Move, Archive or Restore, and Export GPX for that selection. No filtered-out or merely focused route SHALL receive a bulk action.
+Selection SHALL start empty. List and Grid SHALL support individual checkboxes, select all matching routes, an indeterminate state and clear selection. The action bar SHALL identify the selection count and offer Tag, Move, Archive or Restore, Export GPX and, for active routes, Update for that selection. No filtered-out or merely focused route SHALL receive a bulk action.
 
 #### Scenario: Idle and selected footers
 - **WHEN** the library has no selection
-- **THEN** the footer shows last successful refresh or its absence and, in active views, Analyze routes and an available review queue with the current count or a clearly labeled full queue link from filtered views
-- **AND** selection replaces these actions with the bulk controls, clearing restores the idle state and Archive scopes never offer maintenance
+- **THEN** the footer shows last successful refresh or its absence and, in active views, an available review queue with the current count or a clearly labeled full queue link from filtered views
+- **AND** selection offers Update alongside local bulk controls, clearing restores the idle state and Archive scopes never offer maintenance
 
 #### Scenario: Narrow after selecting
 - **WHEN** the rider selects multiple routes, reorders them, switches views and filters out one
@@ -153,7 +153,7 @@ Selection SHALL start empty. List and Grid SHALL support individual checkboxes, 
 - **AND** an empty selection exposes no enabled bulk change
 
 ### Requirement: Reversible local Archive
-The app SHALL confirm the affected count and local scope before archiving or restoring routes. Archive SHALL leave Komoot, history and organization intact. Archived routes SHALL be excluded from Review, Full Auto, daily edits and duplicate removal. Restore SHALL return routes to active membership without initiating maintenance.
+The app SHALL confirm the affected count and local scope before archiving or restoring routes. Archive SHALL leave Komoot, history and organization intact. Archived routes SHALL be excluded from Review, Update, daily edits and duplicate removal. Restore SHALL return routes to active membership without initiating maintenance.
 
 #### Scenario: Archive selected routes
 - **WHEN** a rider confirms Archive for a favorite in a folder with multiple tags
@@ -226,3 +226,15 @@ Library SHALL remain navigable during refresh and scrolling, filtering, sorting 
 #### Scenario: Change filters during refresh
 - **WHEN** a rider searches, changes sort, selects all matches and switches views as a 10,000-route account refreshes
 - **THEN** the current query wins, totals cover all matches, selection contains only still-matching originally selected IDs and no offscreen row is omitted solely because of rendering limits
+
+### Requirement: Update selected routes
+The Library SHALL offer the same Update dialog for one or many explicitly selected active routes. Select all SHALL include only current matches. No selection, Archive, focus or map visibility alone MUST authorize a change.
+
+#### Scenario: Freeze a filtered selection
+- **WHEN** a rider selects all matching routes and opens Update
+- **THEN** the account and count reflect those exact IDs and later arrivals cannot join the run
+- **AND** cancellation preserves the selection without starting requests or changes
+
+#### Scenario: Reject changed scope
+- **WHEN** the current account, selection or snapshot changes before confirmation or a selected route changes or disappears during discovery
+- **THEN** Update stops before paid work or writes and requires a fresh decision

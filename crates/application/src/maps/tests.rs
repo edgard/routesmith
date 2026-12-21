@@ -1,6 +1,6 @@
 use super::*;
 
-const PNG: &[u8] = include_bytes!("../../../../src-tauri/icons/32x32.png");
+const PNG: &[u8] = include_bytes!("tile.png");
 const NORTH: [u32; 3] = [2, 1, 0];
 const SOUTH: [u32; 3] = [2, 1, 3];
 

@@ -265,6 +265,42 @@ fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
     }
 }
 #[test]
+fn title_coverage_distinguishes_empty_from_failed_map_lookups_without_requesting_ai() {
+    for (transport, expected) in [
+        (
+            (|_| {
+                Ok(Reply {
+                    status: 403,
+                    retry: None,
+                    body: vec![],
+                })
+            }) as Transport,
+            "lookup failed",
+        ),
+        (
+            |_| {
+                Ok(Reply {
+                    status: 200,
+                    retry: None,
+                    body: br#"{"elements":[]}"#.to_vec(),
+                })
+            },
+            "No verified place names",
+        ),
+    ] {
+        exercise(&Preferences::default(), transport, |service, _| {
+            let mut run = Run::default();
+            let response = service
+                .fetch(&track(), [true, false, false], &mut run, &|| false)
+                .unwrap();
+            assert!(response.title_gap.unwrap().contains(expected));
+            assert!(response.deferred[0]);
+            assert_eq!(run.requests, 0);
+        });
+    }
+}
+
+#[test]
 fn stop_during_pacing_write_prevents_transmission_and_charges() {
     exercise(
         &Preferences::default(),

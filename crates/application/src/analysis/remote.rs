@@ -588,15 +588,13 @@ impl Source for Remote<'_> {
             return Ok(res);
         }
         let p = self.prefs;
-        if due[0] && self.ai.is_none() {
-            self.ai = Some(vault::load_provider_key(self.account, "ai", &p.ai)?.ok_or(KEY)?);
-        }
         if due[1] {
             res.suggestion.description = describe(r, p.imperial);
             res.deferred[1] = res.suggestion.description.is_none();
         }
         let mut attribution = vec!["Recorded route · Komoot"];
         if due[0] || due[2] {
+            let mut lookup_failed = false;
             let mut places = match self.places(r, stop) {
                 Ok((places, fallback)) => {
                     attribution.push("© OpenStreetMap contributors · Wikidata");
@@ -605,7 +603,9 @@ impl Source for Remote<'_> {
                     }
                     places
                 }
+                Err(_) if stop() => return Err(CANCEL.into()),
                 Err(_) => {
+                    lookup_failed = true;
                     res.deferred[2] = due[2];
                     vec![]
                 }
@@ -653,7 +653,12 @@ impl Source for Remote<'_> {
                                 break;
                             }
                         }
+                    } else {
+                        lookup_failed = true;
                     }
+                }
+                if stop() {
+                    return Err(CANCEL.into());
                 }
                 let names = places
                     .into_iter()
@@ -663,6 +668,10 @@ impl Source for Remote<'_> {
                     .take(12)
                     .collect::<Vec<_>>();
                 if let Some((title, alt)) = titles(&facts(r, &names), |task, data, is_analyst| {
+                    if self.ai.is_none() {
+                        self.ai =
+                            Some(vault::load_provider_key(self.account, "ai", &p.ai)?.ok_or(KEY)?);
+                    }
                     self.ask(task, data, is_analyst, run, stop)
                 })? {
                     res.suggestion.title = Some(title);
@@ -670,7 +679,11 @@ impl Source for Remote<'_> {
                 } else {
                     res.deferred[0] = true;
                     if names.is_empty() {
-                        res.title_gap = Some("Title · No verified place names were available. No AI request was made for this route.");
+                        res.title_gap = Some(if lookup_failed {
+                            "Title · Place lookup failed. Try again later. No AI request was made for this route."
+                        } else {
+                            "Title · No verified place names were available. No AI request was made for this route."
+                        });
                     }
                 }
             }

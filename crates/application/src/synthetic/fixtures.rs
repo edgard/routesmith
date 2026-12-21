@@ -1,4 +1,4 @@
-//! Shared offline inputs for comparing the two desktop shells.
+//! Offline desktop fixtures for repeatable workflow and performance checks.
 use super::{ID, climb_m, organization, track_km};
 use crate::{Desktop, maintenance::Journal};
 use routesmith_adapters::store::Record;
@@ -73,7 +73,7 @@ impl Desktop {
     }
 }
 
-// ui/e2e/fixtures.ts, mode "large". The original takes every fifth point
+// The large fixture takes every fifth point
 // of a 61-sample track. Quantize after applying the longitude offset so
 // platform-specific last bits of trigonometry cannot change the fixture.
 fn route(i: usize, count: usize) -> Route {

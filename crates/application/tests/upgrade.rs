@@ -89,7 +89,7 @@ fn desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_w
             .arg("-B")
             .arg(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../prototypes/gpui/bench/candidate.py"
+                "/../../crates/desktop/bench/candidate.py"
             ))
             .arg("--roundtrip")
             .arg(&home)

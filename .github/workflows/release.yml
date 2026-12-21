@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       publish:
-        description: Publish the tested installers and sign their checksums publicly with Sigstore
+        description: Publish the native Apple silicon archive and sign their checksums publicly with Sigstore
         required: true
         type: boolean
         default: false
@@ -31,17 +31,31 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-      - name: Check the requested version and publication scope
+      - name: Match the native workspace version
         id: version
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           PUBLISH: ${{ inputs.publish }}
         run: |
-          node scripts/ci/release.mjs plan
-          if [[ "$PUBLISH" == true ]]; then test -s "docs/releases/$RELEASE_TAG.md"; fi
+          python3 - <<'PYTHON'
+          import os, re, tomllib
+          from pathlib import Path
+          version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version)
+          tag = "v" + version
+          if os.environ["RELEASE_TAG"] != tag:
+              raise SystemExit("Tag must match the workspace version")
+          if os.environ["PUBLISH"] == "true":
+              if os.environ["GITHUB_REPOSITORY"] != "edgard/routesmith" or os.environ["GITHUB_REF"] != "refs/heads/master":
+                  raise SystemExit("Publish only from upstream master")
+              assert Path(f"docs/releases/{tag}.md").stat().st_size
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"tag={tag}", file=out)
+              print("prerelease=" + str("-rc." in tag).lower(), file=out)
+          PYTHON
+      - name: Verify native qualification for this source
+        if: inputs.publish
+        run: python3 -B crates/desktop/bench/qualification.py crates/desktop/measurements/migration --release
       - name: Require an existing tag on this commit before a publishing run
         if: inputs.publish
         env:
@@ -50,15 +64,63 @@ jobs:
 
   verify:
     needs: plan
-    # The reusable workflow declares OIDC only on its branch-signing job.
-    # That job skips dispatches. Its other jobs keep contents-read alone.
-    permissions:
-      contents: read
-      id-token: write
     uses: ./.github/workflows/package.yml
 
-  publish:
+  sign:
     needs: [plan, verify]
+    if: inputs.publish && github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
+    environment: desktop-release
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build before loading signing material
+        run: |
+          test "$(uname -m)" = arm64
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          make setup build
+      - name: Sign and notarize the native Mac package
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY_BASE64: ${{ secrets.MAC_NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MAC_NOTARY_ISSUER }}
+          ROUTESMITH_SIGN_IDENTITY: ${{ vars.MAC_SIGN_IDENTITY }}
+          ROUTESMITH_NOTARY_PROFILE: routesmith-release
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          keychain="$dir/release.keychain-db"
+          trap 'security delete-keychain "$keychain" || true; rm -rf "$dir"' EXIT
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          printf '%s' "$CERTIFICATE_BASE64" | base64 -D > "$dir/developer.p12"
+          security import "$dir/developer.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+          printf '%s' "$NOTARY_KEY_BASE64" | base64 -D > "$dir/AuthKey.p8"
+          xcrun notarytool store-credentials "$ROUTESMITH_NOTARY_PROFILE" --key "$dir/AuthKey.p8" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+          unset CERTIFICATE_BASE64 CERTIFICATE_PASSWORD NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER
+          CARGO_NET_OFFLINE=true python3 -B crates/desktop/package.py --distribution
+          cd target/distribution
+          shasum -a 256 Routesmith_*_arm64.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Routesmith-distribution-${{ github.sha }}
+          path: target/distribution/*
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, sign]
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.publish &&
       github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
@@ -76,22 +138,15 @@ jobs:
       # distributed binaries in the job with publication permissions.
       - uses: actions/download-artifact@v8
         with:
-          pattern: Routesmith-connected-unsigned-*-${{ github.sha }}
-          merge-multiple: true
+          name: Routesmith-distribution-${{ github.sha }}
           path: installers
           digest-mismatch: error
-      - uses: actions/download-artifact@v8
-        with:
-          name: Routesmith-checksums-${{ github.sha }}
-          path: installers
-          digest-mismatch: error
-      - name: Check exact filenames and installed bytes
+      - name: Verify the exact notarized archive
         working-directory: installers
         run: |
           set -euo pipefail
-          test "$(find . -mindepth 1 | wc -l)" -eq 4
-          sha256sum "Routesmith_${TAG#v}_amd64.deb" "Routesmith_${TAG#v}_universal.dmg" \
-            "Routesmith_${TAG#v}_x64-setup.exe" | cmp - SHA256SUMS
+          test "$(find . -mindepth 1 | wc -l)" -eq 2
+          sha256sum "Routesmith_${TAG#v}_arm64.zip" | cmp - SHA256SUMS
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
       - name: Sign and verify the checksum manifest with GitHub OIDC
         working-directory: installers
@@ -126,7 +181,7 @@ jobs:
           gh release create "$TAG" --verify-tag --draft --prerelease="$PRERELEASE" \
             --title "Routesmith $TAG" --target "$GITHUB_SHA" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            installers/*.deb installers/*.dmg installers/*.exe installers/SHA256SUMS installers/SHA256SUMS.sigstore.json
+            installers/*.zip installers/SHA256SUMS installers/SHA256SUMS.sigstore.json
           gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded"
           diff --recursive --brief installers "$RUNNER_TEMP/uploaded"
           verify_release_tag

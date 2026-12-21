@@ -1,5 +1,5 @@
 //! Native per-user registrations. Never pass account data, keys, destinations
-//! or paths selected by the webview to the scheduler.
+//! or paths selected by the UI to the scheduler.
 use super::{Host, REPAIR, Registration, Result, Schedule, UNAVAILABLE};
 use std::{
     path::Path,

@@ -249,8 +249,23 @@ pub fn check_credential(account: &str, service: &str, endpoint: &str) -> Result<
         _ => provider_entry(account, service, endpoint)?,
     };
     #[cfg(target_os = "macos")]
-    let _guard = macos::ACCESS.lock().map_err(|_| LOCKED)?;
+    return check_access(&entry);
+    #[cfg(not(target_os = "macos"))]
     Ok(entry.read()?.is_some())
+}
+
+#[cfg(target_os = "macos")]
+fn check_access(entry: &impl Credential) -> Result<bool, String> {
+    {
+        let _guard = macos::ACCESS.lock().map_err(|_| LOCKED)?;
+        if entry.read()?.is_none() {
+            return Ok(false);
+        }
+    }
+    // Allow Once covers only the check. Verify the same access Update will use.
+    macos::quiet(|| entry.read()).map(|value| value.is_some()).map_err(|_| {
+        "Keychain allowed this check only. Update needs access without a prompt. Your saved credential is unchanged.".into()
+    })
 }
 
 pub fn load_provider_key(
@@ -375,6 +390,34 @@ mod tests {
         }
         erase(&entry).unwrap();
         assert!(entry.read().unwrap().is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn one_time_access_is_not_reported_as_ready_for_update() {
+        struct Once(std::cell::Cell<bool>);
+        impl Credential for Once {
+            fn read(&self) -> Result<Option<String>, String> {
+                if self.0.replace(false) {
+                    Ok(Some("fixture".into()))
+                } else {
+                    Err(LOCKED.into())
+                }
+            }
+            fn write(&self, _: &str) -> Result<(), String> {
+                panic!("read only")
+            }
+            fn remove(&self) -> Result<(), String> {
+                panic!("read only")
+            }
+        }
+        let entry = Once(std::cell::Cell::new(true));
+        assert!(
+            check_access(&entry)
+                .unwrap_err()
+                .contains("without a prompt")
+        );
+        assert_eq!(check_access(&entry).unwrap_err(), LOCKED);
     }
 
     #[test]

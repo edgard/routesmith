@@ -50,10 +50,10 @@ The system MUST record each mutation durably before sending it, link actual veri
 #### Scenario: Check an existing request without initiating a write
 - **WHEN** the same signed-in rider opens an unresolved run and chooses Check status
 - **THEN** Check status SHALL permit independent readback and reconciliation of the original request without preparing, resending or authorizing any remote change
-- **AND** Refresh and Analyze SHALL preserve prior field ownership and analysis evidence on affected routes until the operation is resolved
+- **AND** Refresh and Update SHALL preserve prior field ownership and analysis evidence on affected routes until the operation is resolved
 
 #### Scenario: Local recording fails after starting an automatic run
-- **WHEN** a Full Auto or Daily operation fails after registering its batch or after verifying a change
+- **WHEN** an automatic Update or Daily operation fails after registering its batch or after verifying a change
 - **THEN** History SHALL keep the original run, outstanding evidence, verified changes and restore eligibility, counting its requests and estimated cost once
 - **AND** the app SHALL distinguish an unresolved remote operation from a local failure after verification
 
@@ -108,16 +108,16 @@ The system MUST record each mutation durably before sending it, link actual veri
 History SHALL show the active account's latest and earlier runs with time, source, status, checked, updated and deleted route counts, per-field outcomes, AI requests and estimated cost or its unavailability. Run details SHALL identify the batch, verified before and after values, pending pairs, skips, failures and unresolved actions. Reversible edits and permanent removals MUST remain distinguishable.
 
 #### Scenario: Record an analysis or unchanged run
-- **WHEN** read-only analysis is canceled, fails or finishes, or an automatic run finds no work
+- **WHEN** review-first Update is canceled, fails or finishes, or an automatic run finds no work
 - **THEN** a durable account-specific summary records actual requests, known costs and outcomes even with no remote writes, independently of the maintenance records
-- **AND** missing provider usage is identified as unavailable and no undo is offered for analysis or no-op checks
+- **AND** checked counts reflect the requested scope, earlier run records remain readable, missing provider usage is identified as unavailable and no undo is offered for analysis or no-op checks
 
 #### Scenario: Follow a completed run
 - **WHEN** the rider opens History from a result, a route or Settings and selects a run
 - **THEN** the correct run and matching usage details appear, each updated route counts once even with several edited fields, and a pending pair opens its current comparison
 
 #### Scenario: Mixed run and single-field decisions
-- **WHEN** the rider opens a Full Auto run with both edits and deletions or a Review result containing only some of the proposed fields
+- **WHEN** the rider opens a historical or scheduled run with both edits and deletions or a Review result containing only some of the proposed fields
 - **THEN** History identifies the exact run, source and usage and lists the actual verified edits separately from permanent removals
 - **AND** the restore preview names the original values and eligible fields with accurate counts for that result, even if another run has affected the same route since
 

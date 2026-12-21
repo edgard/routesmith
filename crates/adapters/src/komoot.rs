@@ -416,7 +416,7 @@ fn list(reader: &impl Reader, session: &Session) -> Result<Vec<Route>, String> {
     unreachable!()
 }
 
-/// Read without cached tracks on a blocking worker, independent of the webview.
+/// Read without cached tracks on a blocking worker, independent of the UI.
 pub fn refresh_with_progress(
     session: &Session,
     report: impl FnMut(usize, usize),

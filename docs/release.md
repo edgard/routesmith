@@ -1,60 +1,31 @@
-# Desktop releases
+# Native releases
 
 ## Verify a download
 
-Find the version on [GitHub Releases](https://github.com/edgard/routesmith/releases). Download the installer for your platform, `SHA256SUMS` and `SHA256SUMS.sigstore.json` into one directory. The manifest covers all three installers. Its [Sigstore signature](https://docs.sigstore.dev/cosign/verifying/verify/) identifies the publishing workflow and source commit.
-
-With Cosign and the GitHub CLI installed, verify the signature against the tagged commit. These commands use the lightweight v1.0.0 tag.
+For the native Mac release, download the Apple silicon ZIP, SHA256SUMS and SHA256SUMS.sigstore.json from the same GitHub release. Compare the tag and commit to the release notes. In that directory, substitute the actual tag for TAG.
 
 ```sh
 set -eu
-COMMIT=$(gh api repos/edgard/routesmith/commits/v1.0.0 --jq .sha)
+COMMIT=$(gh api "repos/edgard/routesmith/commits/${TAG:?Set the release tag}" --jq .sha)
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-identity https://github.com/edgard/routesmith/.github/workflows/release.yml@refs/heads/master \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-github-workflow-sha "${COMMIT:?Missing release commit}" SHA256SUMS
+shasum -a 256 -c SHA256SUMS
 ```
 
-Check the installer hash against the signed manifest. Stop if signature verification fails, the filename is missing or the digest differs.
+Extract the archive and move Routesmith.app to Applications. Keep the worker inside the app. Verify the installed app before enabling a schedule. See [recovery](recovery.md) for profile locations and removal.
 
-**macOS**
+## Prepare a candidate
 
-```sh
-grep -F '  Routesmith_1.0.0_universal.dmg' SHA256SUMS | shasum -a 256 -c -
-```
+`make package` creates a local archive on Mac, a per-user NSIS installer on Windows or an amd64 Debian package on Linux. Only Apple silicon is eligible for publication in the current workflow. Mac local builds use ad hoc signatures. Never publish those archives. A rebuild can require new permission for existing Keychain entries.
 
-**Ubuntu**
+Use a consistent Developer ID Application identity for signed upgrades. The local distribution path uses an existing certificate fingerprint in `ROUTESMITH_SIGN_IDENTITY` and an existing notarytool profile named by `ROUTESMITH_NOTARY_PROFILE`. After separate authorization, `python3 crates/desktop/package.py --distribution` signs both binaries, submits the app to Apple, staples the accepted result and verifies the archive. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
-```sh
-grep -F '  Routesmith_1.0.0_amd64.deb' SHA256SUMS | sha256sum --strict --check -
-```
+Verify that the signed app and worker can read their intended test credentials across an upgrade. Check the installed worker path and registration, organization, History and outstanding edits. Resolve any discrepancy before approving release.
 
-**Windows PowerShell**
+## Publication
 
-```powershell
-$commit = gh api repos/edgard/routesmith/commits/v1.0.0 --jq .sha
-if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[a-f0-9]{40}$') { throw 'Missing release commit' }
-cosign verify-blob --bundle SHA256SUMS.sigstore.json `
-  --certificate-identity https://github.com/edgard/routesmith/.github/workflows/release.yml@refs/heads/master `
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com `
-  --certificate-github-workflow-sha $commit SHA256SUMS
-if ($LASTEXITCODE -ne 0) { throw 'Signature verification failed' }
-$file = 'Routesmith_1.0.0_x64-setup.exe'
-$hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
-if ((Get-Content SHA256SUMS) -cnotcontains "$hash  $file") { throw 'Checksum mismatch' }
-```
+The [release workflow](../.github/workflows/release.yml) defaults to verification only. Publication requires a separate explicit decision, an existing matching version tag on the selected upstream master commit, matching release notes, current passing source-bound qualification and the protected desktop-release environment. Bump the workspace version before a new release. Never reuse an existing release tag.
 
-The installers do not carry platform distribution signatures or macOS notarization. Leave operating system protections enabled. If installation is blocked, see [building from source](../CONTRIBUTING.md#prerequisites).
-
-## Maintainer checklist
-
-1. Set the version in the Rust workspace, npm package and Tauri config. Regenerate both lockfiles. Write reviewed notes at `docs/releases/vX.Y.Z.md`. Update installer links, verification commands and the release notes link in the README. Check [service assumptions](#integration-scope), [coverage](verification.md) and [recovery](recovery.md).
-2. Run the [local checks](../CONTRIBUTING.md#run-the-checks), `actionlint`, `npm audit` and `cargo audit`. Review maintenance warnings. Keep private data, credentials and live provider tests out of CI.
-3. On `codex-desktop-verification`, require **Check** and **Verify unsigned packages** on the exact PR head. Check the draft, merge after review and verify the resulting `master` commit. A candidate signature identifies `package.yml@refs/heads/codex-desktop-verification`. Only the release identity above authenticates public installers.
-4. Confirm the `desktop-release` environment is restricted to the intended branch and honor any configured approvals. Create a fresh version tag at the approved master commit. Never move an existing release tag.
-5. The manual [release workflow](../.github/workflows/release.yml) defaults to a rehearsal. Select `master`, the matching tag and publication only for an authorized release. It runs checks again, builds three packages and tests those bytes on clean machines, including both Mac architectures. The publishing job signs the manifest, compares all five draft assets byte for byte and rechecks the tag before publication.
-6. Verify that the release is public and the tag still resolves to the intended commit. For a stable release, confirm GitHub marks it as latest and the README links match the uploaded assets. Download all five assets into an empty directory, run the signature check above and verify all files with `shasum -a 256 -c SHA256SUMS`. Compare against the same run’s installers. Follow [recovery](recovery.md#if-a-build-fails) if verification fails.
-
-## Integration scope
-
-Routesmith is independent of Komoot. Komoot [does not offer a public API](https://support.komoot.com/hc/en-us/articles/10805168381210-komoot-API-for-partners). Its [terms](https://www.komoot.com/terms-of-service) cover permitted use and account confidentiality. Review them before using or distributing an integration. The [private route trials](komoot-verification.md) describe technical results only. Routesmith claims no partnership or endorsement.
+For the protected Apple silicon signing job, provision the certificate fingerprint as MAC_SIGN_IDENTITY and supply MAC_CERTIFICATE_BASE64, MAC_CERTIFICATE_PASSWORD, MAC_NOTARY_KEY_BASE64, MAC_NOTARY_KEY_ID and MAC_NOTARY_ISSUER as environment secrets. Use a disposable hosted Mac. The signing job creates a temporary signing keychain and removes it on exit. The separate publishing job verifies the exact signed archive, signs the checksum manifest with Sigstore, compares the downloaded draft with the originals and rechecks the tag before publication. Secondary builds remain test artifacts.

@@ -97,7 +97,7 @@ fn long_route_and_thirty_cursor_samples() {
 
 // Keep the full database round trips out of ordinary debug test runs.
 #[test]
-#[ignore = "release comparison fixtures, see prototypes/gpui/fixtures.md"]
+#[ignore = "release comparison fixtures, see crates/desktop/fixtures.md"]
 fn large_libraries() {
     for (name, points, expected, area, ids) in [
         (

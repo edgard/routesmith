@@ -2,7 +2,7 @@
 
 ## If a run stops
 
-The native candidate closes immediately. Closing the window or quitting does not request Stop. Use **Stop** to interrupt the displayed job and prevent new sends. An independent daily worker can continue after the window closes. Classic offers Stop when closing during a foreground save. In either interface, reopen the same account and inspect History before starting another run.
+Quitting or closing the window ends the foreground session immediately. Choose **Stop** to interrupt the displayed job and prevent new sends. An independent daily worker can continue after the window closes. Reopen the same account and inspect History before starting another run.
 
 1. Open History for the correct Komoot account. An interrupted request may already have reached Komoot. Choose **Check status**. It reads the result and never submits the original change again. Refresh and Update preserve ownership of the affected fields until verification finishes.
 2. If verification is inconclusive, leave that run unresolved. Check your connection, reconnect the same account if needed, and check again. A timeout alone cannot show whether a save happened. Avoid another client editing that ride until you know the result.
@@ -55,6 +55,6 @@ If the UI cannot start, the installed worker can retire its own registration wit
 | --- | --- |
 | macOS | `/Applications/Routesmith.app/Contents/MacOS/routesmith-worker --unregister` |
 | Windows PowerShell, from the installation directory | `.\routesmith-worker.exe --unregister` |
-| Ubuntu | `/usr/bin/routesmith-worker --unregister` |
+| Ubuntu | `/usr/lib/routesmith/routesmith-worker --unregister` |
 
 The commands do not remove credentials, recovery data or independent scheduled jobs.
