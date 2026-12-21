@@ -19,6 +19,7 @@ type Result<T> = std::result::Result<T, String>;
 type Proposals = BTreeMap<String, Suggestion>;
 const PAUSED: &str =
     "A restore paused description and stop edits until the track or sport changes.";
+const TITLE_VERSION: u8 = 1;
 const MONTH: i64 = 30 * 24 * 60 * 60 * 1000;
 const STALE: &str =
     "The proposal or supporting evidence changed. Select the route and choose Update again.";
@@ -42,6 +43,8 @@ struct Assessment {
     imperial: bool,
     proposed: Suggestion,
     checked: [Option<i64>; 3],
+    #[serde(default)]
+    title_version: u8,
 }
 impl Assessment {
     // Measurements are deterministic local renderings. Changing units must
@@ -548,7 +551,8 @@ impl Context<'_> {
                 if request.is_some() && !policy[i] {
                     continue;
                 }
-                if item.due(at, i) {
+                // Refresh older rankings on explicit review only, never on a scheduled run.
+                if item.due(at, i) || (!auto && i == 0 && item.title_version != TITLE_VERSION) {
                     item.invalidate(i);
                     if policy[i] {
                         if allowed[i] {
@@ -608,6 +612,7 @@ impl Context<'_> {
                     item.checked[i] = Some(at);
                     match i {
                         0 => {
+                            item.title_version = TITLE_VERSION;
                             item.proposed.title = q.title.take();
                             item.proposed.alternate = q.alternate.take();
                         }

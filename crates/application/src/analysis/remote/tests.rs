@@ -302,6 +302,46 @@ fn titles_cover_separate_areas_while_minor_sights_can_still_be_stops() {
 }
 
 #[test]
+fn landscapes_outrank_towns_and_never_supply_stops() {
+    let r = track();
+    let full = query(&r, true);
+    assert!(full.contains("wr[") && full.contains("is_in(") && full.contains("out tags"));
+    assert!(!query(&r, false).contains("wr["));
+    let data = json!({"elements":[
+        {"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Town","wikidata":"Q1","place":"town"}},
+        {"type":"way","tags":{"name":"River","wikidata":"Q2","waterway":"river"}},
+        {"type":"relation","tags":{"name":"River","wikidata":"Q2","waterway":"river"}},
+        {"type":"area","tags":{"name":"Park","wikidata":"Q3","boundary":"national_park"}},
+        {"type":"relation","tags":{"name":"Range","wikidata":"Q4","natural":"mountain_range"}},
+        {"type":"relation","tags":{"name":"Road","wikidata":"Q5","highway":"primary"}},
+        {"type":"relation","tags":{"name":"Mismatch","wikidata":"Q6","boundary":"protected_area","protect_class":"2"}}
+    ]});
+    let points = landmarks(&r, &data).unwrap();
+    assert_eq!(points.len(), 5);
+    let places = verified_names(
+        points,
+        &json!({"entities":{
+            "Q1":{"labels":{"en":{"value":"Town"}}},
+            "Q2":{"labels":{"en":{"value":"River"}}},
+            "Q3":{"labels":{"en":{"value":"Park"}}},
+            "Q4":{"labels":{"en":{"value":"Range"}}},
+            "Q6":{"labels":{"en":{"value":"Other"}}}
+        }}),
+    );
+    assert_eq!(candidate(&r, &places).unwrap().name, "Town");
+    assert!(candidate(&r, &places[1..]).is_none());
+    assert_eq!(title_names(places[..2].to_vec()), ["River", "Town"]);
+    assert_eq!(title_names(places), ["River", "Park", "Range"]);
+    assert!(
+        landmarks(
+            &r,
+            &json!({"elements":vec![data["elements"][1].clone();LANDSCAPE_LIMIT+1]})
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
     for unsafe_url in [
         "https://nextgis.com.example/path",
@@ -345,7 +385,7 @@ fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
                 })
             },
             |service, _| {
-                let result = service.places(&track(), &|| false);
+                let result = service.places(&track(), true, &|| false);
                 assert_eq!(result.is_ok(), nextgis);
                 if let Ok((names, fallback)) = result {
                     assert!(names.is_empty() && fallback);
@@ -411,7 +451,7 @@ fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_st
         (|req| reply(req, true), true),
     ] {
         exercise(&prefs, transport, |service, _| {
-            let (names, fallback) = service.places(&track(), &|| false).unwrap();
+            let (names, fallback) = service.places(&track(), true, &|| false).unwrap();
             assert!(service.pace.contains_key("Overpass"));
             assert_eq!(fallback, expected_fallback);
             assert_eq!(service.pace.contains_key("NextGIS"), expected_fallback);
@@ -442,7 +482,7 @@ fn overpass_timeout_in_successful_json_uses_nextgis_but_empty_results_do_not() {
         (|_| json_reply(json!({"elements": []})), false),
     ] {
         exercise(&prefs, transport, |service, _| {
-            let (names, fallback) = service.places(&track(), &|| false).unwrap();
+            let (names, fallback) = service.places(&track(), true, &|| false).unwrap();
             assert!(names.is_empty());
             assert_eq!(fallback, expected);
             assert_eq!(service.pace.contains_key("NextGIS"), expected);
@@ -506,7 +546,7 @@ fn stop_during_pacing_write_prevents_transmission_and_charges() {
             let result = service.ask("editor", &json!({}), false, &mut run, &|| stopped("AI"));
             assert_eq!(result.err().as_deref(), Some(CANCEL));
             assert_eq!((run.requests, run.cost), (0, Some(0.)));
-            let result = service.places(&track(), &|| stopped("Overpass"));
+            let result = service.places(&track(), true, &|| stopped("Overpass"));
             assert_eq!(result.err().as_deref(), Some(CANCEL));
         },
     );

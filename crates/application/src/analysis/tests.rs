@@ -113,6 +113,37 @@ fn field_clocks_are_independent_and_warm_analysis_performs_no_writes_or_fetches(
     assert_eq!(source.calls[3], [false, false, true]);
 }
 #[test]
+fn reviewing_old_evidence_refreshes_titles_once_and_preserves_other_fields() {
+    let (app, s) = library();
+    let mut source = Fixture::default();
+    let review = |n| Run {
+        source: "Analysis".into(),
+        ..clock(&s, n)
+    };
+    run(&app.store, &s, &mut source, &mut review(0)).unwrap();
+    let mut old = app
+        .store
+        .read::<serde_json::Value>(&s.account, Record::Evidence)
+        .unwrap()
+        .unwrap();
+    old["1000"]
+        .as_object_mut()
+        .unwrap()
+        .remove("title_version")
+        .unwrap();
+    app.store
+        .writer()
+        .unwrap()
+        .write(&s.account, Record::Evidence, &old)
+        .unwrap();
+    run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
+    assert_eq!(source.calls, [[true; 3]]);
+    run(&app.store, &s, &mut source, &mut review(2)).unwrap();
+    run(&app.store, &s, &mut source, &mut review(3)).unwrap();
+    assert_eq!(source.calls, [[true; 3], [true, false, false]]);
+}
+
+#[test]
 fn deferred_and_failed_requests_keep_actual_usage_and_only_retry_unchecked_fields() {
     let (app, s) = library();
     let mut fixture = Fixture {

@@ -49,3 +49,9 @@ The native title review now samples up to six map cells by distance ridden, excl
 On the first title-only review of a tour over 200 km, NextGIS and Wikidata supplied evidence. The final review scored the draft 25/100 for unsupported wording. History recorded three AI requests and zero edits. Rejected wording is not retained, so the exact cause is unknown. The revised prompt asks for an unordered pair of nearby names to avoid implying endpoints. The minimum score remains 80.
 
 The second review of the same tour credited NextGIS and Wikidata. Both proposed pairs passed the existing checks and appeared in Compare titles. The two options shared one place and differed on the second. History recorded three AI requests, 470 input tokens, 126 output tokens, one proposal and no edits. A single tour verifies the workflow but cannot establish a general preference for the new titles.
+
+## Landscape weighting
+
+Title reviews now look for named rivers, ranges and national parks in the same approximate map cells as point landmarks. Lines and boundaries can supply verified names but cannot supply stops. Two or more verified landscapes take priority over settlements. With one landscape, the review can still pair it with a nearby town. An explicit title review refreshes an older ranking once without expiring description or stop evidence. The ranking change alone does not trigger paid requests during browsing or scheduled updates.
+
+Offline checks passed 402 Rust test executions and 25 reporting tests, with nine Rust tests ignored by default. Application Clippy passed with warnings denied.
