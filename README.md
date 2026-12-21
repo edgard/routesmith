@@ -18,7 +18,9 @@ Building from source? See [Build and test](#build-and-test). Try the offline Pre
 
 ## Download
 
-The [GPUI Kit desktop 1.1.0-rc.1](docs/releases/v1.1.0-rc.1.md) is an internal candidate for Apple silicon Macs running macOS 14 or later. [Published releases](https://github.com/edgard/routesmith/releases) have their own release notes. The native candidate has not been published. Mac builds use ad hoc signatures. See [download verification and first launch](docs/release.md#install-on-mac). Intel Mac, Windows and Linux builds are best-effort CI targets.
+[Download Routesmith 1.1.0 for Apple silicon](https://github.com/edgard/routesmith/releases/tag/v1.1.0) · [Release notes](docs/releases/v1.1.0.md)
+
+Requires macOS 14 or later. Download `Routesmith_1.1.0_arm64.zip` and both checksum files. [Verify the download](docs/release.md#verify-a-download) before installing. The app uses ad hoc signatures, so macOS may require [first-open approval](docs/release.md#install-on-mac). Intel Mac, Windows and Linux builds are best-effort CI targets.
 
 ## How it works
 
