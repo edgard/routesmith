@@ -596,7 +596,7 @@ fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
             |service, _| {
                 let result = service.places(&track(), true, &|| false);
                 assert_eq!(result.is_ok(), nextgis);
-                if let Ok((names, fallback)) = result {
+                if let Ok((names, fallback, _)) = result {
                     assert!(names.is_empty() && fallback);
                 }
                 assert_eq!(service.pace.contains_key("NextGIS"), nextgis);
@@ -663,7 +663,7 @@ fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_st
         (|req| reply(req, true), true),
     ] {
         exercise(&prefs, transport, |service, _| {
-            let (names, fallback) = service.places(&track(), true, &|| false).unwrap();
+            let (names, fallback, _) = service.places(&track(), true, &|| false).unwrap();
             assert!(service.pace.contains_key("Overpass"));
             assert_eq!(fallback, expected_fallback);
             assert_eq!(service.pace.contains_key("NextGIS"), expected_fallback);
@@ -694,7 +694,7 @@ fn overpass_timeout_in_successful_json_uses_nextgis_but_empty_results_do_not() {
         (|_| json_reply(json!({"elements": []})), false),
     ] {
         exercise(&prefs, transport, |service, _| {
-            let (names, fallback) = service.places(&track(), true, &|| false).unwrap();
+            let (names, fallback, _) = service.places(&track(), true, &|| false).unwrap();
             assert!(names.is_empty());
             assert_eq!(fallback, expected);
             assert_eq!(service.pace.contains_key("NextGIS"), expected);
@@ -1213,4 +1213,103 @@ fn a_long_loop_rewards_a_recognizable_close_pass_away_from_the_start() {
     assert_eq!(rank(&r, -51., 2), "River");
     r.segments[0].pop();
     assert_eq!(rank(&r, -51.1805, 2), "River");
+}
+
+#[test]
+fn longer_title_queries_cover_separate_tracks_without_sending_the_line() {
+    let mut r = track();
+    assert!(!query(&r, true).contains("rel(bw.water)"));
+    r.distance = SHORT_KM;
+    r.segments = vec![
+        (0..100)
+            .map(|i| point(-51.012345 + i as f64 * 0.001))
+            .collect(),
+        (0..100)
+            .map(|i| point(-40.012345 + i as f64 * 0.001))
+            .collect(),
+    ];
+    let q = query(&r, true);
+    assert!(q.contains("rel(bw.water)"));
+    assert!(!q.contains("012345") && !q.contains(&r.title));
+    assert!(!query(&r, false).contains("rel(bw.water)"));
+    let areas = q.matches("town|village|hamlet").count();
+    assert!((2..=SAMPLES).contains(&areas));
+    assert!(q.contains("(-51.02,") && q.contains("(-40.02,"));
+    assert_eq!(
+        cell(&Point {
+            lat: 90.,
+            lon: 180.,
+            ele: None
+        }),
+        (4499, 8999)
+    );
+}
+
+fn extended_map(r: &Route, groups: [Vec<Value>; 4]) -> Value {
+    let end = json!({"type":"count"});
+    let mut elements = vec![end.clone(); nearby_cells(r).len()];
+    for group in groups {
+        elements.extend(group);
+        elements.push(end.clone());
+    }
+    json!({"elements":elements})
+}
+
+#[test]
+fn extra_settlements_are_title_only_and_cannot_leak_into_stops_on_partial_output() {
+    let mut r = track();
+    r.distance = 60.;
+    r.segments = vec![vec![point(-51.), point(-51.2), point(-51.)]];
+    let village = json!({"type":"node","lat":-51.19,"lon":-1.012345,
+        "tags":{"name":"Far End","place":"village","wikidata":"Q1"}});
+    let map = |nodes| extended_map(&r, [nodes, vec![], vec![], vec![]]);
+    let data = map(vec![village.clone()]);
+    let found = discover(&r, &data).unwrap();
+    assert_eq!(found.points.len(), 1);
+    assert_eq!(found.points[0].1.fit.score, 9);
+    assert!(found.points[0].1.point.is_none());
+    assert!(discover(&r, &map(vec![village; 121])).is_err());
+    let mut partial = data;
+    partial["elements"].as_array_mut().unwrap().pop();
+    assert!(discover(&r, &partial).is_err());
+}
+
+#[test]
+fn only_close_main_waterway_members_can_protect_an_unlinked_original() {
+    let mut r = track();
+    r.distance = 65.;
+    r.title = "Blue Canal Circuit".into();
+    let mut way = json!({"type":"way","id":9,"tags":{"waterway":"canal","name":"South Branch"},
+        "geometry":[point(-51.012),point(-51.011)]});
+    let mut rel = json!({"type":"relation","tags":{"type":"waterway","waterway":"canal","name":"Blue Canal"},
+        "members":[{"type":"way","ref":9,"role":"main_stream"}]});
+    let find = |w: &Value, v: &Value| {
+        discover(
+            &r,
+            &extended_map(&r, [vec![], vec![], vec![w.clone()], vec![v.clone()]]),
+        )
+        .unwrap()
+    };
+    let unlinked = find(&way, &rel);
+    assert!(unlinked.preserve && unlinked.points.is_empty());
+    rel["tags"]["wikidata"] = json!("bad");
+    assert!(!find(&way, &rel).preserve);
+    rel["tags"]["wikidata"] = json!("Q1");
+    let linked = find(&way, &rel);
+    assert!(!linked.preserve && linked.points.len() == 1 && linked.points[0].1.point.is_none());
+    rel["members"][0]["role"] = json!("side_stream");
+    assert!(find(&way, &rel).points.is_empty());
+    rel["members"][0]["role"] = json!("");
+    rel["members"][0]["ref"] = json!(11);
+    assert!(find(&way, &rel).points.is_empty());
+    rel["members"][0]["ref"] = json!(9);
+    way["geometry"] =
+        json!([point(-51.02),{"lat":-51.02,"lon":-1.03},{"lat":-51.0,"lon":-1.03},point(-51.)]);
+    assert!(find(&way, &rel).points.is_empty());
+    way["geometry"] = json!([point(-51.), point(-51.)]);
+    assert!(find(&way, &rel).points.is_empty());
+}
+
+fn landmarks(r: &Route, v: &Value) -> Result<Vec<(String, Place)>> {
+    discover(r, v).map(|d| d.points)
 }

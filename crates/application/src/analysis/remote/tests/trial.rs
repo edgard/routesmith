@@ -59,7 +59,9 @@ fn urban_trial() {
                 .unwrap()
             };
             let km = (r.distance * 10.).round() / 10.;
-            if matches!(mode.as_str(), "maps" | "fallback") && !path("map").exists() {
+            let Discovery { points, preserve } = if matches!(mode.as_str(), "maps" | "fallback")
+                && !path("map").exists()
+            {
                 let (provider, endpoint) = if mode == "fallback" {
                     assert!(prefs.nextgis);
                     if fallback.is_none() {
@@ -75,13 +77,14 @@ fn urban_trial() {
                 };
                 let req = service.client.post(endpoint).form(&[("data", &query)]);
                 let raw = service.request(provider, req, &|| false).unwrap();
-                landmarks(r, &raw).unwrap();
+                let found = discover(r, &raw).unwrap();
                 save("map", &raw);
-            }
-            let raw = read("map");
-            let points = landmarks(r, &raw).unwrap();
+                found
+            } else {
+                discover(r, &read("map")).unwrap()
+            };
             if points.is_empty() {
-                println!("empty {km}");
+                println!("empty {km} keep={preserve}");
                 continue;
             }
             if matches!(mode.as_str(), "maps" | "fallback" | "verify") && !path("wiki").exists() {
@@ -106,13 +109,13 @@ fn urban_trial() {
                 println!(
                     "{mode} {km} {} keep={}",
                     json!(choices),
-                    keep_title(r, &choices, None)
+                    preserve || keep_title(r, &choices, None)
                 );
                 continue;
             }
             assert!(!choices.is_empty() && choices.len() <= 3);
             assert!(choices.iter().all(|n| places.iter().any(|p| p.name == *n)));
-            if keep_title(r, &choices, None) {
+            if preserve || keep_title(r, &choices, None) {
                 println!("keep {km}");
                 continue;
             }

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 type XY = (f64, f64);
 
-// A local tangent plane is sufficient for features at most 3 km across.
+// Use local metres for small features and individual waterway segments.
 struct Shape {
     origin: XY,
     east: f64,
@@ -34,6 +34,9 @@ impl Shape {
         let mut last = first;
         for v in &coords[1..] {
             let (lat, lon) = point(v)?;
+            if (lon - self.origin.0).abs() > 180. {
+                return None;
+            }
             let next = self.project(lat, lon);
             if next != last {
                 self.edges.push((last, next));
@@ -131,4 +134,37 @@ pub(super) fn local_fit(r: &Route, feature: &Value, turn: Option<&Point>) -> Opt
     };
     shape.read(feature)?;
     proximity(r, turn, |p| shape.distance(p)).map(|fit| (Kind::Local, fit))
+}
+
+// Waterway segments are open lines, even when a way closes on itself.
+pub(super) fn line_fit(r: &Route, v: &Value) -> Option<Fit> {
+    let first = &v["geometry"][0];
+    let lat = first["lat"].as_f64()?;
+    let lon = first["lon"].as_f64()?;
+    let mut shape = Shape {
+        origin: (lon, lat),
+        east: 111_195. * lat.to_radians().cos(),
+        edges: vec![],
+        filled: false,
+    };
+    shape.path(v)?;
+    if shape.edges.is_empty() {
+        return None;
+    }
+    let (mut x0, mut x1, mut y0, mut y1) = (0f64, 0f64, 0f64, 0f64);
+    for &(_, (x, y)) in &shape.edges {
+        x0 = x0.min(x);
+        x1 = x1.max(x);
+        y0 = y0.min(y);
+        y1 = y1.max(y);
+    }
+    let limit = super::NEAR_TRACK_METRES;
+    proximity(r, None, |p| {
+        let (x, y) = shape.project(p.lat, p.lon);
+        if x < x0 - limit || x > x1 + limit || y < y0 - limit || y > y1 + limit {
+            f64::INFINITY
+        } else {
+            shape.distance(p)
+        }
+    })
 }

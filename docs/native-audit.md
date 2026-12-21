@@ -133,3 +133,15 @@ The trial used 15 new rides spanning 17 to 139 km. Five were held out for the fi
 Across iterations the pinned generator used 57 paid requests with 9,561 input and 2,232 output tokens. Unchanged inputs reused paid results. The final 11 shortlists matched the inputs of the retained drafts. The same river featured in eight primary drafts. Six approximate map cells can miss defining landmarks, especially on longer rides. Distinct titles alone do not establish better descriptions. No edits were applied and History was unchanged.
 
 The full run passed 418 Rust test executions and 25 reporting tests. Ten Rust tests were ignored by default. Application Clippy passed with warnings denied and the workspace formatting check passed.
+
+## Version 8 long-ride landmark review
+
+On rides of 30 km or more, title analysis adds up to six rounded areas to the existing Overpass request. Track distance determines the sections. The search respects segment breaks and skips oversized sections. It checks settlements, selected historic sites and waterway members against the track locally. The extra evidence cannot supply stop coordinates. The existing limit of 40 candidates for Wikidata remains. An unlinked waterway relation can preserve a matching original locally when the track passes close to a main member. It cannot provide a new name to the model.
+
+The comparison repeated the same 15 rides outside the desktop. Twelve used new map responses from public Overpass retries and the configured NextGIS fallback. The three shorter rides reused map evidence. The two longest rides previously had about 9% and 8% of recorded points inside the sampled cells. The new search areas covered all recorded points on all twelve longer rides for the extra feature types. One historic-site group reached its 36-result cap with 48 matches. Coverage of the track does not imply exhaustive results.
+
+With the current title hidden, the top three included at least one original name on seven of twelve longer rides, up from three. Whole-name matches across those rides rose from three to nine. Two previously matched names dropped out of the blind top three. In ordinary review both remained available. Five earlier urban controls kept identical shortlists. An overly broad destination bonus displaced a defining historic site. Restricting the bonus to close passes by towns and villages on the far side of a loop recovered it.
+
+Nine originals were retained locally, up from four. Six distinct primary drafts remained, with no exact library conflicts. The most repeated river appeared in two of six drafts, down from eight of eleven. Each changed input was regenerated. The final replay matched the retained paid inputs. The trial used 27 paid requests with 4,446 input and 996 output tokens. No changes were applied and History was unchanged.
+
+The full run passed 421 Rust test executions and 25 reporting tests. Ten Rust tests were ignored by default. Application Clippy passed with warnings denied and the workspace formatting check passed.

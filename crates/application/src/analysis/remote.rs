@@ -111,6 +111,7 @@ fn region_kind(tags: &Value, short: bool) -> Option<Kind> {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Fit {
+    close: bool,
     score: i32,
     near_start: bool,
 }
@@ -163,9 +164,14 @@ fn proximity(r: &Route, turn: Option<&Point>, distance: impl Fn(&Point) -> f64) 
     // Give sustained exposure diminishing weight beyond the first 750 metres.
     let exposure = (length / 250.).min(3.) + ((length - 750.) / 500.).clamp(0., 4.);
     let score = if closest <= 50. { 2 } else { 0 } + exposure as i32 + if at_turn { 5 } else { 0 };
-    Some(Fit { score, near_start })
+    Some(Fit {
+        score,
+        near_start,
+        close: closest <= 100.,
+    })
 }
 
+mod corridor;
 mod geometry;
 
 fn landmark_kind(tags: &Value, distance: f64, short: bool) -> Kind {
@@ -241,7 +247,10 @@ fn facts<'a>(r: &Route, places: &'a [String]) -> Facts<'a> {
     }
 }
 fn cell(p: &Point) -> (i32, i32) {
-    ((p.lat * 50.).floor() as i32, (p.lon * 50.).floor() as i32)
+    (
+        ((p.lat * 50.).floor() as i32).clamp(-4500, 4499),
+        ((p.lon * 50.).floor() as i32).clamp(-9000, 8999),
+    )
 }
 
 fn nearby_cells(r: &Route) -> BTreeSet<(i32, i32)> {
@@ -273,6 +282,14 @@ fn furthest<'a>(r: &'a Route, start: &'a Point) -> &'a Point {
         .flatten()
         .max_by(|a, b| evidence::metres(start, a).total_cmp(&evidence::metres(start, b)))
         .unwrap_or(start)
+}
+
+fn far_side(r: &Route, turn: &Point, p: &Point) -> bool {
+    r.segments
+        .iter()
+        .flatten()
+        .next()
+        .is_some_and(|a| evidence::metres(a, p) >= 0.75 * evidence::metres(a, turn))
 }
 
 fn local_cells(r: &Route) -> BTreeSet<(i32, i32)> {
@@ -347,6 +364,9 @@ fn query(r: &Route, titles: bool) -> String {
         }
     }
     out += &format!(");out body {NODE_LIMIT};{regions}");
+    if titles && r.distance >= SHORT_KM {
+        corridor::append(r, &mut out);
+    }
     out
 }
 
@@ -397,15 +417,30 @@ fn named(text: &str) -> bool {
         && text.chars().any(char::is_alphabetic)
         && text
             .chars()
-            .all(|c| c.is_alphanumeric() || " ’'-–.,()".contains(c))
+            .all(|c| c.is_alphanumeric() || " ’'-–.,()\"„”".contains(c))
 }
 fn valid_id(id: &str) -> bool {
     id.starts_with('Q')
         && (2..=14).contains(&id.len())
         && id[1..].bytes().all(|c| c.is_ascii_digit())
 }
-fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
+fn map_point(node: &Value) -> Option<Point> {
+    let lat = node["lat"].as_f64()?;
+    let lon = node["lon"].as_f64()?;
+    (node["type"] == "node" && lat.abs() <= 90. && lon.abs() <= 180.).then_some(Point {
+        lat,
+        lon,
+        ele: None,
+    })
+}
+
+struct Discovery {
+    points: Vec<(String, Place)>,
+    preserve: bool,
+}
+fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     let elements = value["elements"].as_array().ok_or(UNAVAILABLE)?;
+    let (elements, groups) = corridor::split(r, elements)?;
     let short = r.distance < SHORT_KM;
     let start = r.segments.iter().flatten().next();
     let radius = r.distance * 50.;
@@ -448,6 +483,10 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
                     .insert(section);
             }
         } else {
+            // Only nodes before the first region output can be stop candidates.
+            if section > 0 {
+                return Err(UNAVAILABLE.into());
+            }
             nodes += 1;
         }
     }
@@ -496,16 +535,7 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
                 };
                 return Some((f64::INFINITY, id, place));
             }
-            let lat = node["lat"].as_f64()?;
-            let lon = node["lon"].as_f64()?;
-            if node["type"] != "node" || lat.abs() > 90. || lon.abs() > 180. {
-                return None;
-            }
-            let point = Point {
-                lat,
-                lon,
-                ele: None,
-            };
+            let point = map_point(node)?;
             let distance = r
                 .segments
                 .iter()
@@ -519,13 +549,12 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
             } else if !short
                 && kind == Kind::Area
                 && distance <= 100.
-                && start.zip(turn).is_some_and(|(a, b)| {
-                    evidence::metres(a, &point) >= 0.75 * evidence::metres(a, b)
-                })
+                && turn.is_some_and(|t| far_side(r, t, &point))
             {
                 // A close pass on the far side of a longer loop can distinguish a common corridor.
                 Fit {
                     score: 5,
+                    close: true,
                     near_start: false,
                 }
             } else {
@@ -545,13 +574,16 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
             Some((distance, id, place))
         })
         .collect::<Vec<_>>();
+    let preserve = corridor::extend(r, &groups, turn, &mut ranked);
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Keep potential stops in proximity order. Capped samples cannot supply stops.
     let stops = ranked.partition_point(|(d, _, _)| !capped && *d <= evidence::VISIT_RADIUS_METRES);
     let original = title_words(&r.title);
     ranked[stops..].sort_by_cached_key(|(_, _, p)| {
         (
-            !(short && p.kind == Kind::Local && original.contains(&title_words(&p.name))),
+            !((!short || p.kind == Kind::Local)
+                && p.kind != Kind::Detail
+                && original.contains(&title_words(&p.name))),
             p.kind,
             std::cmp::Reverse((p.fit.score, p.coverage)),
         )
@@ -563,7 +595,12 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
         if p.cell.is_none() {
             let key = (id, fold(&p.name));
             if let Some(&index) = regions.get(&key) {
-                result[index].1.wikipedia.extend(p.wikipedia);
+                let prior = &mut result[index].1;
+                prior.wikipedia.extend(p.wikipedia);
+                prior.coverage = prior.coverage.max(p.coverage);
+                if p.fit.score > prior.fit.score {
+                    prior.fit = p.fit;
+                }
                 continue;
             }
             if result.len() < 40 {
@@ -574,7 +611,10 @@ fn landmarks(r: &Route, value: &Value) -> Result<Vec<(String, Place)>> {
             result.push((id.into(), p));
         }
     }
-    Ok(result)
+    Ok(Discovery {
+        points: result,
+        preserve,
+    })
 }
 
 // Check an abbreviated area name only against the linked article in the same language.
@@ -757,6 +797,10 @@ fn title_names(
                 }
         } else if p.kind == Kind::Area && p.articles >= 2 {
             p.fit.score
+        } else if p.kind == Kind::Local {
+            p.fit.score.min(if r.distance >= 100. { 2 } else { 5 })
+        } else if p.kind == Kind::Landscape {
+            p.fit.score.min(3)
         } else {
             0
         };
@@ -766,14 +810,16 @@ fn title_names(
         ))
     });
     // A third name cannot survive review if the draft must preserve two existing landmarks.
-    if r.distance < SHORT_KM && places.iter().any(|p| familiar(p) && p.kind == Kind::Local) {
-        let pair = places
-            .iter()
-            .filter(|p| familiar(p))
-            .map(|p| fold(&p.name))
-            .collect::<BTreeSet<_>>()
-            .len()
-            >= 2;
+    let pair = places
+        .iter()
+        .filter(|p| familiar(p))
+        .map(|p| fold(&p.name))
+        .collect::<BTreeSet<_>>()
+        .len()
+        >= 2;
+    if pair
+        || (r.distance < SHORT_KM && places.iter().any(|p| familiar(p) && p.kind == Kind::Local))
+    {
         places.retain(|p| familiar(p) || (!pair && strong(p)));
     }
     let mut names = BTreeSet::new();
@@ -1233,13 +1279,13 @@ impl<'a> Remote<'a> {
         r: &Route,
         titles: bool,
         stop: &dyn Fn() -> bool,
-    ) -> Result<(Vec<Place>, bool)> {
+    ) -> Result<(Vec<Place>, bool, bool)> {
         let p = self.prefs;
         let query = query(r, titles);
         let primary = self.client.post(&p.overpass).form(&[("data", &query)]);
         let (landmarks, fallback) = match self
             .request("Overpass", primary, stop)
-            .and_then(|response| landmarks(r, &response))
+            .and_then(|response| discover(r, &response))
         {
             Ok(nodes) => (nodes, false),
             Err(_) if p.nextgis && !stop() => {
@@ -1249,15 +1295,19 @@ impl<'a> Remote<'a> {
                     .post(fallback_url(&link)?)
                     .form(&[("data", &query)]);
                 let response = self.request("NextGIS", req, stop)?;
-                (landmarks(r, &response)?, true)
+                (discover(r, &response)?, true)
             }
             Err(e) => return Err(e),
         };
-        if landmarks.is_empty() {
-            return Ok((vec![], fallback));
+        if landmarks.points.is_empty() {
+            return Ok((vec![], fallback, landmarks.preserve));
         }
-        let data = self.wikidata(&landmarks, titles, stop)?;
-        Ok((verified_names(landmarks, &data), fallback))
+        let data = self.wikidata(&landmarks.points, titles, stop)?;
+        Ok((
+            verified_names(landmarks.points, &data),
+            fallback,
+            landmarks.preserve,
+        ))
     }
     fn wikidata(
         &mut self,
@@ -1314,19 +1364,19 @@ impl Source for Remote<'_> {
         let mut attribution = vec!["Recorded route · Komoot"];
         if due[0] || due[2] {
             let mut lookup_failed = false;
-            let mut places = match self.places(r, due[0], stop) {
-                Ok((places, fallback)) => {
+            let (mut places, preserve) = match self.places(r, due[0], stop) {
+                Ok((places, fallback, preserve)) => {
                     attribution.push("© OpenStreetMap contributors · Wikidata");
                     if fallback {
                         attribution.push("NextGIS");
                     }
-                    places
+                    (places, preserve)
                 }
                 Err(_) if stop() => return Err(CANCEL.into()),
                 Err(_) => {
                     lookup_failed = true;
                     res.deferred[2] = due[2];
-                    vec![]
+                    (vec![], false)
                 }
             };
             if due[2] {
@@ -1387,7 +1437,7 @@ impl Source for Remote<'_> {
                     return Err(CANCEL.into());
                 }
                 let names = title_names(r, places, &self.library, shared_start(r, self.routes));
-                if keep_title(r, &names, None) {
+                if preserve || keep_title(r, &names, None) {
                     res.title_gap = Some(KEPT.into());
                     res.suggestion.reason = attribution.join(" · ");
                     return Ok(res);
