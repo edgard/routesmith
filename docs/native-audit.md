@@ -41,3 +41,11 @@ The earlier final check rated the main and alternate titles together. Its result
 The rebuilt native app completed a title-only review of the same single test route. NextGIS and Wikidata supplied evidence. The app presented two options in Compare titles. Both emphasized the same nearby landmark, which may be less useful to riders than the wider route. History recorded three AI requests, 664 input tokens, 170 output tokens, one route with a proposal and zero edits. Neither option was applied.
 
 The rejection path was exercised offline. At 150% text size the native test followed a low score from the result dialog to History and Run details. The full suite passed 397 Rust test executions and 25 reporting tests, with nine Rust tests ignored by default. This check does not renew release qualification.
+
+## Landmark selection on a long tour
+
+The native title review now samples up to six map cells by distance ridden, excluding gaps between track segments. It favors distinct areas along the ride and still checks map labels against Wikidata. Offline tests cover uneven sampling, a minor sight that remains eligible as a stop, and exact matching of two verified names joined with an ampersand. The full suite passed 400 Rust test executions and 25 reporting tests, with nine Rust tests ignored by default.
+
+On the first title-only review of a tour over 200 km, NextGIS and Wikidata supplied evidence. The final review scored the draft 25/100 for unsupported wording. History recorded three AI requests and zero edits. Rejected wording is not retained, so the exact cause is unknown. The revised prompt asks for an unordered pair of nearby names to avoid implying endpoints. The minimum score remains 80.
+
+The second review of the same tour credited NextGIS and Wikidata. Both proposed pairs passed the existing checks and appeared in Compare titles. The two options shared one place and differed on the second. History recorded three AI requests, 470 input tokens, 126 output tokens, one proposal and no edits. A single tour verifies the workflow but cannot establish a general preference for the new titles.

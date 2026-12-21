@@ -141,6 +141,20 @@ fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_ev
 }
 
 #[test]
+fn paired_titles_require_two_distinct_verified_names() {
+    let places = ["North Hill".into(), "Lake".into()];
+    assert_eq!(title_problem("North Hill & Lake", &places), None);
+    for title in [
+        "North Hill & Hill",
+        "Lake & Lake",
+        "Lake & Atlantis",
+        "Lake & North Hill & Lake",
+    ] {
+        assert!(title_problem(title, &places).is_some());
+    }
+}
+
+#[test]
 fn final_review_keeps_only_individually_approved_titles_and_redacts_unknown_reasons() {
     let places = ["Tyniec".into()];
     for (score, alternate_score) in [(85, Some(79)), (85, None), (80, Some(80)), (75, Some(90))] {
@@ -252,6 +266,41 @@ fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote
     };
     test(&mut service, &store)
 }
+#[test]
+fn sampling_follows_distance_instead_of_point_density_or_gaps() {
+    let mut r = track();
+    r.segments = vec![
+        (0..=120).map(|i| point(0.01 + i as f64 * 0.001)).collect(),
+        (0..=6).map(|i| point(5.01 + i as f64 * 0.02)).collect(),
+    ];
+    let cells = nearby_cells(&r);
+    assert_eq!(cells.len(), 6);
+    assert_eq!(cells.iter().filter(|(y, _)| *y < 10).count(), 3);
+    assert_eq!(cells.iter().filter(|(y, _)| *y >= 250).count(), 3);
+    r.sport = "Touring bicycle".into();
+    assert_eq!(facts(&r, &[]).sport, "cycling");
+}
+
+#[test]
+fn titles_cover_separate_areas_while_minor_sights_can_still_be_stops() {
+    let mut r = track();
+    r.segments[0].push(point(-51.11));
+    let nodes = json!({"elements":[
+        {"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Crypt","historic":"tomb","wikidata":"Q1"}},
+        {"type":"node","lat":-51.0115,"lon":-1.012345,"tags":{"name":"Village","place":"village","wikidata":"Q2"}},
+        {"type":"node","lat":-51.013,"lon":-1.012345,"tags":{"name":"Park","leisure":"park","wikidata":"Q3"}},
+        {"type":"node","lat":-51.112,"lon":-1.012345,"tags":{"name":"Summit","natural":"peak","wikidata":"Q4"}},
+        {"type":"node","lat":-51.14,"lon":-1.012345,"tags":{"name":"Far","place":"town","wikidata":"Q5"}}
+    ]});
+    let places: Vec<_> = landmarks(&r, &nodes)
+        .unwrap()
+        .into_iter()
+        .map(|(_, p)| p)
+        .collect();
+    assert_eq!(candidate(&r, &places).unwrap().name, "Crypt");
+    assert_eq!(title_names(places), ["Village", "Summit"]);
+}
+
 #[test]
 fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
     for unsafe_url in [
