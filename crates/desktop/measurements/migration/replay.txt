@@ -1,55 +1,55 @@
-1-overview-list-gpui hz=144.0 peak=22 filter_ms=25.039 scroll_ms=7.901 scroll_max_ms=10.695 positions=1440 unobserved=0
-1-overview-grid-gpui hz=144.0 peak=30 filter_ms=28.074 scroll_ms=7.686 scroll_max_ms=8.787 positions=1441 unobserved=0
-1-mixed-list-gpui hz=144.0 peak=22 filter_ms=22.242 scroll_ms=7.748 scroll_max_ms=9.108 positions=1441 unobserved=0
-1-mixed-grid-gpui hz=144.0 peak=30 filter_ms=22.678 scroll_ms=7.626 scroll_max_ms=9.766 positions=1441 unobserved=0
-2-overview-list-gpui hz=144.0 peak=22 filter_ms=22.315 scroll_ms=7.869 scroll_max_ms=8.865 positions=1441 unobserved=0
-2-overview-grid-gpui hz=144.0 peak=30 filter_ms=22.698 scroll_ms=7.646 scroll_max_ms=8.987 positions=1441 unobserved=0
-2-mixed-list-gpui hz=144.0 peak=22 filter_ms=22.745 scroll_ms=7.755 scroll_max_ms=8.911 positions=1441 unobserved=0
-2-mixed-grid-gpui hz=144.0 peak=30 filter_ms=22.692 scroll_ms=7.659 scroll_max_ms=15.991 positions=1440 unobserved=0
-3-overview-list-gpui hz=144.0 peak=22 filter_ms=22.002 scroll_ms=7.873 scroll_max_ms=8.684 positions=1441 unobserved=0
-3-overview-grid-gpui hz=144.0 peak=30 filter_ms=27.837 scroll_ms=7.663 scroll_max_ms=8.529 positions=1441 unobserved=0
-3-mixed-list-gpui hz=144.0 peak=22 filter_ms=23.49 scroll_ms=7.762 scroll_max_ms=8.5 positions=1441 unobserved=0
-3-mixed-grid-gpui hz=144.0 peak=30 filter_ms=21.744 scroll_ms=7.652 scroll_max_ms=8.636 positions=1441 unobserved=0
+1-overview-list-gpui hz=144.0 peak=22 filter_ms=21.49 scroll_ms=7.723 scroll_max_ms=8.675 positions=1441 unobserved=0
+1-overview-grid-gpui hz=144.0 peak=30 filter_ms=22.979 scroll_ms=7.667 scroll_max_ms=9.398 positions=1441 unobserved=0
+1-mixed-list-gpui hz=144.0 peak=22 filter_ms=22.214 scroll_ms=7.724 scroll_max_ms=9.784 positions=1441 unobserved=0
+1-mixed-grid-gpui hz=144.0 peak=30 filter_ms=26.206 scroll_ms=7.648 scroll_max_ms=8.6 positions=1441 unobserved=0
+2-overview-list-gpui hz=144.0 peak=22 filter_ms=22.11 scroll_ms=7.741 scroll_max_ms=9.285 positions=1441 unobserved=0
+2-overview-grid-gpui hz=144.0 peak=30 filter_ms=22.916 scroll_ms=7.69 scroll_max_ms=14.051 positions=1440 unobserved=0
+2-mixed-list-gpui hz=144.0 peak=22 filter_ms=25.854 scroll_ms=7.711 scroll_max_ms=8.778 positions=1441 unobserved=0
+2-mixed-grid-gpui hz=144.0 peak=30 filter_ms=28.135 scroll_ms=7.654 scroll_max_ms=14.498 positions=1440 unobserved=0
+3-overview-list-gpui hz=144.0 peak=22 filter_ms=21.413 scroll_ms=7.735 scroll_max_ms=15.604 positions=1441 unobserved=0
+3-overview-grid-gpui hz=144.0 peak=30 filter_ms=22.335 scroll_ms=7.703 scroll_max_ms=9.01 positions=1441 unobserved=0
+3-mixed-list-gpui hz=144.0 peak=22 filter_ms=22.142 scroll_ms=7.742 scroll_max_ms=8.494 positions=1441 unobserved=0
+3-mixed-grid-gpui hz=144.0 peak=30 filter_ms=22.871 scroll_ms=7.659 scroll_max_ms=15.26 positions=1440 unobserved=0
 
 144 Hz across valid traces, 6.944 ms per refresh
 fixture view app filter_p95_ms scroll_p95_ms peak unobserved
-mixed grid gpui 22.678 7.652 30 0
-mixed list gpui 22.745 7.755 22 0
-overview grid gpui 27.837 7.663 30 0
-overview list gpui 22.315 7.873 22 0
-1-overview-map-gpui hz=144.0 peak=10 area_ms=47.627 preview_ms=24.481 scroll_ms=8.12 scroll_max_ms=27.43 positions=1438 unobserved=0
-1-mixed-map-gpui hz=144.0 peak=10 area_ms=46.917 preview_ms=25.812 scroll_ms=8.035 scroll_max_ms=28.508 positions=1438 unobserved=0
-1-long-cursor-gpui hz=144.0 peak=1 cursor_ms=25.521
-2-overview-map-gpui hz=144.0 peak=10 area_ms=47.528 preview_ms=25.41 scroll_ms=8.122 scroll_max_ms=27.948 positions=1438 unobserved=0
-2-mixed-map-gpui hz=144.0 peak=10 area_ms=50.607 preview_ms=26.43 scroll_ms=8.145 scroll_max_ms=27.589 positions=1438 unobserved=0
-2-long-cursor-gpui hz=144.0 peak=1 cursor_ms=21.733
-3-overview-map-gpui hz=144.0 peak=10 area_ms=50.835 preview_ms=25.416 scroll_ms=8.175 scroll_max_ms=27.954 positions=1438 unobserved=0
-3-mixed-map-gpui hz=144.0 peak=10 area_ms=47.812 preview_ms=25.766 scroll_ms=8.111 scroll_max_ms=27.244 positions=1438 unobserved=0
-3-long-cursor-gpui hz=144.0 peak=1 cursor_ms=21.833
+mixed grid gpui 26.206 7.654 30 0
+mixed list gpui 22.214 7.724 22 0
+overview grid gpui 22.916 7.690 30 0
+overview list gpui 21.490 7.735 22 0
+1-overview-map-gpui hz=144.0 peak=10 area_ms=53.086 preview_ms=24.868 scroll_ms=8.121 scroll_max_ms=27.073 positions=1438 unobserved=0
+1-mixed-map-gpui hz=144.0 peak=10 area_ms=50.334 preview_ms=26.732 scroll_ms=8.076 scroll_max_ms=28.139 positions=1437 unobserved=0
+1-long-cursor-gpui hz=144.0 peak=1 cursor_ms=21.575
+2-overview-map-gpui hz=144.0 peak=10 area_ms=47.53 preview_ms=25.346 scroll_ms=8.135 scroll_max_ms=27.66 positions=1438 unobserved=0
+2-mixed-map-gpui hz=144.0 peak=10 area_ms=53.658 preview_ms=28.934 scroll_ms=7.804 scroll_max_ms=27.828 positions=1438 unobserved=0
+2-long-cursor-gpui hz=144.0 peak=1 cursor_ms=25.232
+3-overview-map-gpui hz=144.0 peak=10 area_ms=51.086 preview_ms=26.383 scroll_ms=8.104 scroll_max_ms=34.304 positions=1438 unobserved=0
+3-mixed-map-gpui hz=144.0 peak=10 area_ms=49.838 preview_ms=26.601 scroll_ms=8.166 scroll_max_ms=27.633 positions=1437 unobserved=0
+3-long-cursor-gpui hz=144.0 peak=1 cursor_ms=21.895
 
 144 Hz across valid traces, 6.944 ms per refresh
 fixture view app area_p95_ms preview_p95_ms cursor_p95_ms scroll_p95_ms peak unobserved
-long cursor gpui - - 21.833 - 1 -
-mixed map gpui 47.812 25.812 - 8.111 10 0
-overview map gpui 47.627 25.410 - 8.122 10 0
+long cursor gpui - - 21.895 - 1 -
+mixed map gpui 50.334 26.732 - 8.076 10 0
+overview map gpui 51.086 25.346 - 8.121 10 0
 gpui launch
-median_ms 371.1
-fresh_profile_ms 364.4 reused_profile_median_ms 372.1
+median_ms 369.4
+fresh_profile_ms 422.5 reused_profile_median_ms 369.1
 gpui refresh
-phases_ms service=286.75 snapshot=78.03 index=12.64 geometry=1.93 handoff=0.92 ready=9.31 first_map_ms 35.26
-max_sample_gap_ms 54.6
-refresh_ms 389.6 peak_MiB 239.9 ['routesmith-native-preview']
+phases_ms service=280.12 snapshot=76.88 index=12.24 geometry=2.04 handoff=0.56 ready=9.47 first_map_ms 35.29
+max_sample_gap_ms 59.9
+refresh_ms 381.3 peak_MiB 240.7 ['routesmith-native-preview']
 gpui resources
-phases_ms service=1608.38 snapshot=398.31 index=35.42 geometry=8.63 handoff=0.75 ready=9.15 first_map_ms 35.36
-max_sample_gap_ms 64.2
-refresh_ms 2060.6 peak_MiB 640.7 ['routesmith-native-preview']
-cycles 0 mean_MiB 438.8 cpu_pct 0.067
-cycles 100 mean_MiB 438.0 cpu_pct 0.067
+phases_ms service=1603.19 snapshot=385.83 index=33.96 geometry=8.76 handoff=0.82 ready=9.14 first_map_ms 35.27
+max_sample_gap_ms 65.9
+refresh_ms 2041.7 peak_MiB 627.7 ['routesmith-native-preview']
+cycles 0 mean_MiB 423.6 cpu_pct 0.067
+cycles 100 mean_MiB 422.2 cpu_pct 0.067
 gpui touring
-phases_ms service=2519.54 snapshot=605.21 index=53.93 geometry=17.00 handoff=0.86 ready=11.93 first_map_ms 37.07
+phases_ms service=2479.69 snapshot=595.73 index=52.69 geometry=16.15 handoff=0.77 ready=10.97 first_map_ms 40.16
 max_sample_gap_ms 60.0
-refresh_ms 3208.5 peak_MiB 963.3 ['routesmith-native-preview']
-cycles 0 mean_MiB 653.9 cpu_pct 0.067
-cycles 100 mean_MiB 644.0 cpu_pct 0.067
+refresh_ms 3156.0 peak_MiB 937.8 ['routesmith-native-preview']
+cycles 0 mean_MiB 638.5 cpu_pct 0.067
+cycles 100 mean_MiB 622.5 cpu_pct 0.067
 144 Hz across all 13 resource and launch runs
 Same binaries and 144 Hz across all three suites

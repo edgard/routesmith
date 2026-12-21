@@ -1,4 +1,5 @@
-native 11adc5e1013380c1a9b4c66895006261104b570643ebc358769abbfd16bed4d8 {'routesmith-native': '23c433a67864e3b7ab6cf81a927951c0b99dca4be3779ec1f225dfc3eb69d58d', 'routesmith-worker': '41d43cb993bee02936b095b03206f83badf46938c35c9e4aa51ebc985ab4c16e'}
+native 26890f19b197a31d8cd1c1cb882035d0fd4866170fedb6bcd4602706093786fe {'routesmith-native': 'f674d1f24fcdffd8637d643d70590446ad10ee4bf90c9c888be1a3c2c64fcef7', 'routesmith-worker': '6766b9c54966de3afbf2c2dd50f5a9f33b2132f065e47d8788617c7bfcfc6693'}
+Verified worker handoff, stale registration refusal and no window or database
 Found Connect Komoot
 Repeated launches restored one original window
 Concurrent relaunch acquired the same profile exactly once after exit
@@ -35,7 +36,7 @@ Verified native Refresh
 Verified native Favorite Lakeside gravel
 test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.45s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s
 
 
 test recovery::authority::cancel_reopen_replacement_and_external_changes_never_authorize_a_send ... ok
@@ -61,19 +62,19 @@ Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-before original run 9b468739-d4f7-4587-b964-fb675953d67c, unchanged, dispatches 0
+before original run ad25c9f2-a771-45d3-ab63-549a043b8a0d, unchanged, dispatches 0
 Interrupted accepted
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-accepted original run 588979bf-8c68-4e7c-9566-068c79d57ea3, completed, dispatches 1
+accepted original run 96f417a7-f6ab-4633-896a-ed0f397527ea, completed, dispatches 1
 Interrupted verified
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-verified original run dded5cb8-909c-4ec5-aa72-7560c07144df, completed, dispatches 1
+verified original run b9da1c87-bc60-47c0-8cf8-4dc49719b07a, completed, dispatches 1
 ok
 test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
 Found Refresh
@@ -82,4 +83,17 @@ Verified native Refresh
 Verified native Refresh
 ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 17.27s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 16.08s
+Found All routes, 9
+Installed 1.0.0 11adc5e1013380c1a9b4c66895006261104b570643ebc358769abbfd16bed4d8
+Found Refresh
+Verified native Refresh
+Installed 1.1.0fc1 a93e6fa2fad3e8599cf63cd5f45ad54def9d56f47f076b41d9be0ac3ff7856a2
+Verified worker handoff, stale registration refusal and no window or database
+Found Unfavorite Lakeside gravel
+Verified native Unfavorite Lakeside gravel
+Found Refresh
+Verified native Refresh
+Found Favorite Lakeside gravel
+Verified native Favorite Lakeside gravel
+Verified same-path native upgrade, unchanged records on open, favorite reversal and restart

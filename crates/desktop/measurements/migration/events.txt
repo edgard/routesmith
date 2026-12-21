@@ -1,10 +1,10 @@
 Signed arm64 preview, macOS 14.0, 21 system dependencies
-Executable SHA-256 30fac49f134a6324d92ba1306f7f72a606295845ea866d3f587474491e5d657f
-Archive SHA-256 7d4c528c1a84f5c8edbc0b9c8f3ab23d05d4dc825cda061fd39822d3b020a50d 16668530 bytes
+Executable SHA-256 bbe3440a63b02caaba97068ad54438a2bba3de995ce23d09df56af7f139f1596
+Archive SHA-256 13e98ea3f0328d1df24f4cf664afdccb74630a3dad160921d7853c8cd849121b 16668221 bytes
 Stable window, temporary SQLite store, no unexpected open files, sockets or children
 Stable window, temporary SQLite store, no unexpected open files, sockets or children
 Removed extracted app and temporary profiles.
-Extracted preview SHA-256 30fac49f134a6324d92ba1306f7f72a606295845ea866d3f587474491e5d657f
+Extracted preview SHA-256 bbe3440a63b02caaba97068ad54438a2bba3de995ce23d09df56af7f139f1596
 Moved, minimized and restored Preview
 scroll 1 momentum 0 offset 48.0
 scroll 2 momentum 0 offset 48.0
@@ -12,18 +12,18 @@ scroll 4 momentum 0 offset 48.0
 scroll 0 momentum 1 offset 48.0
 scroll 0 momentum 2 offset 48.0
 Dead key, Escape and phased scroll with momentum passed
-events quit exit_ms 24
+events quit exit_ms 38
 Temporary profiles and app removed.
 Combined matching and selected status 9/0 -> 9/9 -> 9/0
-browse close exit_ms 26
+browse close exit_ms 14
 Combined matching and selected status 9/0 -> 9/9 -> 9/0
-browse cmd-w exit_ms 78
+browse cmd-w exit_ms 70
 Combined matching and selected status 9/0 -> 9/9 -> 9/0
-browse quit exit_ms 77
-search close exit_ms 26
-search cmd-w exit_ms 12
-search quit exit_ms 12
-refresh close exit_ms 24
-refresh cmd-w exit_ms 91
-refresh quit exit_ms 72
+browse quit exit_ms 70
+search close exit_ms 34
+search cmd-w exit_ms 26
+search quit exit_ms 29
+refresh close exit_ms 26
+refresh cmd-w exit_ms 97
+refresh quit exit_ms 73
 Temporary profiles and app removed.
