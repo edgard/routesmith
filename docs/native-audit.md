@@ -57,3 +57,11 @@ Title reviews now look for named rivers, ranges and national parks in the same a
 Offline checks passed 402 Rust test executions and 25 reporting tests, with nine Rust tests ignored by default. Application Clippy passed with warnings denied.
 
 A fresh title-only review of the same tour over 200 km produced two landscape pairs in the native Compare titles dialog. The primary paired a river with a mountain range. The alternate paired the same river with a lake. The saved evidence matched both displayed suggestions and credited NextGIS and Wikidata. History recorded one route checked, three AI requests, 572 input tokens, 102 output tokens and no edits. Neither suggestion was applied.
+
+## Comparing title suggestions across ride lengths
+
+The title review now ranks local parks and woods higher on rides under 30 km. Mountain ranges are excluded below 30 km, serve as a fallback on intermediate rides, and compete directly with other features from 100 km. These thresholds are heuristics. The coverage estimate counts distinct sampled map cells containing the same named feature. It does not measure kilometres ridden beside a river. Multiple map objects for a single feature in one cell count only once.
+
+Names used in other library titles and primary suggestions receive a penalty. This comparison runs locally. The app selects names sharing a Wikidata label language and accepts an exact name or two names joined by an ampersand. A reverse-geocoded name without language evidence can stand alone. The new ranking takes effect on the next explicit title review.
+
+The offline suite passed 404 Rust test executions and 25 reporting tests, with nine Rust tests ignored by default. Application Clippy passed with warnings denied.

@@ -100,7 +100,7 @@ fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_ev
             Ok(Answer {
                 score,
                 place: "Tyniec".into(),
-                title: "Tyniec loop".into(),
+                title: "Tyniec".into(),
                 alternate: "Via Atlantis".into(),
                 reason: Some("generic".into()),
                 ..Default::default()
@@ -110,7 +110,7 @@ fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_ev
         match result {
             TitleDecision::Suggest(title, alt) => {
                 assert_eq!(bad, 3);
-                assert_eq!(title, "Tyniec loop");
+                assert_eq!(title, "Tyniec");
                 assert!(alt.is_none());
             }
             TitleDecision::Reject(reason) => {
@@ -122,6 +122,7 @@ fn facts_exclude_private_text_and_precise_locations_and_rating_is_required_at_ev
         assert_eq!(count, (bad + 1).min(3));
     }
     for title in [
+        "Tyniec Loop",
         "Tyniec Atlantis",
         "Tyniec 42",
         "<Tyniec>",
@@ -156,15 +157,15 @@ fn paired_titles_require_two_distinct_verified_names() {
 
 #[test]
 fn final_review_keeps_only_individually_approved_titles_and_redacts_unknown_reasons() {
-    let places = ["Tyniec".into()];
+    let places = ["Tyniec".into(), "Lake".into()];
     for (score, alternate_score) in [(85, Some(79)), (85, None), (80, Some(80)), (75, Some(90))] {
         let mut call = 0;
         let result = titles(&facts(&track(), &places), |_, _, _| {
             call += 1;
             Ok(Answer {
                 place: "Tyniec".into(),
-                title: "Near Tyniec".into(),
-                alternate: "Tyniec Ride".into(),
+                title: "Tyniec & Lake".into(),
+                alternate: "Tyniec".into(),
                 score: if call == 3 { score } else { 90 },
                 alternate_score,
                 reason: Some("private untrusted provider response".into()),
@@ -174,7 +175,7 @@ fn final_review_keeps_only_individually_approved_titles_and_redacts_unknown_reas
         assert_eq!(call, 3);
         match result {
             TitleDecision::Suggest(title, alt) => {
-                assert_eq!(title, "Near Tyniec");
+                assert_eq!(title, "Tyniec & Lake");
                 assert!(score >= 80);
                 assert_eq!(alt.is_some(), alternate_score == Some(80));
             }
@@ -257,6 +258,7 @@ fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote
             .build()
             .unwrap(),
         prefs: p,
+        library: BTreeMap::new(),
         writer: &writer,
         account: "710",
         pace: BTreeMap::new(),
@@ -295,15 +297,22 @@ fn titles_cover_separate_areas_while_minor_sights_can_still_be_stops() {
     let places: Vec<_> = landmarks(&r, &nodes)
         .unwrap()
         .into_iter()
-        .map(|(_, p)| p)
+        .map(|(_, mut p)| {
+            p.languages.push("en".into());
+            p
+        })
         .collect();
     assert_eq!(candidate(&r, &places).unwrap().name, "Crypt");
-    assert_eq!(title_names(places), ["Village", "Summit"]);
+    assert_eq!(
+        title_names(&r, places, &BTreeMap::new()),
+        ["Park", "Summit"]
+    );
 }
 
 #[test]
 fn landscapes_outrank_towns_and_never_supply_stops() {
-    let r = track();
+    let mut r = track();
+    r.distance = 140.;
     let full = query(&r, true);
     assert!(full.contains("wr[") && full.contains("is_in(") && full.contains("out tags"));
     assert!(!query(&r, false).contains("wr["));
@@ -330,15 +339,87 @@ fn landscapes_outrank_towns_and_never_supply_stops() {
     );
     assert_eq!(candidate(&r, &places).unwrap().name, "Town");
     assert!(candidate(&r, &places[1..]).is_none());
-    assert_eq!(title_names(places[..2].to_vec()), ["River", "Town"]);
-    assert_eq!(title_names(places), ["River", "Park", "Range"]);
+    assert_eq!(
+        title_names(&r, places[..2].to_vec(), &BTreeMap::new()),
+        ["River", "Town"]
+    );
+    assert_eq!(
+        title_names(&r, places, &BTreeMap::new()),
+        ["River", "Park", "Range"]
+    );
     assert!(
         landmarks(
             &r,
-            &json!({"elements":vec![data["elements"][1].clone();LANDSCAPE_LIMIT+1]})
+            &json!({"elements":vec![data["elements"][1].clone();CELL_LIMIT+1]})
         )
         .is_err()
     );
+}
+
+#[test]
+fn separate_cells_reward_coverage_without_counting_duplicate_river_segments() {
+    let mut r = track();
+    r.distance = 65.;
+    let river = json!({"type":"way","tags":{"name":"Brook","waterway":"river","wikidata":"Q1"}});
+    let park =
+        json!({"type":"area","tags":{"name":"Park","boundary":"national_park","wikidata":"Q2"}});
+    let end = json!({"type":"count"});
+    let elements = json!({"elements":[park,river,river,end,end,river,end]});
+    let points = landmarks(&r, &elements).unwrap();
+    assert_eq!(points.len(), 2);
+    assert_eq!((&*points[0].0, points[0].1.coverage), ("Q1", 2));
+    assert_eq!(points[1].1.coverage, 1);
+    let places = points
+        .into_iter()
+        .map(|(_, mut p)| {
+            p.languages.push("en".into());
+            p
+        })
+        .collect::<Vec<_>>();
+    let mut library = BTreeMap::from([
+        (r.id.clone(), title_words("Brook")),
+        ("2".into(), title_words("Brookside")),
+    ]);
+    assert_eq!(title_names(&r, places.clone(), &library), ["Brook", "Park"]);
+    library.insert("3".into(), title_words("North & BROOK"));
+    library.insert("4".into(), title_words("Brook – West"));
+    assert_eq!(title_names(&r, places, &library), ["Park", "Brook"]);
+}
+
+#[test]
+fn short_rides_prefer_a_local_park_and_titles_use_one_verified_language() {
+    let mut r = track();
+    let data = json!({"elements":[
+        {"type":"relation","tags":{"name":"Western Range","wikidata":"Q1","natural":"mountain_range"}},
+        {"type":"way","tags":{"name":"Rzeka","wikidata":"Q2","waterway":"river"}},
+        {"type":"way","tags":{"name":"Park Miejski","wikidata":"Q3","leisure":"park"}},
+        {"type":"area","tags":{"name":"Góry","wikidata":"Q4","natural":"mountain_range"}}
+    ]});
+    let places = verified_names(
+        landmarks(&r, &data).unwrap(),
+        &json!({"entities":{
+            "Q1":{"labels":{"en":{"value":"Western Range"},"pl":{"value":"Góry Zachodnie"}}},
+            "Q2":{"labels":{"pl":{"value":"Rzeka"},"en":{"value":"Rzeka"}}},
+            "Q3":{"labels":{"pl":{"value":"Park Miejski"}}},
+            "Q4":{"labels":{"pl":{"value":"Góry"}}}
+        }}),
+    );
+    let library = BTreeMap::new();
+    let mut unlabelled = places.clone();
+    for p in &mut unlabelled {
+        p.languages.clear();
+    }
+    assert_eq!(title_names(&r, unlabelled, &library), ["Park Miejski"]);
+    assert_eq!(
+        title_names(&r, places.clone(), &library),
+        ["Park Miejski", "Rzeka"]
+    );
+    r.distance = 160.;
+    let names = title_names(&r, places, &library);
+    assert_eq!(names, ["Rzeka", "Park Miejski", "Góry"]);
+    assert!(title_problem("Rzeka & Western Range", &names).is_some());
+    assert!(title_problem("Rzeka Ride", &names).is_some());
+    assert!(title_problem("Rzeka & Góry", &names).is_none());
 }
 
 #[test]
