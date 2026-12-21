@@ -65,3 +65,7 @@ The title review now ranks local parks and woods higher on rides under 30 km. Mo
 Names used in other library titles and primary suggestions receive a penalty. This comparison runs locally. The app selects names sharing a Wikidata label language and accepts an exact name or two names joined by an ampersand. A reverse-geocoded name without language evidence can stand alone. The new ranking takes effect on the next explicit title review.
 
 The offline suite passed 404 Rust test executions and 25 reporting tests, with nine Rust tests ignored by default. Application Clippy passed with warnings denied.
+
+Four separate title-only reviews in the rebuilt native app each returned two choices. The saved title version and check time matched the new analysis for every route. Three reviews used NextGIS and the fourth used the primary map provider. All four credited Wikidata. History recorded 12 AI requests, 2,045 input tokens, 480 output tokens, no skipped fields and no edits.
+
+The mixed-language pair disappeared. Three primary titles changed and one stayed the same. Two primary titles still shared a feature. The shortest ride still received a broad park name and the longest lost a distinctive range from its first choice. These runs demonstrate the ranking tradeoffs on four rides. They do not establish an overall improvement in title quality.
