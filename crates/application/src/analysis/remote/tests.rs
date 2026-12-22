@@ -247,6 +247,9 @@ fn high_quality_verified_highlights_only_and_no_unrelated_place_claims() {
     assert!(existing_highlight(&r, &[h.clone(), h.clone()], 1000).is_none());
     assert!(existing_highlight(&r, &vec![h; 5], 1000).is_none());
     let land = json!({"elements":[{"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Brook","wikidata":"Q2"}}]});
+    let titles = discover(&r, &land, false).unwrap();
+    assert_eq!(titles.points[0].1.name, "Brook");
+    assert!(titles.points[0].1.point.is_none());
     let nodes = landmarks(&r, &land).unwrap();
     assert!(
         verified_names(
@@ -1469,14 +1472,14 @@ fn extra_settlements_are_title_only_and_cannot_leak_into_stops_on_partial_output
         "tags":{"name":"Far End","place":"village","wikidata":"Q1"}});
     let map = |nodes| extended_map(&r, [nodes, vec![], vec![], vec![]]);
     let data = map(vec![village.clone()]);
-    let found = discover(&r, &data).unwrap();
+    let found = discover(&r, &data, true).unwrap();
     assert_eq!(found.points.len(), 1);
     assert_eq!(found.points[0].1.fit.score, 9);
     assert!(found.points[0].1.point.is_none());
-    assert!(discover(&r, &map(vec![village; 121])).is_err());
+    assert!(discover(&r, &map(vec![village; 121]), true).is_err());
     let mut partial = data;
     partial["elements"].as_array_mut().unwrap().pop();
-    assert!(discover(&r, &partial).is_err());
+    assert!(discover(&r, &partial, true).is_err());
 }
 
 #[test]
@@ -1539,6 +1542,7 @@ fn only_close_main_waterway_members_can_protect_an_unlinked_original() {
         discover(
             &r,
             &extended_map(&r, [vec![], vec![], vec![w.clone()], vec![v.clone()]]),
+            true,
         )
         .unwrap()
     };
@@ -1563,5 +1567,5 @@ fn only_close_main_waterway_members_can_protect_an_unlinked_original() {
 }
 
 fn landmarks(r: &Route, v: &Value) -> Result<Vec<(String, Place)>> {
-    discover(r, v).map(|d| d.points)
+    discover(r, v, true).map(|d| d.points)
 }

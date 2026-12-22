@@ -38,8 +38,10 @@ fn restore_candidate(op: &Operation, field: Field, fresh: &[Route], eligible: bo
     // A verified checkpoint can be newer than History. Missing data alone
     // must not retire Undo; preview and dispatch still require the full route.
     eligible
-        && actual.segments.is_empty()
-        && actual.elevation_fingerprint.is_none()
+        && ((actual.segments.is_empty() && actual.elevation_fingerprint.is_none())
+            || (actual.itinerary_unavailable
+                && actual.segments == expected.segments
+                && actual.elevation_fingerprint == expected.elevation_fingerprint))
         && actual.revision == expected.revision
         && actual.title == expected.title
         && actual.sport == expected.sport
@@ -48,8 +50,9 @@ fn restore_candidate(op: &Operation, field: Field, fresh: &[Route], eligible: bo
         && actual.distance == expected.distance
         && actual.ascent == expected.ascent
         && (actual.description == expected.description
-            || (actual.listing_only && actual.description.is_empty()))
-        && (actual.stops == expected.stops || (actual.listing_only && actual.stops.is_empty()))
+            || (actual.itinerary_unavailable && actual.description.is_empty()))
+        && (actual.stops == expected.stops
+            || (actual.itinerary_unavailable && actual.stops.is_empty()))
 }
 
 fn rows(op: &Operation, fresh: Option<&[Route]>, eligible: &BTreeSet<(&str, &str)>) -> Vec<Change> {

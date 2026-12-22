@@ -1143,7 +1143,7 @@ fn temporary_track_loss_during_an_unrelated_save_preserves_undo_until_reverified
             "998" => r.title.push_str(" changed"),
             "997" => r.revision.push('1'),
             "995" => {
-                r.listing_only = true;
+                r.itinerary_unavailable = true;
                 r.stops.clear();
                 r.description.clear();
             }

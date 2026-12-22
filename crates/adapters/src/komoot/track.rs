@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 pub(super) struct Evidence {
     pub segments: Vec<Vec<Point>>,
     pub elevation_fingerprint: Option<[u8; 32]>,
-    pub stops: Vec<Stop>,
+    pub stops: Option<Vec<Stop>>,
     pub description: Option<String>,
 }
 
@@ -20,7 +20,7 @@ impl Evidence {
         Self {
             segments: Vec::new(),
             elevation_fingerprint: None,
-            stops: Vec::new(),
+            stops: None,
             description: data["description"].as_str().map(str::to_owned),
         }
     }
@@ -333,7 +333,9 @@ fn read(
     let Ok(stops) = itinerary(data) else {
         return Ok(Inspection::Unverified(evidence));
     };
-    evidence.stops = stops;
+    if data["path"].as_array().is_some_and(|path| path.len() >= 2) {
+        evidence.stops = Some(stops);
+    }
     // Locked tracks must not hide a known itinerary or acquire a made-up
     // geometry. A malformed supplied track is still a failed verification.
     if data.pointer("/_embedded/coordinates").is_none() {

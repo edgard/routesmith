@@ -78,7 +78,10 @@ pub(super) fn inspect(session: &Session, summary: &Route) -> Result<Route, Strin
     let mut route = summary.clone();
     route.segments = detail.segments;
     route.elevation_fingerprint = detail.elevation_fingerprint;
-    route.stops = detail.stops;
+    route.stops = detail
+        .stops
+        .ok_or("Unable to confirm the private tour's itinerary.")?;
+    route.itinerary_unavailable = false;
     if let Some(description) = detail.description {
         route.description = description;
     }

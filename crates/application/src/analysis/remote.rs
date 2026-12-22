@@ -439,7 +439,7 @@ struct Discovery {
     points: Vec<(String, Place)>,
     preserve: bool,
 }
-fn discover(r: &Route, value: &Value) -> Result<Discovery> {
+fn discover(r: &Route, value: &Value, include_stops: bool) -> Result<Discovery> {
     let elements = value["elements"].as_array().ok_or(UNAVAILABLE)?;
     let (elements, groups) = corridor::split(r, elements)?;
     let short = r.distance < SHORT_KM;
@@ -574,7 +574,11 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
                 languages: vec![],
                 cell: Some(cell(&point)),
                 name: name.into(),
-                point: if !capped && !unlocated && distance <= evidence::VISIT_RADIUS_METRES {
+                point: if include_stops
+                    && !capped
+                    && !unlocated
+                    && distance <= evidence::VISIT_RADIUS_METRES
+                {
                     // Unusable names and ambiguous visits still compete for this sample.
                     let attached = evidence::attachment(r, &point, name);
                     if attached.is_none() {
@@ -592,7 +596,9 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Keep potential stops in proximity order. Capped samples cannot supply stops.
     let stops = ranked.partition_point(|(d, _, _)| !capped && *d <= evidence::VISIT_RADIUS_METRES);
-    check_stops(r, &mut ranked[..stops], &invalid);
+    if include_stops {
+        check_stops(r, &mut ranked[..stops], &invalid);
+    }
     let original = title_words(&r.title);
     ranked[stops..].sort_by_cached_key(|(_, _, p)| {
         (
@@ -1318,7 +1324,7 @@ impl<'a> Remote<'a> {
         let primary = self.client.post(&p.overpass).form(&[("data", &query)]);
         let (landmarks, fallback) = match self
             .request("Overpass", primary, stop)
-            .and_then(|response| discover(r, &response))
+            .and_then(|response| discover(r, &response, stops))
         {
             Ok(nodes) => (nodes, false),
             Err(_) if p.nextgis && !stop() => {
@@ -1328,7 +1334,7 @@ impl<'a> Remote<'a> {
                     .post(fallback_url(&link)?)
                     .form(&[("data", &query)]);
                 let response = self.request("NextGIS", req, stop)?;
-                (discover(r, &response)?, true)
+                (discover(r, &response, stops)?, true)
             }
             Err(e) => return Err(e),
         };

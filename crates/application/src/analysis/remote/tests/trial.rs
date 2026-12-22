@@ -77,11 +77,11 @@ fn urban_trial() {
                 };
                 let req = service.client.post(endpoint).form(&[("data", &query)]);
                 let raw = service.request(provider, req, &|| false).unwrap();
-                let found = discover(r, &raw).unwrap();
+                let found = discover(r, &raw, false).unwrap();
                 save("map", &raw);
                 found
             } else {
-                discover(r, &read("map")).unwrap()
+                discover(r, &read("map"), false).unwrap()
             };
             if points.is_empty() {
                 println!("empty {km} keep={preserve}");

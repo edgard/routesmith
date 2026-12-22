@@ -486,6 +486,7 @@ fn reusable(item: &Route, cached: &Route, readback: Option<&[&str]>) -> bool {
         // A metadata-only entry might be a locked tour or a failed GPX
         // comparison. Recheck it even for unrelated mutation preflights.
         // Older downloads lack the independent elevation evidence required at save time.
+        && !cached.itinerary_unavailable
         && cached.elevation_fingerprint.is_some()
         && !cached.segments.is_empty()
         && cached.segments.iter().all(|points| {
@@ -534,7 +535,8 @@ fn discover_with(
         } else if let Some(evidence) = inspect(reader, session, &item)? {
             item.segments = evidence.segments;
             item.elevation_fingerprint = evidence.elevation_fingerprint;
-            item.stops = evidence.stops;
+            item.itinerary_unavailable = evidence.stops.is_none();
+            item.stops = evidence.stops.unwrap_or_default();
             if let Some(description) = evidence.description {
                 item.description = description;
             }
@@ -544,7 +546,7 @@ fn discover_with(
                 "Komoot did not provide the route details. Check status again later.".into(),
             );
         } else {
-            item.listing_only = true;
+            item.itinerary_unavailable = true;
         }
         routes.push(item);
         report(routes.len(), inventory.len());

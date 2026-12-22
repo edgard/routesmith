@@ -219,6 +219,28 @@ fn an_empty_hal_collection_needs_coherent_account_scope_and_two_successful_reads
 }
 
 #[test]
+fn missing_path_is_not_a_confirmed_empty_itinerary() {
+    let list = page(0, 1, &[tour(7)]);
+    let mut doc = tour(7);
+    let load = |doc: &Value| {
+        let fake = Fake::new([
+            response(list.clone()),
+            response(doc.clone()),
+            response(list.clone()),
+        ]);
+        discover_with(&fake, &session(), &[], Some(&["7"]), |_, _| {})
+            .unwrap()
+            .remove(0)
+    };
+    assert!(load(&doc).itinerary_unavailable);
+    let path = detail(7)["path"].clone();
+    doc["path"] = json!([path[0], path[2]]);
+    let empty = load(&doc);
+    assert!(!empty.itinerary_unavailable);
+    assert!(empty.stops.is_empty());
+}
+
+#[test]
 fn locked_track_keeps_known_itinerary_without_authorizing_an_export() {
     let listing = page(0, 1, &[tour(7)]);
     let mut route = detail(7);
@@ -467,8 +489,8 @@ fn mutation_inventory_keeps_locked_names_and_refetches_the_target_and_keeper() {
     ]);
     let existing = discover(&cold, &session(), |_, _| {}).unwrap();
     assert!(existing[1].segments.is_empty());
-    assert!(existing[1].listing_only);
-    assert!(!existing[0].listing_only);
+    assert!(existing[1].itinerary_unavailable);
+    assert!(!existing[0].itinerary_unavailable);
     let warm = Fake::new([
         response(first.clone()),
         response(second.clone()),

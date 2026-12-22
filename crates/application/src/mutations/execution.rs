@@ -198,7 +198,7 @@ fn recovery_targets<'a>(journal: &'a Journal, run: &str) -> Vec<&'a str> {
     journal
         .ops
         .values()
-        .filter(|op| op.run == run && !matches!(op.state, State::Prepared | State::Skipped))
+        .filter(|op| op.run == run && matches!(op.state, State::Pending | State::Applied))
         .flat_map(affected)
         .collect()
 }
@@ -680,8 +680,22 @@ mod tests {
         let sent = journal.prepare_removal(ID, "batch", &copy, &keeper)?;
         let unsent = journal.prepare_edit(ID, "batch", &other, &desired)?;
         journal.ops.get_mut(&sent).unwrap().state = State::Pending;
-        for state in [State::Prepared, State::Skipped] {
-            journal.ops.get_mut(&unsent).unwrap().state = state;
+        for state in [State::Prepared, State::Skipped, State::Unapplied] {
+            if state == State::Unapplied {
+                journal.ops.get_mut(&unsent).unwrap().state = State::Pending;
+                assert_eq!(
+                    journal.observe_with_metadata(
+                        ID,
+                        &unsent,
+                        Observation::NeverSent,
+                        &[],
+                        None
+                    )?,
+                    State::Unapplied
+                );
+            } else {
+                journal.ops.get_mut(&unsent).unwrap().state = state;
+            }
             assert_eq!(
                 recovery_targets(&journal, "batch"),
                 [copy.id.as_str(), keeper.id.as_str()]
