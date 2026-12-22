@@ -282,15 +282,22 @@ impl Journal {
     }
 
     pub fn persist(&self, writer: &Writer<'_>) -> Result<()> {
-        let mut metadata = serde_json::json!({
-            "account": self.account,
-            "titles": self.titles,
-            "paused_fields": self.paused_fields,
-            "restore": self.restore,
-        });
-        if let Some(provider) = &self.provider {
-            metadata["provider"] = serde_json::json!(provider);
+        #[derive(Serialize)]
+        struct Metadata<'a> {
+            account: &'a str,
+            titles: &'a BTreeMap<String, Title>,
+            paused_fields: &'a BTreeMap<String, String>,
+            restore: &'a Option<Restore>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            provider: Option<&'a [Route]>,
         }
+        let metadata = Metadata {
+            account: &self.account,
+            titles: &self.titles,
+            paused_fields: &self.paused_fields,
+            restore: &self.restore,
+            provider: self.provider.as_deref(),
+        };
         writer.write_journal(&self.account, &metadata, &self.ops)
     }
 

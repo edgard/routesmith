@@ -1,7 +1,7 @@
 //! Journal rows share one transaction. The header checksum covers the exact row set,
 //! so a missing operation can never look like an empty or settled journal.
 use super::*;
-use serde_json::{Value, value::RawValue};
+use serde_json::value::RawValue;
 use std::{cell::RefCell, collections::BTreeMap, ops::Deref};
 
 type Index = BTreeMap<String, [u8; 32]>;
@@ -135,6 +135,18 @@ fn checked_row(
     Ok(data)
 }
 
+// Keep large simulator tracks encoded while checking and reassembling the header.
+fn metadata<'a>(data: &'a [u8], id: &str) -> Result<BTreeMap<String, &'a RawValue>> {
+    let fields: BTreeMap<String, &RawValue> = serde_json::from_slice(data).map_err(|_| RECOVERY)?;
+    let account = fields.get("account").ok_or(RECOVERY)?;
+    if serde_json::from_str::<String>(account.get()).map_err(|_| RECOVERY)? != id
+        || fields.contains_key("ops")
+    {
+        return Err(RECOVERY.into());
+    }
+    Ok(fields)
+}
+
 pub(super) fn read(db: &Connection, id: &str, token: Uuid) -> Result<(Option<Vec<u8>>, Index)> {
     let tx = db.unchecked_transaction().checked()?;
     let header = header(&tx, id, token)?;
@@ -142,13 +154,12 @@ pub(super) fn read(db: &Connection, id: &str, token: Uuid) -> Result<(Option<Vec
         return Ok((header.data, header.index));
     }
     #[derive(Serialize)]
-    struct Document {
+    struct Document<'a> {
         #[serde(flatten)]
-        metadata: Value,
+        metadata: BTreeMap<String, &'a RawValue>,
         ops: BTreeMap<String, Box<RawValue>>,
     }
-    let metadata =
-        serde_json::from_slice(header.data.as_deref().ok_or(RECOVERY)?).map_err(|_| RECOVERY)?;
+    let metadata = metadata(header.data.as_deref().ok_or(RECOVERY)?, id)?;
     let mut ops = BTreeMap::new();
     {
         let mut stmt = tx
@@ -208,14 +219,11 @@ impl Writer<'_> {
     pub fn write_journal<T: Serialize>(
         &self,
         id: &str,
-        metadata: &Value,
+        fields: &impl Serialize,
         ops: &JournalRows<T>,
     ) -> Result<()> {
-        if metadata.get("account").and_then(Value::as_str) != Some(id)
-            || metadata.get("ops").is_some()
-        {
-            return Err(RECOVERY.into());
-        }
+        let data = serde_json::to_vec(fields).map_err(|_| RECOVERY)?;
+        metadata(&data, id)?;
         let token = self.store.token(id)?;
         let mut db = private::open(&self.store.path(token, Record::Journal), true)?;
         let tx = db
@@ -227,7 +235,6 @@ impl Writer<'_> {
             tx.execute_batch("CREATE INDEX IF NOT EXISTS journal_index ON records(name,checksum)")
                 .checked()?;
         }
-        let data = serde_json::to_vec(metadata).map_err(|_| RECOVERY)?;
         let mut changed = previous.legacy || previous.data.as_ref() != Some(&data);
         let mut index = Index::new();
         let mut saved = ops.saved.borrow_mut();
@@ -281,7 +288,7 @@ impl Writer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn legacy_journal_migrates_atomically_and_only_changed_rows_are_rewritten() -> Result<()> {
@@ -298,6 +305,9 @@ mod tests {
         let mut ops: JournalRows<String> = serde_json::from_value(legacy["ops"].clone()).unwrap();
         writer.write(id, Record::Journal, &legacy)?;
         let read = || store.read::<Value>(id, Record::Journal);
+        for bad in [json!({"account":"43"}), json!({"account":id, "ops":null})] {
+            assert!(writer.write_journal(id, &bad, &ops).is_err());
+        }
         db.execute_batch(
             "CREATE TRIGGER interrupt BEFORE UPDATE ON records WHEN NEW.name='journal'
             BEGIN SELECT RAISE(ABORT, 'failed header'); END;",

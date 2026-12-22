@@ -538,6 +538,11 @@ fn discover_with(
             if let Some(description) = evidence.description {
                 item.description = description;
             }
+        } else if readback.is_some_and(|ids| ids.contains(&item.id.as_str())) {
+            // A locked detail response cannot establish that the stops were removed.
+            return Err(
+                "Komoot did not provide the route details. Check status again later.".into(),
+            );
         }
         routes.push(item);
         report(routes.len(), inventory.len());

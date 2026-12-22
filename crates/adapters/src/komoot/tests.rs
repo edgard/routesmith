@@ -480,6 +480,14 @@ fn mutation_inventory_keeps_locked_names_and_refetches_the_target_and_keeper() {
     );
     assert_eq!(warm.calls.borrow().len(), 5);
     assert_eq!(warm.calls.borrow()[2].path(), "/v007/tours/8");
+    assert!(!existing[0].stops.is_empty());
+    let locked = Fake::new([
+        response(first.clone()),
+        response(second.clone()),
+        None, // Detail request for the explicit readback target returned 403.
+    ]);
+    let error = discover_with(&locked, &session(), &existing, Some(&["7"]), |_, _| {}).unwrap_err();
+    assert!(error.contains("Check status"));
     let mut renamed = detail(7);
     renamed["description"] = json!("Edited elsewhere");
     let readback = Fake::new([
