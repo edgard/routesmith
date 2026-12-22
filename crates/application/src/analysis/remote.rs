@@ -575,7 +575,12 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
                 cell: Some(cell(&point)),
                 name: name.into(),
                 point: if !capped && !unlocated && distance <= evidence::VISIT_RADIUS_METRES {
-                    evidence::attachment(r, &point, name)
+                    // Unusable names and ambiguous visits still compete for this sample.
+                    let attached = evidence::attachment(r, &point, name);
+                    if attached.is_none() {
+                        invalid.push(point);
+                    }
+                    attached
                 } else {
                     None
                 },
@@ -629,11 +634,12 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
 
 // A dropped candidate must not make a dense or ambiguous sample look safe.
 fn check_stops(nearby: &mut [(f64, &str, Place)], invalid: &[Point]) {
-    let mut attached = nearby
-        .iter()
-        .filter_map(|(_, _, p)| p.point.clone())
-        .collect::<Vec<_>>();
-    attached.dedup();
+    let mut attached = Vec::new();
+    for stop in nearby.iter().filter_map(|(_, _, p)| p.point.as_ref()) {
+        if !attached.contains(stop) {
+            attached.push(stop.clone());
+        }
+    }
     let incomplete = nearby.len() > WIKIDATA_LIMIT || attached.len() > 8;
     for (_, _, place) in nearby {
         let Some(stop) = &place.point else { continue };

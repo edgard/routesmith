@@ -659,6 +659,17 @@ fn incomplete_map_evidence_cannot_resolve_a_conflicting_stop() {
         malformed["tags"][field] = invalid;
         assert!(candidate(&verify(&malformed, &reply)).is_none());
     }
+    for length in [30, 31] {
+        let mut other = bridge.clone();
+        let name = "B".repeat(length);
+        other["tags"]["name"] = json!(name);
+        assert!(candidate(&verify(&other, &reply)).is_none());
+        let mut complete = reply.clone();
+        complete["entities"]["Q2"] = json!({"labels":{"en":{"value":name}}});
+        let names = verify(&other, &complete);
+        assert!(candidate(&names).is_none());
+        assert!(names.iter().any(|place| place.name == name));
+    }
     let mut unlocated = bridge.clone();
     unlocated["lat"] = Value::Null;
     assert!(candidate(&verify(&unlocated, &reply)).is_none());
@@ -708,6 +719,20 @@ fn a_partial_reply_cannot_bypass_the_eight_stop_limit() {
         );
         assert_eq!(names.len(), 1);
         assert_eq!(candidate(&names).is_some(), n == 8);
+    }
+
+    let mut complete = reply;
+    for id in 2..=8 {
+        complete["entities"][format!("Q{id}")] = complete["entities"]["Q1"].clone();
+    }
+    for at in [1, 2] {
+        let mut repeated = nodes[..8].to_vec();
+        repeated.insert(at, nodes[0].clone());
+        let names = verified_names(
+            landmarks(&r, &json!({"elements":repeated})).unwrap(),
+            &complete,
+        );
+        assert_eq!(candidate(&names).unwrap().lat, 0.001);
     }
 }
 
