@@ -481,7 +481,10 @@ pub fn execute_with_events(
             break;
         }
     }
-    if plan.automatic && s.policy.enabled && store.policy(&s.account)?.revision != plan.revision {
+    if plan.automatic
+        && s.automatic_deletion()
+        && store.policy(&s.account)?.revision != plan.revision
+    {
         reasons.push(
             "Automatic deletion permission changed. Already sent removals were checked separately."
                 .into(),

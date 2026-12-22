@@ -704,8 +704,34 @@ fn legacy_grants_do_not_authorize_connected_daily_removal() -> Test {
     s.synthetic = false;
     assert!(!s.automatic_deletion());
     assert!(mutations::prepare(&store, &s, "Daily", vec![], s.pairs.clone()).is_err());
-    let (_, warning) = mutations::prepare(&store, &s, "Duplicates", vec![], s.pairs.clone())?;
-    assert!(warning.contains("after the last check"));
+    let pair = s.pairs[0].clone();
+    let copy = s
+        .inventory
+        .routes
+        .iter_mut()
+        .find(|r| r.id == pair.copy)
+        .unwrap();
+    copy.stops = copy.segments[0][1..=10]
+        .iter()
+        .map(|p| routesmith_domain::Stop {
+            name: "Viewpoint".into(),
+            lat: p.lat,
+            lon: p.lon,
+            highlight: None,
+        })
+        .collect();
+    store
+        .writer()?
+        .write(&s.account, Record::Downloads, &s.inventory)?;
+    let (_, warning) = mutations::prepare(&store, &s, "Duplicates", vec![], vec![pair])?;
+    assert_eq!(warning.matches("Stop lost:").count(), 10);
+    assert!(
+        warning
+            .lines()
+            .next()
+            .unwrap()
+            .contains("after the last check")
+    );
     app.revoke(&s.account)?;
     assert!(!state(&app).policy.enabled);
     Ok(())

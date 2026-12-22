@@ -77,10 +77,16 @@ pub(super) fn insertion_slot(r: &Route, stop: &Stop) -> Result<usize> {
     let (_, at) = planner::position(r, stop)?;
     let mut prior = None;
     let mut slot = 0;
+    let mut highlights = std::collections::BTreeSet::from_iter(stop.highlight.iter());
     for p in &r.stops {
         let (_, i) =
             planner::position(r, p).map_err(|_| "The existing stop timeline is ambiguous.")?;
-        if prior.is_some_and(|n| i <= n) || i == at {
+        if prior.is_some_and(|n| i <= n)
+            || i == at
+            || p.highlight
+                .as_ref()
+                .is_some_and(|id| !highlights.insert(id))
+        {
             return Err("The proposed stop conflicts with the original timeline.".into());
         }
         prior = Some(i);

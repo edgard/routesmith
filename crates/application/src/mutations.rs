@@ -293,9 +293,7 @@ fn loss_summary(s: &Snapshot, j: &Journal, copy: &Route, keeper: &Route) -> Stri
             op.run
         ));
     }
-    if !s.synthetic {
-        losses.push("Avoid editing either route in Komoot until removal finishes. Komoot may delete the copy even if it changes after the last check.".into());
-    } else if s.policy.enabled {
+    if s.automatic_deletion() {
         losses.push("Deferring keeps this pair in review. An authorized daily sync can still delete it. Turn off automatic deletion to withdraw permission.".into());
     }
     losses.join("\n")
@@ -359,6 +357,9 @@ fn prepare_plan(
     }
     let mut routes = BTreeSet::new();
     let mut message = Vec::new();
+    if !removals.is_empty() && !s.synthetic {
+        message.push("Avoid editing either route in Komoot until removal finishes. Komoot may delete the copy even if it changes after the last check.".into());
+    }
     for pair in removals {
         if !s.pairs.contains(&pair) || !routes.insert(pair.copy.clone()) {
             return Err(STALE.into());

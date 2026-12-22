@@ -155,6 +155,7 @@ fn incompatible_timelines_defer_only_stop_insertion() {
     for case in [
         "missing",
         "repeated",
+        "highlight",
         "split",
         "start",
         "end",
@@ -179,6 +180,15 @@ fn incompatible_timelines_defer_only_stop_insertion() {
                 };
                 r.stops[0].lat = point.lat;
                 r.stops[0].lon = point.lon;
+            }
+            "highlight" => {
+                let mut other = r.stops[0].clone();
+                other.highlight = Some("42".into());
+                r.stops[0].highlight = other.highlight.clone();
+                let point = &r.segments[0][36];
+                other.lat = point.lat;
+                other.lon = point.lon;
+                r.stops.push(other);
             }
             "repeated" => {
                 // The original stop is at sample 24, after the proposed stop at 12.
