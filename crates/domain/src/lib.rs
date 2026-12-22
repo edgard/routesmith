@@ -19,6 +19,9 @@ pub struct Route {
     /// can report different elevations in its planner and its GPX export.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub elevation_fingerprint: Option<[u8; 32]>,
+    /// A locked detail request leaves only listing fields, not a verified empty itinerary.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub listing_only: bool,
     pub stops: Vec<Stop>,
 }
 

@@ -194,6 +194,15 @@ fn affected(op: &Operation) -> impl Iterator<Item = &str> {
     std::iter::once(op.before.id.as_str()).chain(keeper)
 }
 
+fn recovery_targets<'a>(journal: &'a Journal, run: &str) -> Vec<&'a str> {
+    journal
+        .ops
+        .values()
+        .filter(|op| op.run == run && !matches!(op.state, State::Prepared | State::Skipped))
+        .flat_map(affected)
+        .collect()
+}
+
 fn same_remainder(before: &[Route], after: &[Route], id: &str) -> bool {
     before
         .iter()
@@ -572,13 +581,7 @@ pub fn resolve(
         summary.status = "stopped".into();
     } else {
         let provider = Readback::open(store, s)?;
-        let affected_ids: Vec<_> = j
-            .ops
-            .values()
-            .filter(|op| op.run == run)
-            .flat_map(affected)
-            .collect();
-        let observed = provider.routes(&s.inventory.routes, &affected_ids)?;
+        let observed = provider.routes(&s.inventory.routes, &recovery_targets(&j, run))?;
         let pending: Vec<_> = j
             .ops
             .iter()
@@ -662,6 +665,29 @@ mod tests {
         writer.set_account(Some(ID))?;
         drop(writer);
         Ok((dir, store))
+    }
+
+    #[test]
+    fn recovery_checks_the_pending_copy_and_keeper_but_not_unsent_work() -> Result<()> {
+        let [copy, keeper] = pair();
+        let other = inventory()
+            .into_iter()
+            .find(|r| r.id != copy.id && r.id != keeper.id)
+            .unwrap();
+        let mut desired = other.clone();
+        desired.title.push('!');
+        let mut journal = Journal::new(ID);
+        let sent = journal.prepare_removal(ID, "batch", &copy, &keeper)?;
+        let unsent = journal.prepare_edit(ID, "batch", &other, &desired)?;
+        journal.ops.get_mut(&sent).unwrap().state = State::Pending;
+        for state in [State::Prepared, State::Skipped] {
+            journal.ops.get_mut(&unsent).unwrap().state = state;
+            assert_eq!(
+                recovery_targets(&journal, "batch"),
+                [copy.id.as_str(), keeper.id.as_str()]
+            );
+        }
+        Ok(())
     }
 
     #[test]

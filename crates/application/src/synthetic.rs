@@ -103,6 +103,7 @@ pub fn inventory() -> Vec<Route> {
             }],
             segments: vec![track],
             elevation_fingerprint: None,
+            listing_only: false,
         });
     }
     routes

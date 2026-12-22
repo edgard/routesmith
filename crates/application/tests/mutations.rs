@@ -1129,40 +1129,49 @@ fn temporary_track_loss_during_an_unrelated_save_preserves_undo_until_reverified
         app.refresh(&scope(&state(&app)), |_| {})?;
         Ok(())
     };
-    let source = save(&["999", "998", "997"])?;
-    assert_eq!(source.updated, 3);
+    let source = save(&["999", "998", "997", "995", "994"])?;
+    assert_eq!(source.updated, 5);
     let saved = state(&app);
     let mut missing = saved.inventory.routes.clone();
     for r in missing
         .iter_mut()
-        .filter(|r| matches!(r.id.as_str(), "999" | "998" | "997"))
+        .filter(|r| matches!(r.id.as_str(), "999" | "998" | "997" | "995" | "994"))
     {
         r.segments.clear();
         r.elevation_fingerprint = None;
         match r.id.as_str() {
             "998" => r.title.push_str(" changed"),
             "997" => r.revision.push('1'),
+            "995" => {
+                r.listing_only = true;
+                r.stops.clear();
+                r.description.clear();
+            }
+            "994" => r.stops.clear(), // The detail response confirmed an empty itinerary.
             _ => {}
         }
     }
     refresh(&missing)?;
     assert_eq!(save(&["996"])?.updated, 1);
-    let restore = || {
+    let restore = |id: &str| {
         app.prepare_restore(
             scope(&state(&app)),
             &source.id,
-            vec!["999".into()],
+            vec![id.into()],
             fields(&["description"]),
             false,
         )
     };
-    assert!(restore().is_err());
+    assert!(restore("999").is_err());
+    assert!(restore("995").is_err());
     let mut recovered = state(&app).inventory.routes;
+    let locked = recovered.iter_mut().find(|r| r.id == "995").unwrap();
+    *locked = route(&saved, "995").clone();
     let i = recovered.iter().position(|r| r.id == "999").unwrap();
     recovered[i] = route(&saved, "999").clone();
     recovered[i].segments[0][0].lat += 0.0001;
     refresh(&recovered)?;
-    assert!(restore().is_err());
+    assert!(restore("999").is_err());
     recovered[i] = route(&saved, "999").clone();
     refresh(&recovered)?;
     let ready = state(&app);
@@ -1173,9 +1182,10 @@ fn temporary_track_loss_during_an_unrelated_save_preserves_undo_until_reverified
             .filter(|c| c.restorable)
             .map(|c| c.id.as_str())
             .collect::<Vec<_>>(),
-        ["999"]
+        ["995", "999"]
     );
-    let preview = restore()?;
+    restore("995")?;
+    let preview = restore("999")?;
     app.confirm(&scope(&ready), &preview.token, None)?;
     assert_eq!(
         route(&state(&app), "999").description,

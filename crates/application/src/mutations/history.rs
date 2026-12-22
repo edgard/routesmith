@@ -35,7 +35,7 @@ fn restore_candidate(op: &Operation, field: Field, fresh: &[Route], eligible: bo
     if actual == expected {
         return true;
     }
-    // A verified checkpoint can be newer than History. Missing GPX alone
+    // A verified checkpoint can be newer than History. Missing data alone
     // must not retire Undo; preview and dispatch still require the full route.
     eligible
         && actual.segments.is_empty()
@@ -47,8 +47,9 @@ fn restore_candidate(op: &Operation, field: Field, fresh: &[Route], eligible: bo
         && actual.visibility == expected.visibility
         && actual.distance == expected.distance
         && actual.ascent == expected.ascent
-        && actual.description == expected.description
-        && actual.stops == expected.stops
+        && (actual.description == expected.description
+            || (actual.listing_only && actual.description.is_empty()))
+        && (actual.stops == expected.stops || (actual.listing_only && actual.stops.is_empty()))
 }
 
 fn rows(op: &Operation, fresh: Option<&[Route]>, eligible: &BTreeSet<(&str, &str)>) -> Vec<Change> {

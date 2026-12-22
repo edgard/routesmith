@@ -467,6 +467,8 @@ fn mutation_inventory_keeps_locked_names_and_refetches_the_target_and_keeper() {
     ]);
     let existing = discover(&cold, &session(), |_, _| {}).unwrap();
     assert!(existing[1].segments.is_empty());
+    assert!(existing[1].listing_only);
+    assert!(!existing[0].listing_only);
     let warm = Fake::new([
         response(first.clone()),
         response(second.clone()),

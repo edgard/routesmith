@@ -543,6 +543,8 @@ fn discover_with(
             return Err(
                 "Komoot did not provide the route details. Check status again later.".into(),
             );
+        } else {
+            item.listing_only = true;
         }
         routes.push(item);
         report(routes.len(), inventory.len());
