@@ -64,7 +64,10 @@ fn original_stop(r: &Route, p: &Stop) -> bool {
         .is_some_and(|s| s.lat == p.lat && s.lon == p.lon)
 }
 pub(super) fn insertion_slot(r: &Route, stop: &Stop) -> Result<usize> {
-    // Komoot's planner can only insert a stop on a single track segment.
+    // Mirror the requirements for a full Komoot planner replacement.
+    if r.sport == "Unknown" || r.visibility == "Unknown" {
+        return Err("The stop timeline requires a known sport and visibility.".into());
+    }
     if r.segments.len() != 1 {
         return Err("The stop timeline requires a single track segment.".into());
     }

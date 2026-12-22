@@ -102,6 +102,8 @@ jobs:
         id: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
+          cargo test --frozen --release -p routesmith-application --lib \
+            schedule::native::tests
           cargo test --frozen --release -p routesmith-native --lib
           cargo test --frozen --release -p routesmith-domain -p routesmith-adapters -p routesmith-application --features synthetic --lib
           cargo test --frozen --release -p routesmith-worker

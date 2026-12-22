@@ -293,7 +293,7 @@ pub fn execute_with_events(
         s,
         &mut plan.journal,
         opening,
-        &verified,
+        Some(&verified),
         &plan.skipped,
     )?;
     progress("Preflight", 0, total);
@@ -496,12 +496,12 @@ pub fn execute_with_events(
         s,
         &mut plan.journal,
         plan.run,
-        &verified,
+        Some(&verified),
         &plan.skipped,
     )
 }
 
-/// Readback never dispatches, including during interruption recovery.
+/// Check status only reads from the provider. End releases unsent work locally.
 pub fn resolve(
     store: &Store,
     writer: &Writer<'_>,
@@ -516,7 +516,6 @@ pub fn resolve(
         .find(|r| r.id == run)
         .cloned()
         .ok_or(STALE)?;
-    let mut fresh = s.inventory.routes.clone();
     if !j.ops.values().any(|op| op.run == run) {
         // A newly approved restore registers its recovery action first.
         // Only this exact pre-dispatch state can lack operation records.
@@ -548,7 +547,7 @@ pub fn resolve(
         }
         summary.status = "stopped".into();
         summary.message = "Restore interrupted before dispatch. No changes were sent. Review the original run to start a new restore.".into();
-        return history::publish(store, writer, s, &mut j, summary, &fresh, &skipped);
+        return history::publish(store, writer, s, &mut j, summary, None, &skipped);
     }
     let already_ended = end
         && summary.status == "paused"
@@ -560,6 +559,7 @@ pub fn resolve(
             .all(|op| !matches!(op.state, State::Pending | State::Prepared));
     summary.message.clear();
     summary.status.clear();
+    let mut fresh = None;
     if end {
         // End may have committed the release before the paused projection
         // was replaced. A repeated End then only repairs the summary.
@@ -575,7 +575,7 @@ pub fn resolve(
             .filter(|op| op.run == run)
             .flat_map(affected)
             .collect();
-        let observed = provider.routes(&fresh, &affected_ids)?;
+        let observed = provider.routes(&s.inventory.routes, &affected_ids)?;
         let pending: Vec<_> = j
             .ops
             .iter()
@@ -595,7 +595,7 @@ pub fn resolve(
             .values()
             .any(|op| op.run == run && op.state == State::Pending)
         {
-            fresh = observed;
+            fresh = Some(observed);
             // Restart discards the original session's approvals. Once the
             // final issued inverse is reconciled, no approval or work remains
             // to resume. Never release a still-prepared inverse this way.
@@ -616,7 +616,7 @@ pub fn resolve(
             }
         }
     }
-    history::publish(store, writer, s, &mut j, summary, &fresh, &[])
+    history::publish(store, writer, s, &mut j, summary, fresh.as_deref(), &[])
 }
 
 #[cfg(all(test, feature = "synthetic"))]

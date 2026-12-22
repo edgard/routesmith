@@ -216,7 +216,7 @@ struct Place {
     languages: Vec<String>,
     cell: Option<(i32, i32)>,
     name: String,
-    point: Option<Point>,
+    point: Option<Stop>,
 }
 
 #[derive(Serialize)]
@@ -459,6 +459,7 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     }
     // Each count terminates one distinct map cell, including empty cells.
     let mut coverage = BTreeMap::new();
+    let mut unlocated = false;
     let (mut nodes, mut section, mut features, mut broad) = (0, 0, 0, 0);
     for v in elements {
         if v["type"] == "count" {
@@ -489,6 +490,7 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
                 return Err(UNAVAILABLE.into());
             }
             nodes += 1;
+            unlocated |= map_point(v).is_none();
         }
     }
     if nodes > NODE_LIMIT || section > SAMPLES {
@@ -496,13 +498,15 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     }
     // A capped sample can support verified names, but not an unambiguous stop.
     let capped = nodes == NODE_LIMIT;
+    let mut invalid = Vec::new();
     let mut ranked = elements
         .iter()
         .filter_map(|node| {
             let tags = &node["tags"];
-            let name = tags["name"].as_str()?;
-            let id = tags["wikidata"].as_str()?;
+            let name = tags["name"].as_str().unwrap_or_default();
+            let id = tags["wikidata"].as_str().unwrap_or_default();
             if !named(name) || !valid_id(id) {
+                invalid.extend(map_point(node));
                 return None;
             }
             if region(node) {
@@ -570,7 +574,11 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
                 languages: vec![],
                 cell: Some(cell(&point)),
                 name: name.into(),
-                point: (!capped).then_some(point),
+                point: if !capped && !unlocated && distance <= evidence::VISIT_RADIUS_METRES {
+                    evidence::attachment(r, &point, name)
+                } else {
+                    None
+                },
             };
             Some((distance, id, place))
         })
@@ -579,6 +587,7 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Keep potential stops in proximity order. Capped samples cannot supply stops.
     let stops = ranked.partition_point(|(d, _, _)| !capped && *d <= evidence::VISIT_RADIUS_METRES);
+    check_stops(&mut ranked[..stops], &invalid);
     let original = title_words(&r.title);
     ranked[stops..].sort_by_cached_key(|(_, _, p)| {
         (
@@ -592,11 +601,7 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     // A bridge outline and its road may link different spellings of the same article.
     let mut regions: BTreeMap<_, usize> = BTreeMap::new();
     let mut result: Vec<(String, Place)> = Vec::new();
-    for (_, id, mut p) in ranked {
-        // A discarded nearby node could name the same stop differently.
-        if stops > WIKIDATA_LIMIT {
-            p.point = None;
-        }
+    for (_, id, p) in ranked {
         if p.cell.is_none() {
             let key = (id, fold(&p.name));
             if let Some(&index) = regions.get(&key) {
@@ -620,6 +625,34 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
         points: result,
         preserve,
     })
+}
+
+// A dropped candidate must not make a dense or ambiguous sample look safe.
+fn check_stops(nearby: &mut [(f64, &str, Place)], invalid: &[Point]) {
+    let mut attached = nearby
+        .iter()
+        .filter_map(|(_, _, p)| p.point.clone())
+        .collect::<Vec<_>>();
+    attached.dedup();
+    let incomplete = nearby.len() > WIKIDATA_LIMIT || attached.len() > 8;
+    for (_, _, place) in nearby {
+        let Some(stop) = &place.point else { continue };
+        let sample = Point {
+            lat: stop.lat,
+            lon: stop.lon,
+            ele: None,
+        };
+        if incomplete
+            || invalid
+                .iter()
+                .any(|point| evidence::metres(point, &sample) <= evidence::VISIT_RADIUS_METRES)
+            || attached
+                .iter()
+                .any(|other| stop != other && other.lat == stop.lat && other.lon == stop.lon)
+        {
+            place.point = None;
+        }
+    }
 }
 
 // Check an abbreviated area name only against the linked article in the same language.
@@ -661,11 +694,13 @@ fn local_label(place: &Place, entity: &Value, lang: &str, label: &str) -> bool {
 }
 
 fn verified_names(points: Vec<(String, Place)>, reply: &Value) -> Vec<Place> {
-    points
+    // Even identical map names at one sample can have independently unverified IDs.
+    let mut incomplete = Vec::new();
+    let mut names = points
         .into_iter()
         .filter_map(|(id, mut place)| {
             let entity = &reply["entities"][&id];
-            let labels = entity["labels"].as_object()?;
+            let labels = entity["labels"].as_object();
             place.articles = WIKIPEDIAS
                 .split('|')
                 .filter(|site| {
@@ -676,7 +711,8 @@ fn verified_names(points: Vec<(String, Place)>, reply: &Value) -> Vec<Place> {
                 .count() as i32;
             let name = fold(&place.name);
             place.languages = labels
-                .iter()
+                .into_iter()
+                .flatten()
                 .filter(|(lang, l)| {
                     l["value"]
                         .as_str()
@@ -684,9 +720,23 @@ fn verified_names(points: Vec<(String, Place)>, reply: &Value) -> Vec<Place> {
                 })
                 .map(|(lang, _)| lang.clone())
                 .collect();
-            (!place.languages.is_empty()).then_some(place)
+            let verified = !place.languages.is_empty()
+                && entity.get("missing").is_none()
+                && entity.get("id").is_none_or(|value| value == &id);
+            if !verified && let Some(stop) = &place.point {
+                incomplete.push((stop.lat, stop.lon));
+            }
+            verified.then_some(place)
         })
-        .collect()
+        .collect::<Vec<_>>();
+    for place in &mut names {
+        if let Some(stop) = &place.point
+            && incomplete.contains(&(stop.lat, stop.lon))
+        {
+            place.point = None;
+        }
+    }
+    names
 }
 
 // Pad both sides so a feature named "Hill" does not match "Hillside".
@@ -859,23 +909,8 @@ fn title_names(
     selected
 }
 
-fn candidate(r: &Route, places: &[Place]) -> Option<Stop> {
-    let mut stops = places
-        .iter()
-        .filter_map(|place| evidence::attachment(r, place.point.as_ref()?, &place.name))
-        .collect::<Vec<_>>();
-    stops.dedup();
-    if stops.len() > 8 {
-        return None;
-    }
-    stops
-        .iter()
-        .find(|p| {
-            !stops
-                .iter()
-                .any(|other| p != &other && other.lat == p.lat && other.lon == p.lon)
-        })
-        .cloned()
+fn candidate(places: &[Place]) -> Option<Stop> {
+    places.iter().find_map(|place| place.point.clone())
 }
 fn existing_highlight(r: &Route, options: &[Highlight], time: i64) -> Option<Stop> {
     if options.len() > 4 || options.iter().any(|o| !o.complete) {
@@ -1391,7 +1426,7 @@ impl Source for Remote<'_> {
                 } else {
                     attribution.join(" · ")
                 };
-                res.suggestion.waypoint = linked.or_else(|| candidate(r, &places));
+                res.suggestion.waypoint = linked.or_else(|| candidate(&places));
                 res.suggestion.stop = res.suggestion.waypoint.as_ref().map(|p| p.name.clone());
                 res.deferred[2] = res.suggestion.stop.is_none();
             }

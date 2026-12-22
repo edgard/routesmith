@@ -147,25 +147,29 @@ fn restart_after_handoff_or_before_checkpoint_reconciles_exactly_once() -> Test 
     Ok(())
 }
 
-#[test]
-fn an_inconclusive_second_restore_preserves_undo_on_the_first_route() -> Test {
-    let (app, original) = setup();
-    let store = store(&original);
+fn edit_two_routes(store: &Store, original: &Snapshot) -> Result<Run, String> {
     let mut edits = original.inventory.routes[..2].to_vec();
     for r in &mut edits {
         r.title = format!("New title {}", r.id);
         r.description = format!("New note {}", r.id);
     }
-    let (plan, _) = mutations::prepare(&store, &original, "Review", edits, vec![])?;
-    let source = mutations::execute(
-        &store,
+    let (plan, _) = mutations::prepare(store, original, "Review", edits, vec![])?;
+    mutations::execute(
+        store,
         &store.writer()?,
-        &original,
+        original,
         plan,
         || false,
         |_, _| {},
         &Run::default(),
-    )?;
+    )
+}
+
+#[test]
+fn an_inconclusive_second_restore_preserves_undo_on_the_first_route() -> Test {
+    let (app, original) = setup();
+    let store = store(&original);
+    let source = edit_two_routes(&store, &original)?;
     let s = state(&app);
     let (plan, _) = mutations::prepare_restore(&store, &s, &source.id, vec![], fields(&["title"]))?;
     let writer = store.writer()?;
@@ -228,6 +232,74 @@ fn an_inconclusive_second_restore_preserves_undo_on_the_first_route() -> Test {
         fields(&["description"]),
         false,
     )?;
+    Ok(())
+}
+
+#[test]
+fn ending_a_paused_restore_with_stale_downloads_preserves_unrestored_fields() -> Test {
+    let (app, original) = setup();
+    let store = store(&original);
+    let source = edit_two_routes(&store, &original)?;
+    let edited = state(&app);
+    let preview = app.prepare_restore(
+        scope(&edited),
+        &source.id,
+        vec![],
+        fields(&["title"]),
+        false,
+    )?;
+    let run = app.confirm_with_progress(&scope(&edited), &preview.token, None, |p| {
+        if p.verified == 1 && !p.finished {
+            app.stop(&p.account, &p.job).unwrap();
+        }
+    })?;
+    // Crash after the paused Summary was written but before Downloads was replaced.
+    store
+        .writer()?
+        .write(&edited.account, Record::Downloads, &edited.inventory)?;
+    let app = app.reopen();
+    let paused = state(&app);
+    assert_eq!(paused.history[0].status, "paused");
+    assert_eq!(paused.history[0].updated, 1);
+    let restored = paused.history[0]
+        .changes
+        .iter()
+        .find(|c| c.status == "applied")
+        .unwrap();
+    let id = &restored.id;
+    assert_eq!(app.resolve(&scope(&paused), &run, true)?.status, "stopped");
+    let ended = state(&app);
+    assert_eq!(ended.inventory.routes, edited.inventory.routes);
+    assert_eq!(ended.history[1].changes.len(), 4);
+    for row in &ended.history[1].changes {
+        let undone = row.id == *id && row.field == "title";
+        assert_eq!(row.status, if undone { "restored" } else { "applied" });
+        assert_eq!(row.restorable, !undone, "{} {}", row.id, row.field);
+    }
+    let restore_note = |s: &Snapshot| {
+        app.prepare_restore(
+            scope(s),
+            &source.id,
+            vec![id.clone()],
+            fields(&["description"]),
+            false,
+        )
+    };
+    assert!(restore_note(&ended).is_err());
+    app.refresh(&scope(&ended), |_| {})?;
+    let fresh = state(&app);
+    assert_eq!(fresh.history[1].changes, ended.history[1].changes);
+    assert_eq!(route(&fresh, id).title, route(&original, id).title);
+    assert_eq!(
+        route(&fresh, id).description,
+        route(&edited, id).description
+    );
+    let preview = restore_note(&fresh)?;
+    app.confirm(&scope(&fresh), &preview.token, None)?;
+    assert_eq!(
+        route(&state(&app), id).description,
+        route(&original, id).description
+    );
     Ok(())
 }
 

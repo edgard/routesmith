@@ -152,11 +152,21 @@ fn automatic_preparation_checks_each_changed_field_against_the_current_snapshot(
 
 #[test]
 fn incompatible_timelines_defer_only_stop_insertion() {
-    for case in ["missing", "repeated", "split", "start", "end"] {
+    for case in [
+        "missing",
+        "repeated",
+        "split",
+        "start",
+        "end",
+        "sport",
+        "visibility",
+    ] {
         let (app, mut s) = library();
         let r = &mut s.inventory.routes[0];
         r.sport = "Hiking".into();
         match case {
+            "sport" => r.sport = "Unknown".into(),
+            "visibility" => r.visibility = "Unknown".into(),
             "missing" => r.stops[0].lat = 23.,
             "start" | "end" => {
                 let samples = &mut r.segments[0];

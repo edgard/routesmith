@@ -154,11 +154,14 @@ fn validate_edit(before: &Route, desired: &Route) -> Result<()> {
     if &expected != desired || before == desired {
         return Err(STALE.into());
     }
-    let text = fold(&desired.description);
+    check_stop_dependencies(before, desired)
+}
+
+fn check_stop_dependencies(before: &Route, desired: &Route) -> Result<()> {
     if before.stops.iter().any(|stop| {
         !stop.name.trim().is_empty()
             && !desired.stops.contains(stop)
-            && text.contains(&fold(&stop.name))
+            && crate::analysis::mentions_stop(desired, &desired.description, &stop.name)
     }) {
         return Err(DEPENDENCY.into());
     }
@@ -222,14 +225,7 @@ impl Operation {
         // could be restored without its required waypoint.
         validate_edit(actual, &desired)?;
         if fields.contains(&Field::Description) {
-            let text = fold(&desired.description);
-            if self.before.stops.iter().any(|s| {
-                !s.name.trim().is_empty()
-                    && !desired.stops.contains(s)
-                    && text.contains(&fold(&s.name))
-            }) {
-                return Err(DEPENDENCY.into());
-            }
+            check_stop_dependencies(&self.before, &desired)?;
         }
         if actual != latest {
             return Err(STALE.into());
@@ -1406,6 +1402,38 @@ mod tests {
             COLLISION
         );
         assert_eq!(j.ops.len(), 4);
+    }
+
+    #[test]
+    fn restoring_only_stops_keeps_measurements_in_either_unit() -> Result<()> {
+        let (_dir, store, mut j) = setup();
+        let writer = store.writer()?;
+        for (id, description) in [
+            ("7", "42.0 km with 350 m of ascent."),
+            ("8", "26.1 mi with 1148 ft of ascent."),
+        ] {
+            let mut before = route(id);
+            before.distance = 42.;
+            before.ascent = 350.;
+            let mut after = changed(&before);
+            after.stops[0].name = "Ås".into();
+            after.description = description.into();
+            let op = j.prepare_edit(ID, id, &before, &after)?;
+            j.dispatch(
+                &writer,
+                ID,
+                &op,
+                from_ref(&before),
+                &Organization::default(),
+            )?;
+            after.revision = "2".into();
+            j.observe(ID, &op, Observation::Readback, from_ref(&after))?;
+            let selected = Selection::from([(op.clone(), BTreeSet::from([Field::Stops]))]);
+            let preview = j.preview_restore(ID, id, &selected, from_ref(&after))?;
+            assert_eq!(preview[&op].description, description);
+            assert!(preview[&op].stops.is_empty());
+        }
+        Ok(())
     }
 
     #[test]

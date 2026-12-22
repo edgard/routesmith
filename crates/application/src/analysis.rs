@@ -401,12 +401,16 @@ pub(crate) fn observe(
     Ok(owners.pending)
 }
 
+#[cfg(any(not(feature = "synthetic"), test))]
 fn describe(r: &Route, imperial: bool) -> Option<String> {
-    if !r.description.trim().is_empty()
-        || r.segments.is_empty()
-        || r.distance <= 0.
-        || r.ascent < 0.
-    {
+    if !r.description.trim().is_empty() {
+        return None;
+    }
+    measurements(r, imperial)
+}
+
+fn measurements(r: &Route, imperial: bool) -> Option<String> {
+    if r.segments.is_empty() || r.distance <= 0. || r.ascent < 0. {
         return None;
     }
     let d = if imperial {
@@ -421,12 +425,12 @@ fn describe(r: &Route, imperial: bool) -> Option<String> {
     Some(d)
 }
 
-fn mentions_stop(r: &Route, description: &str, name: &str) -> bool {
+pub(crate) fn mentions_stop(r: &Route, description: &str, name: &str) -> bool {
     // A name like Ås can match “ascent” in a measurements-only description.
     fold(description).contains(&fold(name))
         && ![false, true]
             .into_iter()
-            .any(|imperial| describe(r, imperial).as_deref() == Some(description))
+            .any(|imperial| measurements(r, imperial).as_deref() == Some(description))
 }
 
 pub(crate) fn selected(

@@ -57,7 +57,7 @@ fn restore_candidate(
         && actual.stops == expected.stops
 }
 
-fn rows(op: &Operation, fresh: &[Route]) -> Vec<Change> {
+fn rows(op: &Operation, fresh: Option<&[Route]>, prior: &[Change]) -> Vec<Change> {
     let status = match op.state {
         State::Prepared => "prepared",
         State::Applied => "applied",
@@ -101,7 +101,15 @@ fn rows(op: &Operation, fresh: &[Route]) -> Vec<Change> {
                             String::new()
                         }
                     }),
-                restorable: restore_candidate(op, f, fresh, false),
+                restorable: match fresh {
+                    Some(routes) => restore_candidate(op, f, routes, false),
+                    None => {
+                        op.remaining.contains(&f)
+                            && prior.iter().any(|row| {
+                                row.id == op.before.id && row.field == label(f) && row.restorable
+                            })
+                    }
+                },
                 ..base.clone()
             })
             .collect(),
@@ -189,7 +197,7 @@ pub(super) fn publish(
     s: &Snapshot,
     j: &mut Journal,
     mut run: Run,
-    fresh: &[Route],
+    fresh: Option<&[Route]>,
     skipped: &[Change],
 ) -> Result<Run> {
     let mut history: Vec<Run> = store.read(&s.account, Record::Summary)?.unwrap_or_default();
@@ -210,17 +218,17 @@ pub(super) fn publish(
         .iter()
         .filter(|op| op.state == State::Applied && matches!(op.intent, Intent::Remove { .. }))
         .count();
-    run.pairs = exact_pairs(fresh, &s.organization).len();
+    run.pairs = exact_pairs(fresh.unwrap_or(&s.inventory.routes), &s.organization).len();
     // A restore can skip a field at preview without creating an inverse
     // operation. Preserve its reason across Check status, Resume and End.
     // Prefer current journal outcomes, but retain an explicit skip reason
     // over the empty skipped row for a released inverse on Resume.
-    let prior = std::mem::take(&mut run.changes);
+    let prior = &run.changes;
     run.changes = ops
         .iter()
-        .flat_map(|op| rows(op, fresh))
+        .flat_map(|op| rows(op, fresh, prior))
         .chain(skipped.iter().cloned())
-        .chain(prior.into_iter().filter(|row| row.status == "skipped"))
+        .chain(prior.iter().filter(|row| row.status == "skipped").cloned())
         .collect();
     fn order(row: &Change) -> (&str, &str, bool) {
         (
@@ -279,15 +287,8 @@ pub(super) fn publish(
             .iter_mut()
             .filter(|row| row.restorable || (source && row.status == "applied"))
         {
-            let Some(field) = [Field::Title, Field::Description, Field::Stops]
-                .into_iter()
-                .find(|f| label(*f) == row.field)
-            else {
-                row.restorable = false;
-                continue;
-            };
-            // An inconclusive readback retains old downloads, not the verified
-            // cursor of earlier inverses. Only retire fields known to be restored.
+            // Downloads can lag the journal after a crash. Without fresh readback
+            // (including local End), only verified inverses can retire Undo.
             if source
                 && run.changes.iter().any(|result| {
                     result.id == row.id && result.field == row.field && result.status == "applied"
@@ -295,7 +296,16 @@ pub(super) fn publish(
             {
                 row.status = "restored".into();
                 row.restorable = false;
-            } else if !source || run.status != "unresolved" {
+            } else if let Some(fresh) = fresh
+                && (!source || run.status != "unresolved")
+            {
+                let Some(field) = [Field::Title, Field::Description, Field::Stops]
+                    .into_iter()
+                    .find(|f| label(*f) == row.field)
+                else {
+                    row.restorable = false;
+                    continue;
+                };
                 row.restorable = j.ops.values().any(|op| {
                     op.run == old.id
                         && op.before.id == row.id
@@ -324,7 +334,9 @@ pub(super) fn publish(
     if org != s.organization {
         writer.write(&s.account, Record::Organization, &org)?;
     }
-    if fresh != s.inventory.routes {
+    if let Some(fresh) = fresh
+        && fresh != s.inventory.routes
+    {
         writer.write(
             &s.account,
             Record::Downloads,

@@ -259,7 +259,7 @@ fn high_quality_verified_highlights_only_and_no_unrelated_place_claims() {
         nodes,
         &json!({"entities":{"Q2":{"labels":{"en":{"value":"Brook"}}}}}),
     );
-    assert_eq!(candidate(&r, &names).unwrap().name, "Brook");
+    assert_eq!(candidate(&names).unwrap().name, "Brook");
     assert!(landmarks(&r, &json!({"elements":[],"remark":"timeout"})).is_err());
     assert!(landmarks(&r, &json!({"elements":vec![json!({});NODE_LIMIT+1]})).is_err());
 }
@@ -317,7 +317,7 @@ fn titles_cover_separate_areas_while_minor_sights_can_still_be_stops() {
             p
         })
         .collect();
-    assert_eq!(candidate(&r, &places).unwrap().name, "Crypt");
+    assert_eq!(candidate(&places).unwrap().name, "Crypt");
     assert_eq!(
         title_names(&r, places, &BTreeMap::new(), false),
         ["Park", "Summit"]
@@ -352,8 +352,8 @@ fn landscapes_outrank_towns_and_never_supply_stops() {
             "Q6":{"labels":{"en":{"value":"Other"}}}
         }}),
     );
-    assert_eq!(candidate(&r, &places).unwrap().name, "Town");
-    assert!(candidate(&r, &places[1..]).is_none());
+    assert_eq!(candidate(&places).unwrap().name, "Town");
+    assert!(candidate(&places[1..]).is_none());
     assert_eq!(
         title_names(&r, places[..2].to_vec(), &BTreeMap::new(), false),
         ["River", "Town"]
@@ -479,7 +479,7 @@ fn short_titles_prefer_nearby_features_to_enclosing_regions() {
         "Q2":{"labels":{"en":{"value":"Stone Bridge"}}}
     }});
     let places = verified_names(features.clone(), &reply);
-    assert!(candidate(&r, &places).is_none());
+    assert!(candidate(&places).is_none());
     assert_eq!(
         title_names(&r, places, &BTreeMap::new(), false),
         ["Stone Bridge"]
@@ -631,6 +631,87 @@ fn json_reply(value: Value) -> Result<Reply> {
 }
 
 #[test]
+fn incomplete_map_evidence_cannot_resolve_a_conflicting_stop() {
+    let r = track();
+    let brook = json!({"type":"node","lat":-51.011111,"lon":-1.012345,
+        "tags":{"name":"Brook","wikidata":"Q1"}});
+    let bridge = json!({"type":"node","lat":-51.011112,"lon":-1.012345,
+        "tags":{"name":"Bridge","wikidata":"Q2"}});
+    let mut reply = json!({"entities":{"Q1":{"labels":{"en":{"value":"Brook"}}}}});
+    let verify = |other: &Value, data: &Value| {
+        verified_names(
+            landmarks(&r, &json!({"elements":[brook,other]})).unwrap(),
+            data,
+        )
+    };
+    let names = verify(&bridge, &reply);
+    assert!(candidate(&names).is_none());
+    assert_eq!(title_names(&r, names, &BTreeMap::new(), false), ["Brook"]);
+
+    let mut independent = bridge.clone();
+    independent["lat"] = json!(-51.010001);
+    assert_eq!(
+        candidate(&verify(&independent, &reply)).unwrap().name,
+        "Brook"
+    );
+    for (field, invalid) in [("wikidata", json!("bad")), ("name", Value::Null)] {
+        let mut malformed = bridge.clone();
+        malformed["tags"][field] = invalid;
+        assert!(candidate(&verify(&malformed, &reply)).is_none());
+    }
+    let mut unlocated = bridge.clone();
+    unlocated["lat"] = Value::Null;
+    assert!(candidate(&verify(&unlocated, &reply)).is_none());
+    for entity in [
+        json!({"missing":""}),
+        json!({"labels":[]}),
+        json!({"labels":{"en":{"value":"Other"}}}),
+        json!({"labels":{"en":{"value":"Bridge"}}}),
+    ] {
+        reply["entities"]["Q2"] = entity;
+        assert!(candidate(&verify(&bridge, &reply)).is_none());
+    }
+    let mut duplicate = bridge;
+    duplicate["tags"]["name"] = json!("Brook");
+    assert!(candidate(&verify(&duplicate, &reply)).is_none());
+    for entity in [
+        json!({"missing":"", "labels":{"en":{"value":"Brook"}}}),
+        json!({"id":"Q1", "labels":{"en":{"value":"Brook"}}}),
+    ] {
+        reply["entities"]["Q2"] = entity;
+        assert!(candidate(&verify(&duplicate, &reply)).is_none());
+    }
+    reply["entities"]["Q2"] = reply["entities"]["Q1"].clone();
+    assert_eq!(
+        candidate(&verify(&duplicate, &reply)).unwrap().name,
+        "Brook"
+    );
+}
+
+#[test]
+fn a_partial_reply_cannot_bypass_the_eight_stop_limit() {
+    let mut r = track();
+    r.segments = vec![(0..=10).map(|i| point(i as f64 * 0.001)).collect()];
+    let nodes = (1..=9)
+        .map(|i| {
+            json!({
+                "type":"node","lat":i as f64 * 0.001,"lon":-1.012345,
+                "tags":{"name":"Brook","wikidata":format!("Q{i}")}
+            })
+        })
+        .collect::<Vec<_>>();
+    let reply = json!({"entities":{"Q1":{"labels":{"en":{"value":"Brook"}}}}});
+    for n in [8, 9] {
+        let names = verified_names(
+            landmarks(&r, &json!({"elements":&nodes[..n]})).unwrap(),
+            &reply,
+        );
+        assert_eq!(names.len(), 1);
+        assert_eq!(candidate(&names).is_some(), n == 8);
+    }
+}
+
+#[test]
 fn a_wikidata_shortlist_must_not_hide_a_conflicting_stop() {
     let mut r = track();
     r.stops.clear();
@@ -652,12 +733,12 @@ fn a_wikidata_shortlist_must_not_hide_a_conflicting_stop() {
             &json!({"entities":{"Q999":{"labels":{"en":{"value":"Brook"}}}}}),
         )
     };
-    assert!(candidate(&r, &names(&nodes)).is_some());
+    assert!(candidate(&names(&nodes)).is_some());
     nodes.push(json!({"type":"node", "lat":-51.011112, "lon":-1.012345,
         "tags":{"name":"Bridge", "wikidata":"Q1000"}}));
     let truncated = names(&nodes);
     assert_eq!(truncated[0].name, "Brook");
-    assert!(candidate(&r, &truncated).is_none());
+    assert!(candidate(&truncated).is_none());
 }
 
 #[test]
@@ -719,7 +800,7 @@ fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_st
             assert_eq!(service.pace.contains_key("NextGIS"), expected_fallback);
             assert_eq!(names.len(), 1);
             assert_eq!(names[0].name, "Brook");
-            assert!(candidate(&track(), &names).is_none());
+            assert!(candidate(&names).is_none());
         });
     }
 }

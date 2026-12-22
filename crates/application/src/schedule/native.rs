@@ -246,17 +246,42 @@ fn owned(path: &Path, expected: Option<&str>) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn drains_large_scheduler_output_while_writing_input() {
+        use super::*;
+        const CHILD: &str = "ROUTESMITH_TEST_PIPE_TRANSFER";
+        const SIZE: usize = 1024 * 1024;
+        let stdout = vec![0; SIZE];
+        let stderr = vec![2; SIZE];
+        if std::env::var_os(CHILD).is_some() {
+            // Fill both output pipes before reading any input.
+            io::stdout().write_all(&stdout).unwrap();
+            io::stderr().write_all(&stderr).unwrap();
+            let received = io::copy(&mut io::stdin(), &mut io::stdout()).unwrap();
+            assert_eq!(received, SIZE as u64);
+            io::stdout().flush().unwrap();
+            std::process::exit(0);
+        }
+        let input = (0..=u8::MAX).cycle().take(SIZE).collect::<Vec<_>>();
+        let out = output_with_timeout(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, "1"),
+            Some(&input),
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        assert!(out.status.success());
+        assert!(out.stderr == stderr);
+        // The test harness prints a banner before the child writes its payload.
+        assert!(out.stdout.ends_with(&[stdout, input].concat()));
+    }
+
     #[cfg(unix)]
     #[test]
-    fn drains_large_scheduler_output_before_exit_and_times_out_blocked_input() {
+    fn enforces_output_limit_and_times_out_blocked_input() {
         use super::*;
-        let script = "dd if=/dev/zero bs=1024 count=1024 2>/dev/null; dd if=/dev/zero bs=1024 count=1024 >&2 2>/dev/null; cat";
         let input = vec![1; 1024 * 1024];
-        let out = output("/bin/sh", &["-c", script], Some(&input)).unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stderr, vec![0; input.len()]);
-        assert_eq!(out.stdout.len(), 2 * input.len());
-        assert_eq!(&out.stdout[input.len()..], input.as_slice());
         let limit = vec![1; OUTPUT_LIMIT + 1];
         let out = output("/bin/cat", &[], Some(&limit[..OUTPUT_LIMIT])).unwrap();
         assert_eq!(out.stdout.len(), OUTPUT_LIMIT);
