@@ -1,5 +1,5 @@
 installation
-native f3a39e6ea5c9faf8497308a7030466c725506e000edb7f6983c747de298b659a {'routesmith-native': '9973cd6d7960ca3499bec70b738c31e7696088c3536c5bee73b97dfae765e324', 'routesmith-worker': 'a48fb760b402e7e3a5db089f0e236ad8a176a8a96a22c613b78583adb6f9d50a'}
+native e86f554927cc29404a89cf485426ae248f45fca4e61dfb7ef96f56043ac986de {'routesmith-native': '481218de9617aaa3ffb0407a2f8ab7e34efac38b8bf22678acb7f7acd4b467ac', 'routesmith-worker': 'e97f1819131cb489a5ef7813fb473282ee5e741d45f3b5870735373f30b32061'}
 Verified worker handoff, stale registration refusal and no window or database
 Found Connect Komoot
 Repeated launches restored one original window
@@ -15,7 +15,7 @@ Found All routes, 9
 Verified map header and expanded fallback, shared opt-out and return
 
 vault
-Installed 1.1.0fc1 f3a39e6ea5c9faf8497308a7030466c725506e000edb7f6983c747de298b659a
+Installed 1.1.0 e86f554927cc29404a89cf485426ae248f45fca4e61dfb7ef96f56043ac986de
 Found All routes, 9
 Unavailable vault reported
 Inspected and cancelled Edit provider
@@ -44,7 +44,7 @@ Verified native Refresh
 Verified native Favorite Lakeside gravel
 test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.36s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.08s
 
 recovery
 running 11 tests
@@ -72,19 +72,19 @@ Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-before original run 543aa278-218f-449e-a24f-5fae1374a90b, unchanged, dispatches 0
+before original run 207ac9b9-d06d-43f6-b7c8-6edf97ca249e, unchanged, dispatches 0
 Interrupted accepted
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-accepted original run 98d61032-f9da-450b-be8e-09e1500d80df, completed, dispatches 1
+accepted original run 2464b3dd-0c99-4d91-b4ed-927166756718, completed, dispatches 1
 Interrupted verified
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-verified original run b1b4898c-b390-4b25-9271-f7ab92bcd866, completed, dispatches 1
+verified original run 8ac9fcd0-bb13-499f-ab8f-523674231fd3, completed, dispatches 1
 ok
 test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
 Found Refresh
@@ -93,14 +93,14 @@ Verified native Refresh
 Verified native Refresh
 ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 17.36s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 16.74s
 
 upgrade
 Installed 1.0.0 46a55db3bfdd37a34d837ab6441273bef1fcf674e87364decba23aed5a6d7dd4
 Found All routes, 9
 Found Refresh
 Verified native Refresh
-Installed 1.1.0fc1 b073b5705e6f49c7f72681f0f19ecbaf8a7fca0671dee1667bd8e9c785df95a1
+Installed 1.1.0 47e0b5781bfd612edbd3a0c9fe08262f102f3a0b5ecfe58dbd4298f3c394b0bb
 Verified worker handoff, stale registration refusal and no window or database
 Found Unfavorite Lakeside gravel
 Verified native Unfavorite Lakeside gravel
@@ -125,13 +125,5 @@ Restricted credential returned to Connections without a system prompt
 Only temporary refresh progress changed
 Verified native save, Preview isolation, native restart, removal and cleanup
 
-sample-map
-Found All routes, 9
-Verified street tile attribution in header, expanded and collapsed map
-Live 44 visible tiles in disposable sample profile
-Verified street tile attribution in header, expanded and collapsed map
-Offline cache 44 visible tiles in disposable sample profile
-
-Confirmed matching SHA-256 and permissions for all eight files in the installed test and upgrade archives.
-Final package dca54bd31e7cba7b7db668f779ec18694452432c85173fa974a113c5f45cd8cc
-Its eight files and their modes match both tested application bundles. Verified the extracted signature and ZIP checksum.
+Final local package 47e0b5781bfd612edbd3a0c9fe08262f102f3a0b5ecfe58dbd4298f3c394b0bb
+All eight files and their modes match the installed test bundle. Verified the extracted signature and ZIP checksum.
