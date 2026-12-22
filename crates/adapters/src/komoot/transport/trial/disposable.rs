@@ -350,7 +350,7 @@ fn marker(session: &Session, proof: &Evidence, step: Step) -> Result<Stop> {
     }
     let track = &route.segments[0];
     let highlights = if step == Step::Highlight {
-        komoot::fetch_highlights(session, route)?
+        komoot::fetch_highlights(session, route, &|| false)?
     } else {
         vec![]
     };

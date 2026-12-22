@@ -631,6 +631,47 @@ fn json_reply(value: Value) -> Result<Reply> {
 }
 
 #[test]
+fn existing_names_do_not_hide_the_next_stop_or_complete_an_empty_check() {
+    let mut r = track();
+    r.stops[0].name = "Míll".into();
+    let mill = Highlight {
+        id: "123".into(),
+        label: "Mill".into(),
+        sport: r.sport.clone(),
+        point: point(-51.011111),
+        quality: 90,
+        complete: true,
+        expires: 1001,
+    };
+    let bridge = Highlight {
+        id: "456".into(),
+        label: "Bridge".into(),
+        point: point(-51.010001),
+        ..mill.clone()
+    };
+    assert!(existing_highlight(&r, std::slice::from_ref(&mill), 1000).is_none());
+    assert_eq!(
+        existing_highlight(&r, &[mill, bridge], 1000).unwrap().name,
+        "Bridge"
+    );
+
+    let mill = json!({"type":"node","lat":-51.011111,"lon":-1.012345,
+        "tags":{"name":"Mill","wikidata":"Q1"}});
+    let bridge = json!({"type":"node","lat":-51.010001,"lon":-1.012345,
+        "tags":{"name":"Bridge","wikidata":"Q2"}});
+    let reply = json!({"entities":{
+        "Q1":{"labels":{"en":{"value":"Mill"}}},
+        "Q2":{"labels":{"en":{"value":"Bridge"}}}
+    }});
+    let choose = |elements: Value| {
+        let points = landmarks(&r, &json!({"elements":elements})).unwrap();
+        candidate(&verified_names(points, &reply))
+    };
+    assert!(choose(json!([mill])).is_none());
+    assert_eq!(choose(json!([mill, bridge])).unwrap().name, "Bridge");
+}
+
+#[test]
 fn incomplete_map_evidence_cannot_resolve_a_conflicting_stop() {
     let r = track();
     let brook = json!({"type":"node","lat":-51.011111,"lon":-1.012345,

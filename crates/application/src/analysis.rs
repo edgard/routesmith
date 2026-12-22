@@ -157,6 +157,11 @@ fn fields(q: &Suggestion) -> [bool; 3] {
         q.waypoint.is_some(),
     ]
 }
+fn has_stop_named(r: &Route, name: &str) -> bool {
+    let name = fold(name);
+    r.stops.iter().any(|stop| fold(&stop.name) == name)
+}
+
 fn without_missing(
     s: &mut Suggestion,
     r: &Route,
@@ -192,7 +197,7 @@ fn without_missing(
     }
     if s.waypoint
         .as_ref()
-        .is_some_and(|p| r.stops.iter().any(|e| fold(&e.name) == fold(&p.name)))
+        .is_some_and(|p| has_stop_named(r, &p.name))
     {
         s.stop = None;
         s.waypoint = None;

@@ -98,7 +98,7 @@ impl Readback {
             };
             match self {
                 Self::Connected(session) => {
-                    let available = komoot::fetch_highlights(session, before)?;
+                    let available = komoot::fetch_highlights(session, before, &|| false)?;
                     if !available
                         .iter()
                         .any(|h| h.id == *id && h.label == stop.name && h.supports(stop, before))

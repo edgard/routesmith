@@ -592,7 +592,7 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Keep potential stops in proximity order. Capped samples cannot supply stops.
     let stops = ranked.partition_point(|(d, _, _)| !capped && *d <= evidence::VISIT_RADIUS_METRES);
-    check_stops(&mut ranked[..stops], &invalid);
+    check_stops(r, &mut ranked[..stops], &invalid);
     let original = title_words(&r.title);
     ranked[stops..].sort_by_cached_key(|(_, _, p)| {
         (
@@ -633,7 +633,7 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
 }
 
 // A dropped candidate must not make a dense or ambiguous sample look safe.
-fn check_stops(nearby: &mut [(f64, &str, Place)], invalid: &[Point]) {
+fn check_stops(r: &Route, nearby: &mut [(f64, &str, Place)], invalid: &[Point]) {
     let mut attached = Vec::new();
     for stop in nearby.iter().filter_map(|(_, _, p)| p.point.as_ref()) {
         if !attached.contains(stop) {
@@ -649,6 +649,7 @@ fn check_stops(nearby: &mut [(f64, &str, Place)], invalid: &[Point]) {
             ele: None,
         };
         if incomplete
+            || super::has_stop_named(r, &stop.name)
             || invalid
                 .iter()
                 .any(|point| evidence::metres(point, &sample) <= evidence::VISIT_RADIUS_METRES)
@@ -933,6 +934,9 @@ fn existing_highlight(r: &Route, options: &[Highlight], time: i64) -> Option<Sto
                 && !r.stops.iter().any(|s| s.highlight.as_ref() == Some(&o.id))
         })
         .filter_map(|o| {
+            if super::has_stop_named(r, &o.label) {
+                return None;
+            }
             let mut stop = evidence::attachment(r, &o.point, &o.label)?;
             stop.highlight = Some(o.id.clone());
             Some(stop)
@@ -1423,7 +1427,10 @@ impl Source for Remote<'_> {
                     return Err(CANCEL.into());
                 }
                 let options = vault::load_session(self.account)
-                    .and_then(|session| komoot::fetch_highlights(&session, r));
+                    .and_then(|session| komoot::fetch_highlights(&session, r, stop));
+                if stop() {
+                    return Err(CANCEL.into());
+                }
                 let linked = options.ok().and_then(|items| {
                     existing_highlight(r, &items, chrono::Utc::now().timestamp_millis())
                 });

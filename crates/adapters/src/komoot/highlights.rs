@@ -260,8 +260,17 @@ fn fetch(
     Ok(accepted)
 }
 
-pub fn fetch_highlights(session: &Session, route: &Route) -> Result<Vec<Highlight>> {
-    fetch(&client()?, session, route, Utc::now().timestamp_millis())
+pub fn fetch_highlights(
+    session: &Session,
+    route: &Route,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Vec<Highlight>> {
+    fetch(
+        &super::Cancellable(&client()?, stopped),
+        session,
+        route,
+        Utc::now().timestamp_millis(),
+    )
 }
 
 #[cfg(test)]
@@ -348,6 +357,17 @@ mod tests {
         let mut bad = empty;
         bad.as_object_mut().unwrap().remove("_links");
         assert!(read(bad).is_err());
+    }
+
+    #[test]
+    fn stop_after_listing_prevents_highlight_details() {
+        let (s, r, h) = setup();
+        let listing = page(std::slice::from_ref(&h));
+        let reader = Fixture(RefCell::new(VecDeque::from([listing, h])));
+        let stopped = || reader.0.borrow().len() == 1;
+        let error = fetch(&super::super::Cancellable(&reader, &stopped), &s, &r, 1).unwrap_err();
+        assert!(error.contains("stopped"));
+        assert_eq!(reader.0.borrow().len(), 1);
     }
 
     #[test]
