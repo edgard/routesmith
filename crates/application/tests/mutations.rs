@@ -186,27 +186,70 @@ fn checking_a_pending_edit_preserves_undo_for_a_verified_route_without_gpx() -> 
         row.status = "pending".into();
         row.restorable = false;
     }
+    store
+        .writer()?
+        .write(&original.account, Record::Journal, &journal)?;
+    store
+        .writer()?
+        .write(&original.account, Record::Summary, &[&run])?;
+    check_without_gpx(&app, &original, &run, first)
+}
+
+#[test]
+fn checking_a_verified_checkpoint_before_the_summary_preserves_undo_without_gpx() -> Test {
+    let (app, original) = setup();
+    let store = store(&original);
+    let mut edit = original.inventory.routes[0].clone();
+    edit.description = "New note".into();
+    let (plan, _) = mutations::prepare(&store, &original, "Review", vec![edit], vec![])?;
+    let writer = store.writer()?;
+    let crash = catch_unwind(AssertUnwindSafe(|| {
+        mutations::execute_with_events(
+            &store,
+            &writer,
+            &original,
+            plan,
+            || false,
+            |phase, _, _| {
+                if phase == "Verification" {
+                    panic!("exit after the verified checkpoint");
+                }
+            },
+            &Run::default(),
+        )
+    }));
+    assert!(crash.is_err());
+    drop(writer);
+    let app = app.reopen();
+    let run = &state(&app).history[0];
+    assert_eq!(run.changes[0].status, "prepared");
+    check_without_gpx(&app, &original, run, &original.inventory.routes[0].id)
+}
+
+fn check_without_gpx(app: &Desktop, original: &Snapshot, run: &Run, first: &str) -> Test {
+    let store = store(original);
+    let mut journal: serde_json::Value = store.read(&original.account, Record::Journal)?.unwrap();
     let complete = journal["provider"].clone();
     let missing = journal["provider"]
         .as_array_mut()
         .unwrap()
         .iter_mut()
-        .find(|r| r["id"] == *first)
+        .find(|r| r["id"] == first)
         .unwrap();
     missing["segments"] = serde_json::json!([]);
     missing["elevation_fingerprint"] = serde_json::Value::Null;
-    let writer = store.writer()?;
-    writer.write(&original.account, Record::Journal, &journal)?;
-    writer.write(&original.account, Record::Summary, &[&run])?;
-    drop(writer);
-    let checked = app.resolve(&scope(&state(&app)), &run.id, false)?;
-    assert_eq!(checked.updated, 2);
+    store
+        .writer()?
+        .write(&original.account, Record::Journal, &journal)?;
+    let checked = app.resolve(&scope(&state(app)), &run.id, false)?;
+    assert_eq!(checked.status, "completed");
+    assert_eq!(checked.changes.len(), run.changes.len());
     assert!(checked.changes.iter().all(|row| row.restorable));
     let undo = || {
         app.prepare_restore(
-            scope(&state(&app)),
+            scope(&state(app)),
             &run.id,
-            vec![first.clone()],
+            vec![first.into()],
             fields(&["description"]),
             false,
         )
@@ -217,16 +260,14 @@ fn checking_a_pending_edit_preserves_undo_for_a_verified_route_without_gpx() -> 
     store
         .writer()?
         .write(&original.account, Record::Journal, &journal)?;
-    app.refresh(&scope(&state(&app)), |_| {})?;
+    app.refresh(&scope(&state(app)), |_| {})?;
+    let fresh = state(app);
+    let recovered = fresh.history.iter().find(|r| r.id == run.id).unwrap();
     assert!(
-        state(&app)
-            .history
-            .iter()
-            .find(|r| r.id == run.id)
-            .unwrap()
+        recovered
             .changes
             .iter()
-            .any(|row| row.id == *first && row.field == "description" && row.restorable)
+            .any(|row| row.id == first && row.field == "description" && row.restorable)
     );
     undo()?;
     Ok(())

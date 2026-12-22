@@ -22,12 +22,7 @@ pub(super) fn value(route: &Route, field: Field) -> String {
     }
 }
 
-fn restore_candidate(
-    op: &Operation,
-    field: Field,
-    fresh: &[Route],
-    previously_offered: bool,
-) -> bool {
+fn restore_candidate(op: &Operation, field: Field, fresh: &[Route], eligible: bool) -> bool {
     if op.state != State::Applied || !op.remaining.contains(&field) {
         return false;
     }
@@ -40,10 +35,9 @@ fn restore_candidate(
     if actual == expected {
         return true;
     }
-    // Saving a different tour must not permanently retire Undo during a GPX
-    // outage. Keep only an existing History candidate with unchanged metadata.
-    // Restore preview and dispatch still require the complete verified route.
-    previously_offered
+    // A verified checkpoint can be newer than History. Missing GPX alone
+    // must not retire Undo; preview and dispatch still require the full route.
+    eligible
         && actual.segments.is_empty()
         && actual.elevation_fingerprint.is_none()
         && actual.revision == expected.revision
@@ -57,7 +51,7 @@ fn restore_candidate(
         && actual.stops == expected.stops
 }
 
-fn rows(op: &Operation, fresh: Option<&[Route]>, offered: &BTreeSet<(&str, &str)>) -> Vec<Change> {
+fn rows(op: &Operation, fresh: Option<&[Route]>, eligible: &BTreeSet<(&str, &str)>) -> Vec<Change> {
     let status = match op.state {
         State::Prepared => "prepared",
         State::Applied => "applied",
@@ -102,10 +96,10 @@ fn rows(op: &Operation, fresh: Option<&[Route]>, offered: &BTreeSet<(&str, &str)
                         }
                     }),
                 restorable: {
-                    let prior = offered.contains(&(op.before.id.as_str(), label(f)));
+                    let prior = eligible.contains(&(op.before.id.as_str(), label(f)));
                     match fresh {
                         Some(routes) => restore_candidate(op, f, routes, prior),
-                        None => prior && op.remaining.contains(&f),
+                        None => prior && op.state == State::Applied && op.remaining.contains(&f),
                     }
                 },
                 ..base.clone()
@@ -222,14 +216,14 @@ pub(super) fn publish(
     // Prefer current journal outcomes, but retain an explicit skip reason
     // over the empty skipped row for a released inverse on Resume.
     let prior = &run.changes;
-    let offered = prior
+    let eligible = prior
         .iter()
-        .filter(|row| row.restorable)
+        .filter(|row| row.restorable || matches!(row.status.as_str(), "prepared" | "pending"))
         .map(|row| (row.id.as_str(), row.field.as_str()))
         .collect();
     run.changes = ops
         .iter()
-        .flat_map(|op| rows(op, fresh, &offered))
+        .flat_map(|op| rows(op, fresh, &eligible))
         .chain(skipped.iter().cloned())
         .chain(prior.iter().filter(|row| row.status == "skipped").cloned())
         .collect();
