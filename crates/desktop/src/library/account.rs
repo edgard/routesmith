@@ -86,6 +86,11 @@ impl Library {
         let busy = state.busy;
         let enabled = state.signed_out();
         let entering = enabled && self.account.entering;
+        let error = if entering || !enabled {
+            state.error.clone()
+        } else {
+            state.session_result.clone().and_then(Result::err)
+        };
         let compact = height < 800. || text_scale(cx) > 1.;
         let pad = px(if compact { 20. } else { 32. });
         let intro=div().flex().flex_col().gap(px(if compact {10.}else{16.}))
@@ -232,10 +237,9 @@ impl Library {
                             .gap(px(12.))
                             .p(pad)
                             .child(cancel)
-                            .when_some(
-                                state.error.clone().filter(|_| entering || !enabled),
-                                |bar, msg| bar.child(prompt::feedback("login-error", msg)),
-                            )
+                            .when_some(error, |bar, msg| {
+                                bar.child(prompt::feedback("login-error", msg))
+                            })
                             .child(connect),
                     ),
             )

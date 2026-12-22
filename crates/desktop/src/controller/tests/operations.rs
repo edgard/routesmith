@@ -469,6 +469,52 @@ fn update_binds_the_selected_ids_and_ignores_duplicate_permission(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn welcome_shows_incomplete_cleanup_before_opening_login(cx: &mut TestAppContext) {
+    let p = Preview::open(860., 560., cx);
+    let c = cx.read(|cx| p.view.read(cx).controller.clone());
+    const ISSUE: &str = "Signed out locally. Sign in to this account again to retry cleanup.";
+    c.update(cx, |v, cx| {
+        let desktop = v.desktop.clone().unwrap();
+        let session = scope(v.snapshot().unwrap());
+        v.command(cx, move |_| {
+            desktop.disconnect(&session)?;
+            Ok((desktop, Outcome::Session(Err(ISSUE.into()))))
+        });
+    });
+    cx.run_until_parked();
+    p.check(cx, |w, cx| {
+        assert!(c.read(cx).signed_out());
+        assert!(w.find("connect-komoot").visible());
+        assert!(w.find("login-error").visible());
+        assert_eq!(w.find("login-error").label(), Some(ISSUE));
+    });
+}
+
+#[gpui_kit::test]
+fn reconnect_refresh_controls_offline_state_for_the_same_account(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    let c = cx.read(|cx| p.view.read(cx).controller.clone());
+    let original = current(&c, cx);
+    c.update(cx, |v, cx| {
+        let desktop = v.desktop.clone().unwrap();
+        let mut session = scope(&original);
+        v.command(cx, move |progress| {
+            desktop.connect(Some(session.clone()), "sample".into(), "fixture".into())?;
+            session.version.clear();
+            let refresh = desktop.refresh(&session, progress);
+            Ok((desktop, Outcome::Session(refresh)))
+        });
+    });
+    cx.run_until_parked();
+    p.check(cx, |w, _| {
+        assert!(w.find("status").label().unwrap().starts_with("Offline ·"));
+    });
+    c.update(cx, |v, cx| v.connect("sample".into(), "fixture".into(), cx));
+    assert_eq!(current(&c, cx).account, original.account);
+    p.check(cx, |w, _| assert!(w.try_find("retry").is_none()));
+}
+
+#[gpui_kit::test]
 fn switch_disconnect_and_reconnect_never_transfer_state(cx: &mut TestAppContext) {
     let c = ready(cx);
     let initial = current(&c, cx);

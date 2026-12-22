@@ -198,6 +198,14 @@ pub(super) fn create(path: &Path) -> Result<Connection> {
 }
 
 pub(super) fn open(path: &Path, writable: bool) -> Result<Connection> {
+    checked_open(path, writable, None)
+}
+
+pub(super) fn reader(store: &super::Store, path: &Path) -> Result<Connection> {
+    checked_open(path, false, Some(store))
+}
+
+fn checked_open(path: &Path, writable: bool, store: Option<&super::Store>) -> Result<Connection> {
     if !directory_exists(path.parent().ok_or(PRIVATE)?)? || size(path)?.is_none() {
         return Err(RECOVERY.into());
     }
@@ -205,10 +213,26 @@ pub(super) fn open(path: &Path, writable: bool) -> Result<Connection> {
         size(&part)?;
     }
     let conn = connect(path, writable)?;
-    let version: u32 = conn
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .checked()?;
-    if version != 1 {
+    let version = conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0));
+    if let Some(store) = store
+        && let Err(error) = &version
+        && error
+            .sqlite_error()
+            .is_some_and(|e| e.extended_code == rusqlite::ffi::SQLITE_READONLY_ROLLBACK)
+    {
+        drop(conn);
+        // A live publisher pins this Store's writer lease until the guard drops.
+        let owner = store.progress.try_lock().map_err(|_| BUSY)?;
+        let _lock = if owner.is_none() {
+            Some(lock(&store.data.join(super::LOCK))?)
+        } else {
+            None
+        };
+        // Let SQLite undo the interrupted transaction; never recreate a database.
+        drop(open(path, true)?);
+        return open(path, false);
+    }
+    if version.checked()? != 1 {
         return Err(RECOVERY.into());
     }
     Ok(conn)

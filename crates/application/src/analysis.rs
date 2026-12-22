@@ -42,6 +42,8 @@ struct Assessment {
     profile: String,
     imperial: bool,
     proposed: Suggestion,
+    #[serde(default)]
+    attribution: [String; 3],
     checked: [Option<i64>; 3],
     #[serde(default)]
     title_version: u8,
@@ -73,11 +75,44 @@ impl Assessment {
             }
         }
     }
+    fn defer_invalid_stop(&mut self, r: &Route) -> Option<String> {
+        let stop = self.proposed.waypoint.as_ref()?;
+        let problem = evidence::insertion_slot(r, stop).err()?;
+        if self
+            .proposed
+            .description
+            .as_ref()
+            .is_some_and(|text| fold(text).contains(&fold(&stop.name)))
+        {
+            self.invalidate(1);
+        }
+        self.invalidate(2);
+        Some(problem)
+    }
+    fn credit_sources(&mut self) {
+        let mut credits = Vec::new();
+        for (active, source) in fields(&self.proposed).into_iter().zip(&self.attribution) {
+            if !active {
+                continue;
+            }
+            for part in source.split(" · ") {
+                if !part.is_empty() && !credits.contains(&part) {
+                    credits.push(part);
+                }
+            }
+        }
+        if !credits.is_empty() {
+            let reason = &mut self.proposed.reason;
+            credits.extend((!reason.is_empty()).then_some(reason.as_str()));
+            *reason = credits.join(" · ");
+        }
+    }
     fn due(&self, at: i64, category: usize) -> bool {
         !self.checked[category].is_some_and(|t| (0..MONTH).contains(&at.saturating_sub(t)))
     }
     fn invalidate(&mut self, category: usize) {
         self.checked[category] = None;
+        self.attribution[category].clear();
         match category {
             0 => {
                 self.proposed.title = None;
@@ -155,14 +190,40 @@ fn without_missing(
     {
         s.description = None;
     }
-    if s.waypoint.as_ref().is_some_and(|p| {
-        r.stops.iter().any(|e| fold(&e.name) == fold(&p.name)) || !evidence::original_stop(r, p)
-    }) {
+    if s.waypoint
+        .as_ref()
+        .is_some_and(|p| r.stops.iter().any(|e| fold(&e.name) == fold(&p.name)))
+    {
         s.stop = None;
         s.waypoint = None;
     }
     rejected
 }
+fn cached_evidence(store: &Store, account: &str) -> Result<Cached> {
+    let mut cached: Cached = store.read(account, Record::Evidence)?.unwrap_or_default();
+    // Legacy records shared one credit and did not verify shortlist completeness.
+    for item in cached.values_mut() {
+        if !item.proposed.reason.starts_with("Recorded route · Komoot") {
+            continue;
+        }
+        if item.proposed.title.is_some() {
+            item.attribution[0] = std::mem::take(&mut item.proposed.reason);
+        }
+        item.proposed.reason.clear();
+        if item.proposed.description.is_some() {
+            item.attribution[1] = "Recorded route · Komoot".into();
+        }
+        if let Some(stop) = &item.proposed.waypoint {
+            if stop.highlight.is_some() {
+                item.attribution[2] = "Recorded route · Komoot · Verified point Highlight".into();
+            } else {
+                item.invalidate(2);
+            }
+        }
+    }
+    Ok(cached)
+}
+
 pub(crate) fn current(
     store: &Store,
     account: &str,
@@ -175,7 +236,7 @@ pub(crate) fn current(
     if inventory.refreshed.is_none() {
         return Ok((out, checked));
     }
-    let mut cached: Cached = store.read(account, Record::Evidence)?.unwrap_or_default();
+    let mut cached = cached_evidence(store, account)?;
     let seen: Seen = store.read(account, Record::Assessment)?.unwrap_or_default();
     let now = chrono::Utc::now().timestamp_millis();
     let key = profile(p);
@@ -214,14 +275,15 @@ pub(crate) fn current(
                 item.invalidate(i)
             }
         }
+        item.display_units(r, p.imperial);
+        item.defer_invalid_stop(r);
         if item.checked.iter().all(Option::is_some) {
             checked.push(r.id.clone())
         }
-        item.display_units(r, p.imperial);
-        let mut proposal = item.proposed;
-        without_missing(&mut proposal, r, &names);
-        if fields(&proposal).into_iter().any(|b| b) || proposal.protection.is_some() {
-            out.insert(r.id.clone(), proposal);
+        without_missing(&mut item.proposed, r, &names);
+        if fields(&item.proposed).contains(&true) || item.proposed.protection.is_some() {
+            item.credit_sources();
+            out.insert(r.id.clone(), item.proposed);
         }
     }
     Ok((out, checked))
@@ -236,7 +298,7 @@ pub(crate) fn observe(
         return Ok(BTreeSet::new());
     };
     let mut observations: Seen = store.read(account, Record::Assessment)?.unwrap_or_default();
-    let mut cache: Cached = store.read(account, Record::Evidence)?.unwrap_or_default();
+    let mut cache = cached_evidence(store, account)?;
     let mut dirty = false;
     let mut stale = false;
     let owners = mutations::ownership_index(store, account)?;
@@ -383,9 +445,59 @@ pub(crate) fn selected(
     Ok(next)
 }
 
+fn automatic_edit(
+    r: &Route,
+    q: &Suggestion,
+    [title, description, stops]: [bool; 3],
+) -> Result<Route> {
+    let mut next = r.clone();
+    if title
+        && q.protection.is_none()
+        && let Some(title) = &q.title
+    {
+        next.title.clone_from(title);
+    }
+    if stops && let Some(stop) = &q.waypoint {
+        evidence::insert_stop(&mut next, stop.clone())?;
+    }
+    if description
+        && let Some(description) = &q.description
+        && !q.stop.as_ref().is_some_and(|name| {
+            fold(description).contains(&fold(name)) && !next.stops.iter().any(|p| p.name == *name)
+        })
+    {
+        next.description.clone_from(description);
+    }
+    Ok(next)
+}
+
+/// The reloaded snapshot may have expired a field while other routes were being analyzed.
+pub(crate) fn check_automatic(s: &Snapshot, desired: &[Route]) -> Result<()> {
+    let mut pending: BTreeMap<_, _> = desired.iter().map(|r| (&r.id, r)).collect();
+    for r in &s.inventory.routes {
+        let Some(after) = pending.remove(&r.id) else {
+            continue;
+        };
+        let q = s.suggestions.get(&r.id).ok_or(STALE)?;
+        let changed = [
+            r.title != after.title,
+            r.description != after.description,
+            r.stops != after.stops,
+        ];
+        if automatic_edit(r, q, changed)? != *after {
+            return Err(STALE.into());
+        }
+    }
+    if !pending.is_empty() {
+        return Err(STALE.into());
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Response {
     suggestion: Suggestion,
+    attribution: [String; 3],
     title_gap: Option<String>,
     deferred: [bool; 3],
 }
@@ -469,10 +581,7 @@ impl Context<'_> {
             .store
             .read(&s.account, Record::Assessment)?
             .unwrap_or_default();
-        let mut saved: Cached = self
-            .store
-            .read(&s.account, Record::Evidence)?
-            .unwrap_or_default();
+        let mut saved = cached_evidence(self.store, &s.account)?;
         let mut reserved: BTreeSet<_> = s.inventory.routes.iter().map(|r| fold(&r.title)).collect();
         let mut queued: BTreeSet<_> = if request.is_some() {
             BTreeSet::new()
@@ -619,6 +728,7 @@ impl Context<'_> {
                         continue;
                     }
                     item.checked[i] = Some(at);
+                    item.attribution[i].clone_from(&response.attribution[i]);
                     match i {
                         0 => {
                             item.title_version = TITLE_VERSION;
@@ -638,6 +748,15 @@ impl Context<'_> {
                 if let Some(label) = q.protection {
                     item.proposed.protection = Some(label);
                 }
+            }
+            if let Some(reason) = item.defer_invalid_stop(r)
+                && policy[2]
+            {
+                run.gaps
+                    .entry(r.id.clone())
+                    .or_default()
+                    .push(format!("Stops · {reason}"));
+                run.deferred = run.gaps.len();
             }
             let q = &mut item.proposed;
             if !o.title.eligible(false) {
@@ -692,30 +811,7 @@ impl Context<'_> {
                 queued.insert(r.id.clone());
             }
             if auto {
-                let mut next = r.clone();
-                if policy[0]
-                    && allowed[0]
-                    && q.protection.is_none()
-                    && let Some(title) = &q.title
-                {
-                    next.title = title.clone();
-                }
-                if policy[2]
-                    && allowed[2]
-                    && let Some(stop) = &q.waypoint
-                {
-                    evidence::insert_stop(&mut next, stop.clone())?;
-                }
-                if policy[1]
-                    && allowed[1]
-                    && let Some(description) = &q.description
-                    && !q.stop.as_ref().is_some_and(|name| {
-                        fold(description).contains(&fold(name))
-                            && !next.stops.iter().any(|p| p.name == *name)
-                    })
-                {
-                    next.description = description.clone();
-                }
+                let next = automatic_edit(r, q, std::array::from_fn(|i| policy[i] && allowed[i]))?;
                 if &next != r {
                     changes.push(next);
                 }

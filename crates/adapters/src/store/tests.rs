@@ -136,6 +136,93 @@ fn missing_corrupt_or_swapped_journal_is_never_reinitialized() {
     }
 }
 
+fn interrupt_sqlite(dir: &TempDir, action: &str) {
+    let nonce = Uuid::new_v4().to_string();
+    fs::write(dir.path().join("sqlite-test"), &nonce).unwrap();
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "store::tests::sqlite_crash_probe", "--nocapture"])
+        .env("ROUTESMITH_PROBE_ROOT", dir.path())
+        .env("ROUTESMITH_SQLITE_TEST", nonce)
+        .env("ROUTESMITH_TEST_ACTION", action)
+        .output()
+        .unwrap();
+    assert_eq!(child.status.code(), Some(42), "{child:?}");
+}
+
+#[test]
+fn sqlite_crash_probe() {
+    let Ok(nonce) = std::env::var("ROUTESMITH_SQLITE_TEST") else {
+        return;
+    };
+    let root = PathBuf::from(std::env::var_os("ROUTESMITH_PROBE_ROOT").unwrap());
+    assert_eq!(fs::read_to_string(root.join("sqlite-test")).unwrap(), nonce);
+    let store = Store::at(root.join("Data"), root.join("Cache")).unwrap();
+    private::ensure_dir(&store.data).unwrap();
+    let _lock = private::lock(&store.data.join(LOCK)).unwrap();
+    let (db, change) = match std::env::var("ROUTESMITH_TEST_ACTION").unwrap().as_str() {
+        "stage" => (
+            private::create(&store.data.join(STAGING)).unwrap(),
+            "CREATE TABLE session(id INTEGER)",
+        ),
+        "catalog" => (store.device(true).unwrap(), "DELETE FROM session"),
+        "account" => (
+            private::open(&path(&store, RIDER, Record::Organization), true).unwrap(),
+            "DELETE FROM records",
+        ),
+        _ => panic!("unexpected probe"),
+    };
+    // Force dirty pages to disk, then exit without closing the transaction.
+    db.execute_batch("PRAGMA cache_size=4; BEGIN IMMEDIATE;")
+        .unwrap();
+    db.execute_batch(change).unwrap();
+    db.execute_batch("CREATE TABLE spill(data BLOB); INSERT INTO spill VALUES(zeroblob(524288));")
+        .unwrap();
+    std::process::exit(42);
+}
+
+#[test]
+fn first_launch_retries_an_interrupted_unpublished_catalog() {
+    let (dir, store) = setup();
+    interrupt_sqlite(&dir, "stage");
+    assert!(!store.data.join(DEVICE).exists());
+    assert!(store.data.join(STAGING).is_file());
+    assert!(store.read_account().unwrap().is_none());
+    connect(&store, RIDER);
+    assert_eq!(store.read_account().unwrap().as_deref(), Some(RIDER));
+    assert!(private::parts(&store.data.join(STAGING)).all(|p| !p.exists()));
+}
+
+#[test]
+fn hot_journals_recover_under_writer_exclusion_then_reopen_read_only() {
+    let (dir, store) = setup();
+    connect(&store, RIDER);
+    store
+        .writer()
+        .unwrap()
+        .write(RIDER, Record::Organization, "saved")
+        .unwrap();
+    interrupt_sqlite(&dir, "catalog");
+    let db = store.data.join(DEVICE);
+    assert!(private::open(&db, false).is_err());
+    let competing = private::lock(&store.data.join(LOCK)).unwrap();
+    assert_eq!(store.read_account().unwrap_err(), private::BUSY);
+    drop(competing);
+    assert_eq!(store.read_account().unwrap().as_deref(), Some(RIDER));
+    assert!(store.device(false).unwrap().is_readonly("main").unwrap());
+
+    interrupt_sqlite(&dir, "account");
+    assert!(private::open(&path(&store, RIDER, Record::Organization), false).is_err());
+    let _writer = store.writer().unwrap();
+    assert_eq!(
+        store
+            .read::<String>(RIDER, Record::Organization)
+            .unwrap()
+            .as_deref(),
+        Some("saved")
+    );
+    store.check_integrity(RIDER).unwrap();
+}
+
 #[test]
 fn lost_catalog_does_not_create_new_profile_over_existing_records() {
     let (_dir, store) = setup();

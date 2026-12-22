@@ -232,12 +232,12 @@ The rider SHALL be able to apply eligible changes automatically to exactly the s
 #### Scenario: Separate consent and visible count
 - **WHEN** automatic deletion is enabled before any foreground run
 - **THEN** neither foreground approval mode may delete a route, even with both members selected
-- **AND** permanent removal requires a separate duplicate decision or a separately authorized scheduled run
+- **AND** permanent removal on Komoot requires a separate duplicate decision
 
 #### Scenario: All reversible categories off
 - **WHEN** a rider runs Update or schedules daily sync with every edit category disabled
 - **THEN** inventory and exact-copy checks still run without paid edit analysis and no reversible field is written
-- **AND** only a separately authorized scheduled removal is still possible, is explicitly disclosed and is counted independently
+- **AND** connected runs never delete copies, including under previously saved permission
 
 #### Scenario: Re-enable a category
 - **WHEN** a descriptions-only check is followed by enabling stops

@@ -242,8 +242,10 @@ impl Library {
                 ))
                 .child(compact_row(
                     "When you choose Update",
-                    if check_only {
+                    if check_only && snapshot.synthetic {
                         "Checks only. Daily sync can still remove exact copies with permission."
+                    } else if check_only {
+                        "Checks only. No routes will be changed."
                     } else {
                         "You confirm this choice for each selection."
                     },
@@ -258,18 +260,27 @@ impl Library {
                 ))
                 .child(compact_row(
                     "Remove older exact duplicates",
-                    "Daily sync only. Permanent removal requires separate permission.",
+                    if snapshot.synthetic {
+                        "Daily sync only. Permanent removal requires separate permission."
+                    } else if service.deletion_granted() {
+                        "Previous permission is inactive. Review removals in Duplicates."
+                    } else {
+                        "Automatic deletion is unavailable. Review removals in Duplicates."
+                    },
                     div()
                         .flex()
                         .items_center()
                         .gap(px(14.))
                         .child(status(deletion))
                         .map(|el| {
-                            if deletion && service.progress.as_ref().is_some_and(|p| !p.finished) {
-                                el
-                            } else if deletion {
+                            if service.deletion_granted() {
+                                if deletion
+                                    && service.progress.as_ref().is_some_and(|p| !p.finished)
+                                {
+                                    return el;
+                                }
                                 el.child(self.withdraw_button(cx))
-                            } else {
+                            } else if snapshot.synthetic {
                                 el.child(
                                     self.preview_button(
                                         "grant",
@@ -281,6 +292,8 @@ impl Library {
                                     .inline_action()
                                     .disabled(disabled),
                                 )
+                            } else {
+                                el
                             }
                         }),
                 ))

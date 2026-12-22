@@ -56,7 +56,14 @@ impl crate::Desktop {
 
 impl Host for Fake {
     fn worker(&self) -> Result<Option<String>> {
-        Ok(self.0.lock().unwrap().replacement.clone())
+        Ok(Some(
+            self.0
+                .lock()
+                .unwrap()
+                .replacement
+                .clone()
+                .unwrap_or_else(|| std::env::current_exe().unwrap().display().to_string()),
+        ))
     }
     fn inspect(&self, job: Option<&Schedule>) -> Result<Registration> {
         let state = self.0.lock().unwrap();
@@ -248,6 +255,9 @@ fn failed_install_and_unverified_removal_never_enable_or_adopt_a_job() {
     );
     host.0.lock().unwrap().refuse_install = true;
     assert!(change(true).is_err());
+    let prepared = store.schedule().unwrap().unwrap();
+    assert!(prepared.prepared && !prepared.enabled);
+    assert_eq!(prepared.worker, host.worker().unwrap());
     assert_eq!(
         inspect(&store, &prefs, &host, time(1, 7)).unwrap().state,
         "repair"
@@ -274,6 +284,34 @@ fn failed_install_and_unverified_removal_never_enable_or_adopt_a_job() {
     change(true).unwrap();
     assert!(inspect(&store, &prefs, &host, time(1, 7)).unwrap().enabled);
     assert_ne!(store.schedule().unwrap().unwrap().revision, rev);
+}
+
+#[test]
+fn interrupted_worker_binding_requires_verified_absence_before_reauthentication() -> Result<()> {
+    let (_temp, store, host) = setup();
+    let writer = store.writer()?;
+    let job = writer.prepare_schedule_with_worker(RIDER, "legacy", 480, None)?;
+    let status = inspect(&store, &Preferences::default(), &host, time(1, 7))?;
+    assert!(status.available && !status.enabled);
+    // Even the same revision isn't proof of ownership without the original worker.
+    host.0.lock().unwrap().registered = Some(job.revision.clone());
+    assert!(sign_out(&store, &writer, RIDER, &host, |_| Ok(())).is_err());
+    assert_eq!(
+        host.0.lock().unwrap().registered.take(),
+        Some(job.revision.clone())
+    );
+    host.0.lock().unwrap().unavailable = true;
+    assert!(switch(&store, &writer, RIDER, &host, || panic!("unverified job")).is_err());
+    assert_eq!(store.schedule()?.unwrap().revision, job.revision);
+    host.0.lock().unwrap().unavailable = false;
+    switch(&store, &writer, RIDER, &host, || {
+        assert!(store.schedule()?.is_none());
+        Ok(())
+    })?;
+    assert_eq!(store.read_account()?.as_deref(), Some(RIDER));
+    drop(writer);
+    assert_ne!(register(&store, &host), job.revision);
+    Ok(())
 }
 
 #[test]
@@ -715,7 +753,12 @@ fn a_prior_checks_only_registration_requires_explicit_rebinding() -> Result<()> 
         prefs.nextgis
     ]);
     let writer = store.writer()?;
-    let job = writer.prepare_schedule(RIDER, &previous.to_string(), minute(&prefs)?)?;
+    let job = writer.prepare_schedule_with_worker(
+        RIDER,
+        &previous.to_string(),
+        minute(&prefs)?,
+        host.worker()?,
+    )?;
     host.install(&job)?;
     writer.activate_schedule(&job.revision, time(1, 6))?;
     drop(writer);

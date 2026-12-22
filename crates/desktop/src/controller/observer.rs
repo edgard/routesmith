@@ -169,12 +169,16 @@ impl Controller {
     // A long-running writer can keep the previously published snapshot
     // visible after the store has acknowledged withdrawal.
     pub(crate) fn deletion_enabled(&self) -> bool {
+        self.snapshot().is_some_and(|s| s.automatic_deletion()) && self.deletion_granted()
+    }
+
+    pub(crate) fn deletion_granted(&self) -> bool {
         self.snapshot()
             .is_some_and(|s| s.policy.enabled && self.withdrawn_revision != Some(s.policy.revision))
     }
 
     pub(crate) fn revoke(&mut self, cx: &mut Context<Self>) {
-        if self.revoking || !self.deletion_enabled() {
+        if self.revoking || !self.deletion_granted() {
             return;
         }
         let (Some(desktop), Some(snapshot)) = (self.desktop.clone(), self.snapshot()) else {

@@ -293,7 +293,9 @@ fn loss_summary(s: &Snapshot, j: &Journal, copy: &Route, keeper: &Route) -> Stri
             op.run
         ));
     }
-    if s.policy.enabled {
+    if !s.synthetic {
+        losses.push("Avoid editing either route in Komoot until removal finishes. Komoot may delete the copy even if it changes after the last check.".into());
+    } else if s.policy.enabled {
         losses.push("Deferring keeps this pair in review. An authorized daily sync can still delete it. Turn off automatic deletion to withdraw permission.".into());
     }
     losses.join("\n")
@@ -338,6 +340,7 @@ pub(crate) fn prepare_automatic(
     {
         return Err(STALE.into());
     }
+    crate::analysis::check_automatic(s, &desired)?;
     plan.run.id.clone_from(&usage.id);
     plan.run.at = usage.at;
     prepare_plan(plan, s, request, desired, removals).map(|(plan, _)| plan)
@@ -351,7 +354,7 @@ fn prepare_plan(
     removals: Vec<Pair>,
 ) -> Result<(Plan, String)> {
     plan.journal.ensure_ready(&s.account)?;
-    if plan.automatic && !removals.is_empty() && !s.policy.enabled {
+    if plan.automatic && !removals.is_empty() && !s.automatic_deletion() {
         return Err(STALE.into());
     }
     let mut routes = BTreeSet::new();

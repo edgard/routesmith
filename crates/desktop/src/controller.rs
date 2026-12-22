@@ -22,7 +22,7 @@ enum Outcome {
     Bulk(String),
     Local(LocalChange),
     Undone(String),
-    Session(Option<String>),
+    Session(Result<(), String>),
     Prepared(Confirmation),
     Run(String),
     UpdateRejected(String),
@@ -83,6 +83,8 @@ pub(crate) struct Controller {
     pub(crate) undo: Option<LocalChange>,
     pub(crate) restored_route: Option<String>,
     pub(crate) error: Option<String>,
+    // Only an accepted session change has a refresh or cleanup result.
+    pub(crate) session_result: Option<Result<(), String>>,
     pub(crate) progress: Option<Progress>,
     pub(crate) pending: Option<Confirmation>,
     pub(crate) last_run: Option<String>,
@@ -158,6 +160,7 @@ impl Controller {
             undo: None,
             restored_route: None,
             error: None,
+            session_result: None,
             progress: None,
             pending: None,
             last_run: None,
@@ -220,8 +223,8 @@ impl Controller {
         self.command(cx, move |progress| {
             desktop.connect(previous, email, password)?;
             let session = read(&desktop)?;
-            let issue = desktop.refresh(&scope(&session), progress).err();
-            Ok((desktop, Outcome::Session(issue)))
+            let refresh = desktop.refresh(&scope(&session), progress);
+            Ok((desktop, Outcome::Session(refresh)))
         });
     }
 
@@ -231,13 +234,13 @@ impl Controller {
         };
         let current = scope(snapshot);
         self.command(cx, move |_| {
-            let issue = desktop.disconnect(&current).err();
-            if let Some(message) = &issue
+            let cleanup = desktop.disconnect(&current);
+            if let Err(message) = &cleanup
                 && desktop.snapshot()?.is_some()
             {
                 return Err(message.clone());
             }
-            Ok((desktop, Outcome::Session(issue)))
+            Ok((desktop, Outcome::Session(cleanup)))
         });
     }
 
@@ -481,6 +484,7 @@ impl Controller {
         self.undo = None;
         self.restored_route = None;
         self.error = None;
+        self.session_result = None;
         self.progress = None;
         let generation = self.generation;
         let (events, updates) = bounded(1);

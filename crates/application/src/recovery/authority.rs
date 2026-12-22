@@ -367,7 +367,7 @@ fn update_excludes_new_arrivals_and_unselected_routes_even_with_deletion_permiss
 #[test]
 fn plans_enforce_the_confirmed_operation_and_selected_ids() {
     let (app, provider) = setup();
-    let s = snapshot(&app);
+    let mut s = snapshot(&app);
     let mut route = s
         .inventory
         .routes
@@ -390,6 +390,7 @@ fn plans_enforce_the_confirmed_operation_and_selected_ids() {
         fields: [true; 3],
         automatic: true,
     };
+    s.suggestions.entry(route.id.clone()).or_default().title = Some(route.title.clone());
     let prepare = |u: &crate::RouteUpdate| {
         mutations::prepare_automatic(&app.store, &s, &usage, Some(u), vec![route.clone()], vec![])
     };

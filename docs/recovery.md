@@ -27,13 +27,15 @@ If the journal is missing or damaged, suspend scheduling and leave remote edits 
 
 ## If a build fails
 
-Stop distributing the affected installer. Turn off automatic deletion and disable Daily sync. Stop foreground work safely and allow issued requests to finish verification. Preserve all private data before changing binaries.
+Stop distributing the affected installer. Withdraw any old deletion permission and disable Daily sync. Stop foreground work safely and allow issued requests to finish verification. Preserve all private data before changing binaries.
 
 The [profile reopen test](verification.md#desktop-profile-reopen) covers repeated sessions of the same build. Keep the original data intact until a replacement build can read the journal. The 0.x CLI cannot open a desktop profile.
 
-Follow the [release guide](release.md) to verify the checksum signature and the replacement installer. Limit activity to **History → Check status** until outstanding requests are resolved. Check every affected run before deliberately enabling scheduling or deletion again.
+Follow the [release guide](release.md) to verify the checksum signature and the replacement installer. Limit activity to **History → Check status** until outstanding requests are resolved. Check every affected run before deliberately enabling scheduling again.
 
 ## Replace an earlier desktop build
+
+This build reads older journals and switches to per-operation records on the next journal save. Older builds cannot read the new format. Upgrade the app and worker together; never downgrade by replacing the journal with an earlier copy.
 
 Version 1.0 starts the desktop release series. If an earlier build has a higher version number, Windows and Ubuntu may block an in-place installation.
 
@@ -44,7 +46,7 @@ Version 1.0 starts the desktop release series. If an earlier build has a higher 
 
 ## Uninstall
 
-1. In **Settings → Update preferences**, disable Daily sync and confirm that no job or next run is shown. Turn off automatic deletion. If the task is stale, use the app’s repair or removal action. Each OS user with a registration should do this in their own session.
+1. In **Settings → Update preferences**, disable Daily sync and confirm that no job or next run is shown. Withdraw any old deletion permission. If the task is stale, use the app’s repair or removal action. Each OS user with a registration should do this in their own session.
 2. Save an organization backup and any GPX exports you want. Check History for unresolved work. Remove optional provider keys and sign out if you want to remove the current session from the vault. If cleanup reports a failure, resolve it before removing the installed app.
 3. On macOS quit and remove Routesmith from Applications. On Windows use Installed apps for the current user. The uninstaller checks removal of the owned task before deleting the worker. On Ubuntu remove the `routesmith` package after disabling the user timer.
 4. Keep the private data directory until you have accounted for outstanding changes. Removing the app does not undo remote changes or delete Komoot routes. It cannot remove a job owned by another product.

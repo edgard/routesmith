@@ -35,7 +35,7 @@ With all three categories off, Update checks inventory and duplicates without pa
 
 ### Scheduled updates
 
-Daily sync runs automatically for all active routes with the saved categories. It ignores the interactive approval default, current filters and one-off overrides. A separate deletion permission lets daily sync permanently remove verified older copies, even with all edit categories off. Review the affected pairs and possible loss of local tags, notes, shared links and undo history before granting permission. Withdrawal prevents further sends. A request already sent still needs verification.
+Daily sync runs automatically for all active routes with the saved categories. It ignores the interactive approval default, current filters and one-off overrides. Daily sync never deletes routes, even if an earlier version saved permission. Routesmith cannot guarantee that Komoot will reject deletion if the route changes after the last check. Review each pair in **Duplicates** and avoid editing either route in another client until verification finishes. Permanent removal can lose notes, tags, shared links and undo history.
 
 Daily sync is off initially. Its default time is 08:00 local. Settings save automatically. Verify the next run after enabling it. The worker can run with the app closed while you are signed in. Routesmith uses a LaunchAgent on macOS, Task Scheduler on Windows and a systemd user timer on Linux. Missed times are skipped. A locked vault, stale registration or changed service profile can prevent a run. Recheck Update preferences after moving or updating the app or changing services. Notifications use status and aggregate counts only. The details stay in History.
 
@@ -74,7 +74,7 @@ Return to the Library and choose **Update** again. A failed place lookup can be 
 
 Use **+** beside Folders or Tags to create a collection. The **Organize** menu is also available on the Library toolbar. Select a collection to rename or remove it. Select routes to move, tag, archive or export them. GPX export verifies tracks and keeps existing files. Cancel the picker or the preview to leave the destination unchanged. **Settings → Back up organization** writes a new private JSON file. **Replace organization** previews changes, including Archive membership, before replacing local assignments. Refresh first if the inventory has changed.
 
-Use **Settings → Update preferences** to set local time and notifications. Review the saved categories, account and service destinations before enabling daily sync. The independent worker can run while the native app is closed. Removing a schedule and withdrawing deletion permission are separate actions.
+Use **Settings → Update preferences** to set local time and notifications. Review the saved categories, account and service destinations before enabling daily sync. The independent worker can run while the native app is closed. You can withdraw a previous version’s inactive deletion permission separately from removing a schedule.
 
 ## Protect your data
 

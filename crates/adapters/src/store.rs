@@ -1,10 +1,12 @@
 //! Per-user desktop state. All durable data is scoped by a verified account ID.
-//! Opening a reader never creates databases, repairs records or acquires the
-//! application writer. Recovery and local changes both require a writer guard.
+//! Readers never create databases or repair records. Only SQLite rollback of
+//! an interrupted transaction can require writer exclusion during a read.
+mod journal;
 mod private;
 mod progress;
-pub use private::write_private_output;
 mod schedule;
+pub use journal::JournalRows;
+pub use private::write_private_output;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +26,7 @@ const ACCOUNT: &str = "This account is unavailable. Reconnect Komoot before cont
 const PERMISSION: &str =
     "Automatic deletion is off or its permission has changed. Check Automation.";
 const DEVICE: &str = "device.sqlite";
+const STAGING: &str = ".device.sqlite.new";
 const LOCK: &str = "writer.lock";
 
 trait SqlResult<T> {
@@ -174,7 +177,12 @@ impl Store {
     }
 
     fn device(&self, writable: bool) -> Result<Connection> {
-        private::open(&self.data.join(DEVICE), writable)
+        let path = self.data.join(DEVICE);
+        if writable {
+            private::open(&path, true)
+        } else {
+            private::reader(self, &path)
+        }
     }
 
     /// The catalog must never be recreated over established account files.
@@ -187,7 +195,9 @@ impl Store {
         }
         for item in fs::read_dir(&self.data).map_err(|_| RECOVERY)? {
             let entry = item.map_err(|_| RECOVERY)?;
-            if entry.file_name() != LOCK {
+            if entry.file_name() != LOCK
+                && !private::parts(&self.data.join(STAGING)).any(|p| p == entry.path())
+            {
                 return Err(RECOVERY.into());
             }
         }
@@ -198,7 +208,10 @@ impl Store {
         private::ensure_dir(&self.data)?;
         let lock = private::lock(&self.data.join(LOCK))?;
         if self.uninitialized()? {
-            private::create(&self.data.join(DEVICE))?
+            // An interrupted first launch may have left only this unpublished schema.
+            let stage = self.data.join(STAGING);
+            private::remove_cache(&stage).map_err(|_| RECOVERY)?;
+            private::create(&stage)?
                 .execute_batch(
                     "BEGIN IMMEDIATE;
                  CREATE TABLE profiles(account TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE) STRICT;
@@ -229,6 +242,14 @@ impl Store {
                  COMMIT;",
                 )
                 .checked()?;
+            tempfile::TempPath::try_from_path(stage)
+                .map_err(|_| RECOVERY)?
+                .persist_noclobber(self.data.join(DEVICE))
+                .map_err(|_| RECOVERY)?;
+            #[cfg(unix)]
+            fs::File::open(&self.data)
+                .and_then(|dir| dir.sync_all())
+                .map_err(|_| RECOVERY)?;
         }
         self.begin_progress()?;
         Ok(Writer {
@@ -303,7 +324,7 @@ impl Store {
         let token = self.token(id)?;
         let path = self.path(token, record);
         let read = || -> Result<Option<T>> {
-            let db = private::open(&path, false)?;
+            let db = private::reader(self, &path)?;
             payload(&db, id, token, record)?
                 .map(|raw| serde_json::from_slice(&raw).map_err(|_| RECOVERY.to_owned()))
                 .transpose()
@@ -322,7 +343,7 @@ impl Store {
         let token = profile(&db, id)?.ok_or(ACCOUNT)?;
         policy(&db, id)?;
         for record in DURABLE {
-            let db = private::open(&self.path(token, record), false)?;
+            let db = private::reader(self, &self.path(token, record))?;
             private::check(&db)?;
             payload(&db, id, token, record)?;
         }
@@ -476,6 +497,9 @@ fn checksum(id: &str, token: Uuid, record: Record, bytes: Option<&[u8]>) -> [u8;
 }
 
 fn payload(db: &Connection, id: &str, token: Uuid, record: Record) -> Result<Option<Vec<u8>>> {
+    if record == Record::Journal {
+        return journal::read(db, id, token);
+    }
     let (data, digest): (Option<Vec<u8>>, Vec<u8>) = db
         .query_row(
             "SELECT data, checksum FROM records WHERE name=?1",
@@ -585,7 +609,13 @@ impl Writer<'_> {
         };
         if previous.as_deref() != Some(&data) {
             let digest = checksum(id, token, record, Some(&data));
-            let changed = db
+            let tx = db.unchecked_transaction().checked()?;
+            if record == Record::Journal {
+                // Raw journal imports replace the complete document, not just its header.
+                tx.execute("DELETE FROM records WHERE name!='journal'", [])
+                    .checked()?;
+            }
+            let changed = tx
                 .execute(
                     "UPDATE records SET data=?1, checksum=?2 WHERE name=?3",
                     params![data, digest, record.name()],
@@ -594,6 +624,7 @@ impl Writer<'_> {
             if changed != 1 {
                 return Err(RECOVERY.into());
             }
+            tx.commit().checked()?;
         }
         Ok(())
     }

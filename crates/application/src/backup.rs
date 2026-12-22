@@ -172,7 +172,7 @@ pub fn preview(
     if !leaving.is_empty() {
         lines.push(format!("Restore to active — {}", leaving.join(", ")));
     }
-    lines.push(format!("{} active · {archived} excluded. Future updates can edit active routes. A scheduled update can permanently remove exact copies with separate permission. No run starts now.",routes.len()-archived));
+    lines.push(format!("{} active · {archived} excluded. Future updates can edit active routes. Review duplicates separately before permanent removal. No run starts now.",routes.len()-archived));
     Ok((next, lines.join("\n")))
 }
 
@@ -254,8 +254,8 @@ mod tests {
             "Private 22 (22)",
             "2 active",
             "1 excluded",
-            "scheduled",
-            "permanently",
+            "duplicates",
+            "permanent",
         ] {
             assert!(message.contains(term), "{message}");
         }

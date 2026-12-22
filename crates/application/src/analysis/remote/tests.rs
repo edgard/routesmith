@@ -631,6 +631,36 @@ fn json_reply(value: Value) -> Result<Reply> {
 }
 
 #[test]
+fn a_wikidata_shortlist_must_not_hide_a_conflicting_stop() {
+    let mut r = track();
+    r.stops.clear();
+    let mut nodes = (1..WIKIDATA_LIMIT)
+        .map(|id| {
+            json!({
+                "type":"node", "lat":-51.012345, "lon":-1.012345,
+                "tags":{"name":"Hill", "wikidata":format!("Q{id}")}
+            })
+        })
+        .collect::<Vec<_>>();
+    nodes.push(json!({"type":"node", "lat":-51.011111, "lon":-1.012345,
+        "tags":{"name":"Brook", "wikidata":"Q999"}}));
+    let names = |nodes: &[Value]| {
+        let points = landmarks(&r, &json!({"elements":nodes})).unwrap();
+        assert_eq!(points.len(), WIKIDATA_LIMIT);
+        verified_names(
+            points,
+            &json!({"entities":{"Q999":{"labels":{"en":{"value":"Brook"}}}}}),
+        )
+    };
+    assert!(candidate(&r, &names(&nodes)).is_some());
+    nodes.push(json!({"type":"node", "lat":-51.011112, "lon":-1.012345,
+        "tags":{"name":"Bridge", "wikidata":"Q1000"}}));
+    let truncated = names(&nodes);
+    assert_eq!(truncated[0].name, "Brook");
+    assert!(candidate(&r, &truncated).is_none());
+}
+
+#[test]
 fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_stops() {
     fn reply(req: RequestBuilder, fail_primary: bool) -> Result<Reply> {
         let request = req.build().unwrap();

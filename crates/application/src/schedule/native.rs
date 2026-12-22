@@ -2,8 +2,11 @@
 //! or paths selected by the UI to the scheduler.
 use super::{Host, REPAIR, Registration, Result, Schedule, UNAVAILABLE};
 use std::{
+    io::{Read, Write},
     path::Path,
     process::{Command, Output, Stdio},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 #[cfg(any(test, target_os = "macos"))]
@@ -38,8 +41,38 @@ fn executable() -> Result<String> {
     Ok(path.to_owned())
 }
 
+// Never parse truncated scheduler state or buffer runaway output until the timeout.
+const OUTPUT_LIMIT: u64 = 4 * 1024 * 1024;
+
+fn drain(pipe: impl Read + Send + 'static) -> Result<JoinHandle<std::io::Result<Vec<u8>>>> {
+    thread::Builder::new()
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            pipe.take(OUTPUT_LIMIT + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > OUTPUT_LIMIT {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            Ok(bytes)
+        })
+        .map_err(|_| UNAVAILABLE.into())
+}
+
+fn finish<T>(task: JoinHandle<std::io::Result<T>>) -> Result<T> {
+    task.join()
+        .map_err(|_| UNAVAILABLE)?
+        .map_err(|_| UNAVAILABLE.into())
+}
+
 fn output(program: impl AsRef<Path>, args: &[&str], input: Option<&[u8]>) -> Result<Output> {
-    use std::io::Write;
+    output_with_timeout(program, args, input, Duration::from_secs(12))
+}
+
+fn output_with_timeout(
+    program: impl AsRef<Path>,
+    args: &[&str],
+    input: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<Output> {
     let mut command = Command::new(program.as_ref());
     #[cfg(windows)]
     {
@@ -58,28 +91,48 @@ fn output(program: impl AsRef<Path>, args: &[&str], input: Option<&[u8]>) -> Res
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| UNAVAILABLE)?;
-    if let Some(bytes) = input
-        && child
-            .stdin
-            .take()
-            .ok_or(UNAVAILABLE)?
-            .write_all(bytes)
-            .is_err()
-    {
+    let deadline = Instant::now() + timeout;
+    // Never block the timeout loop on a full pipe, or on EOF from a descendant.
+    let result = (|| {
+        let stdout = drain(child.stdout.take().ok_or(UNAVAILABLE)?)?;
+        let stderr = drain(child.stderr.take().ok_or(UNAVAILABLE)?)?;
+        let stdin = if let Some(bytes) = input {
+            let mut pipe = child.stdin.take().ok_or(UNAVAILABLE)?;
+            let bytes = bytes.to_owned();
+            Some(
+                thread::Builder::new()
+                    .spawn(move || pipe.write_all(&bytes))
+                    .map_err(|_| UNAVAILABLE)?,
+            )
+        } else {
+            None
+        };
+        loop {
+            if let Some(status) = child.try_wait().map_err(|_| UNAVAILABLE)?
+                && stdout.is_finished()
+                && stderr.is_finished()
+                && stdin.as_ref().is_none_or(JoinHandle::is_finished)
+            {
+                if let Some(writer) = stdin {
+                    finish(writer)?;
+                }
+                return Ok(Output {
+                    status,
+                    stdout: finish(stdout)?,
+                    stderr: finish(stderr)?,
+                });
+            }
+            if Instant::now() >= deadline {
+                return Err(UNAVAILABLE.into());
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    })();
+    if result.is_err() {
         let _ = child.kill();
         let _ = child.wait();
-        return Err(UNAVAILABLE.into());
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
-    while child.try_wait().map_err(|_| UNAVAILABLE)?.is_none() {
-        if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(UNAVAILABLE.into());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    child.wait_with_output().map_err(|_| UNAVAILABLE.into())
+    result
 }
 
 fn success(output: Output) -> Result<String> {
@@ -119,6 +172,31 @@ fn owned(path: &Path, expected: Option<&str>) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn drains_large_scheduler_output_before_exit_and_times_out_blocked_input() {
+        use super::*;
+        let script = "dd if=/dev/zero bs=1024 count=1024 2>/dev/null; dd if=/dev/zero bs=1024 count=1024 >&2 2>/dev/null; cat";
+        let input = vec![1; 1024 * 1024];
+        let out = output("/bin/sh", &["-c", script], Some(&input)).unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stderr, vec![0; input.len()]);
+        assert_eq!(out.stdout.len(), 2 * input.len());
+        assert_eq!(&out.stdout[input.len()..], input.as_slice());
+        assert!(finish(drain(std::io::repeat(0)).unwrap()).is_err());
+        let start = Instant::now();
+        assert!(
+            output_with_timeout(
+                "/bin/sh",
+                &["-c", "exec sleep 5"],
+                Some(&input),
+                Duration::from_millis(100)
+            )
+            .is_err()
+        );
+        assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
     #[cfg(unix)]
     #[test]
     fn refuses_foreign_files_and_redirected_units() {

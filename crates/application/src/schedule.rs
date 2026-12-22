@@ -48,8 +48,9 @@ enum Registration {
 }
 
 trait Host {
-    fn worker(&self) -> Result<Option<String>> {
-        Ok(None)
+    fn worker(&self) -> Result<Option<String>>;
+    fn incomplete(&self, job: &Schedule) -> bool {
+        job.worker.is_none()
     }
     fn inspect(&self, job: Option<&Schedule>) -> Result<Registration>;
     fn install(&self, job: &Schedule) -> Result<()>;
@@ -61,6 +62,12 @@ trait Host {
 struct Offline(std::cell::Cell<bool>);
 #[cfg(feature = "synthetic")]
 impl Host for Offline {
+    fn worker(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn incomplete(&self, _: &Schedule) -> bool {
+        false
+    }
     fn inspect(&self, job: Option<&Schedule>) -> Result<Registration> {
         Ok(if job.is_some_and(|job| job.enabled) || self.0.get() {
             Registration::Active
@@ -142,7 +149,7 @@ fn inspect(
             .flatten(),
         ..Default::default()
     };
-    let actual = host.inspect(binding.as_ref());
+    let actual = host.inspect(binding.as_ref().filter(|job| !host.incomplete(job)));
     let path = host.worker();
     result.available = actual.is_ok() && path.is_ok();
     let (state, message) = match (binding, actual) {
@@ -179,6 +186,14 @@ fn pause(store: &Store, writer: &Writer<'_>, host: &impl Host) -> Result<()> {
         return Ok(());
     };
     writer.suspend_schedule()?;
+    // Older versions could exit before saving the worker. Without its path
+    // we can prove absence but never ownership of an installed job.
+    if host.incomplete(&job) {
+        if host.inspect(None)? != Registration::Missing {
+            return Err(REPAIR.into());
+        }
+        return writer.retire_schedule();
+    }
     if host.inspect(Some(&job))? != Registration::Missing {
         host.remove(&job)?;
         if host.inspect(None)? != Registration::Missing {
@@ -320,12 +335,12 @@ fn set(
     if !enabled {
         return writer.retire_schedule();
     }
-    let path = host.worker()?;
-    let mut job = writer.prepare_schedule(id, &profile(store, prefs)?, minute(prefs)?)?;
-    if let Some(path) = path {
-        writer.bind_worker(&job.revision, &path)?;
-        job.worker = Some(path);
-    }
+    let job = writer.prepare_schedule_with_worker(
+        id,
+        &profile(store, prefs)?,
+        minute(prefs)?,
+        host.worker()?,
+    )?;
     host.install(&job)?;
     if host.inspect(Some(&job))? != Registration::Active {
         return Err(REPAIR.into());

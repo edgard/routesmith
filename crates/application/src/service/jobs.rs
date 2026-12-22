@@ -323,7 +323,7 @@ impl Job<'_> {
             !auto || prefs.titles || prefs.descriptions || prefs.stops,
             |u| u.fields.contains(&true),
         );
-        let removing = launch.policy.enabled
+        let removing = launch.automatic_deletion()
             && (usage.source == "Daily"
                 || cfg!(any(test, feature = "synthetic")) && usage.source == "Full Auto");
         if auto {
@@ -344,6 +344,7 @@ impl Job<'_> {
         let routes = komoot::refresh_cached(
             &vault::load_session(&launch.account)?,
             &launch.inventory.routes,
+            || self.stopped(),
             |done, total| self.update("Discovery", done, total),
         )?;
         if self.stopped() {

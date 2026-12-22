@@ -148,6 +148,90 @@ fn restart_after_handoff_or_before_checkpoint_reconciles_exactly_once() -> Test 
 }
 
 #[test]
+fn an_inconclusive_second_restore_preserves_undo_on_the_first_route() -> Test {
+    let (app, original) = setup();
+    let store = store(&original);
+    let mut edits = original.inventory.routes[..2].to_vec();
+    for r in &mut edits {
+        r.title = format!("New title {}", r.id);
+        r.description = format!("New note {}", r.id);
+    }
+    let (plan, _) = mutations::prepare(&store, &original, "Review", edits, vec![])?;
+    let source = mutations::execute(
+        &store,
+        &store.writer()?,
+        &original,
+        plan,
+        || false,
+        |_, _| {},
+        &Run::default(),
+    )?;
+    let s = state(&app);
+    let (plan, _) = mutations::prepare_restore(&store, &s, &source.id, vec![], fields(&["title"]))?;
+    let writer = store.writer()?;
+    let crash = catch_unwind(AssertUnwindSafe(|| {
+        mutations::execute_with_events(
+            &store,
+            &writer,
+            &s,
+            plan,
+            || false,
+            |phase, done, _| {
+                if phase == "Committing checkpoint" && done == 1 {
+                    panic!("exit before saving the second verification");
+                }
+            },
+            &Run::default(),
+        )
+    }));
+    assert!(crash.is_err());
+    let saved: serde_json::Value = store.read(&s.account, Record::Journal)?.unwrap();
+    let mut delayed = saved.clone();
+    let pending = saved["ops"]
+        .as_object()
+        .unwrap()
+        .values()
+        .find(|op| op["state"] == "Pending")
+        .unwrap();
+    let id = &pending["before"]["id"];
+    *delayed["provider"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["id"] == *id)
+        .unwrap() = pending["before"].clone();
+    writer.write(&s.account, Record::Journal, &delayed)?;
+    drop(writer);
+    let app = app.reopen();
+    let run = state(&app).history[0].id.clone();
+    for status in ["unresolved", "completed"] {
+        let checked = app.resolve(&scope(&state(&app)), &run, false)?;
+        assert_eq!(checked.status, status);
+        let fresh = state(&app);
+        assert_eq!(
+            fresh.history[1]
+                .changes
+                .iter()
+                .filter(|c| c.field == "description" && c.restorable)
+                .count(),
+            2
+        );
+        if status == "unresolved" {
+            store.writer()?.write(&s.account, Record::Journal, &saved)?;
+        }
+    }
+    let fresh = state(&app);
+    app.prepare_restore(
+        scope(&fresh),
+        &source.id,
+        vec![],
+        fields(&["description"]),
+        false,
+    )?;
+    Ok(())
+}
+
+#[test]
 fn interrupted_restore_reconciles_pending_readback_and_completed_checkpoint() -> Test {
     for boundary in ["Preflight", "Committing checkpoint", "Verification"] {
         for count in [1, 2] {
@@ -534,6 +618,25 @@ fn stopped_at_checkpoint(store: &Store, s: &Snapshot) -> bool {
         .unwrap()
         .values()
         .any(|op| op["state"] == "Pending")
+}
+
+#[test]
+fn legacy_grants_do_not_authorize_connected_daily_removal() -> Test {
+    let (app, s) = setup();
+    let grant = app.prepare_grant(scope(&s))?;
+    app.confirm(&scope(&s), &grant.token, None)?;
+    let mut s = state(&app);
+    let store = store(&s);
+    assert!(s.automatic_deletion());
+    assert!(mutations::prepare(&store, &s, "Daily", vec![], s.pairs.clone()).is_ok());
+    s.synthetic = false;
+    assert!(!s.automatic_deletion());
+    assert!(mutations::prepare(&store, &s, "Daily", vec![], s.pairs.clone()).is_err());
+    let (_, warning) = mutations::prepare(&store, &s, "Duplicates", vec![], s.pairs.clone())?;
+    assert!(warning.contains("after the last check"));
+    app.revoke(&s.account)?;
+    assert!(!state(&app).policy.enabled);
+    Ok(())
 }
 
 #[test]

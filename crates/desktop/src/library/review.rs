@@ -125,6 +125,47 @@ impl Review {
         self.pairs.contains(pair)
     }
 
+    /// Only a verified local save may carry choices across revisions.
+    pub(super) fn saved_draft(&mut self, snapshot: &Snapshot, last_run: &str) {
+        let Some(run) = snapshot.history.first().filter(|run| {
+            run.id == last_run && run.source == "Review" && run.status == "completed"
+        }) else {
+            return;
+        };
+        let Some(change) = run
+            .changes
+            .iter()
+            .find(|c| c.status == "applied" && c.restorable)
+        else {
+            return;
+        };
+        let id = &change.id;
+        let (Some(draft), Some(s)) = (self.drafts.get_mut(id), snapshot.suggestions.get(id)) else {
+            return;
+        };
+        let Some(r) = snapshot
+            .inventory
+            .routes
+            .iter()
+            .find(|r| r.id == *id && r.revision != draft.revision)
+        else {
+            return;
+        };
+        let old = &draft.suggestion;
+        let same = [
+            s.title == old.title && s.alternate == old.alternate && s.protection == old.protection,
+            s.description == old.description,
+            s.stop == old.stop && s.waypoint == old.waypoint,
+        ];
+        let available = Choices::available(r, s);
+        for (i, checked) in draft.choices.selected.iter_mut().enumerate() {
+            *checked &= same[i] && available.selected[i];
+        }
+        draft.choices.alternate &= same[0] && available.selected[0];
+        draft.suggestion.clone_from(s);
+        draft.revision.clone_from(&r.revision);
+    }
+
     pub fn reconcile(&mut self, snapshot: &Arc<Snapshot>) {
         if self.snapshot.ptr_eq(&Arc::downgrade(snapshot)) {
             return;
@@ -135,8 +176,9 @@ impl Review {
                 ..Self::default()
             };
         }
+        let previous = self.snapshot.upgrade();
         self.snapshot = Arc::downgrade(snapshot);
-        self.queue.clear();
+        let old_queue = std::mem::take(&mut self.queue);
         self.pairs.clear();
         if snapshot.suggestions.is_empty() && snapshot.pairs.is_empty() {
             self.drafts.clear();
@@ -190,6 +232,21 @@ impl Review {
                 }
                 (suggestion.is_some() || copies.contains(r.id.as_str())).then_some(i)
             }));
+        if let Some(id) = &self.route
+            && self.position(snapshot).is_none()
+            && let Some(old) = previous
+        {
+            // Follow the displayed order, even if Komoot reordered the inventory.
+            let remaining: HashSet<_> = self.queue.iter().map(|&i| &routes[i].id).collect();
+            self.route = old_queue
+                .iter()
+                .map(|&i| &old.inventory.routes[i].id)
+                .skip_while(|r| *r != id)
+                .skip(1)
+                .find(|r| remaining.contains(*r))
+                .cloned();
+            self.scroll = ScrollHandle::new();
+        }
         self.drafts.retain(|id, draft| {
             snapshot.suggestions.get(id) == Some(&draft.suggestion)
                 && revisions.get(id.as_str()).copied() == Some(&draft.revision)
@@ -305,10 +362,10 @@ impl Library {
                 self.review.pair = None;
             }
         }
-        if rows.is_empty() && self.review.route.is_some() && !self.review.queue.is_empty() {
-            let i = self.review.queue[self.review.position(s).unwrap_or(0)];
-            self.review.route = Some(s.inventory.routes[i].id.clone());
-            rows.push(i);
+        if rows.is_empty()
+            && let Some(at) = self.review.position(s)
+        {
+            rows.push(self.review.queue[at]);
         }
         if rows.is_empty() {
             self.exit_review();

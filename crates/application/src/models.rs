@@ -216,6 +216,14 @@ pub struct Snapshot {
     pub schedule: crate::schedule::Status,
 }
 
+impl Snapshot {
+    /// Komoot has no verified revision-conditional DELETE. Legacy grants
+    /// remain revocable, but only the simulated provider can act on one.
+    pub fn automatic_deletion(&self) -> bool {
+        cfg!(feature = "synthetic") && self.synthetic && self.policy.enabled
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Scope {

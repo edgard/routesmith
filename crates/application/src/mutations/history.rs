@@ -273,7 +273,12 @@ pub(super) fn publish(
     }
     history.retain(|old| old.id != run.id);
     for old in &mut history {
-        for row in old.changes.iter_mut().filter(|row| row.restorable) {
+        let source = run.parent.as_ref() == Some(&old.id);
+        for row in old
+            .changes
+            .iter_mut()
+            .filter(|row| row.restorable || (source && row.status == "applied"))
+        {
             let Some(field) = [Field::Title, Field::Description, Field::Stops]
                 .into_iter()
                 .find(|f| label(*f) == row.field)
@@ -281,17 +286,21 @@ pub(super) fn publish(
                 row.restorable = false;
                 continue;
             };
-            row.restorable = j.ops.values().any(|op| {
-                op.run == old.id
-                    && op.before.id == row.id
-                    && restore_candidate(op, field, fresh, true)
-            });
-            if run.parent.as_ref() == Some(&old.id)
+            // An inconclusive readback retains old downloads, not the verified
+            // cursor of earlier inverses. Only retire fields known to be restored.
+            if source
                 && run.changes.iter().any(|result| {
                     result.id == row.id && result.field == row.field && result.status == "applied"
                 })
             {
                 row.status = "restored".into();
+                row.restorable = false;
+            } else if !source || run.status != "unresolved" {
+                row.restorable = j.ops.values().any(|op| {
+                    op.run == old.id
+                        && op.before.id == row.id
+                        && restore_candidate(op, field, fresh, row.restorable)
+                });
             }
         }
     }

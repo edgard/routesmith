@@ -278,9 +278,12 @@ impl Desktop {
             #[cfg(feature = "synthetic")]
             let routes = mutations::fixture(&self.store, &s.account)?;
             #[cfg(not(feature = "synthetic"))]
+            let job = p.job.clone();
+            #[cfg(not(feature = "synthetic"))]
             let routes = komoot::refresh_cached(
                 &vault::load_session(&s.account)?,
                 &s.inventory.routes,
+                || self.is_stopped(&job),
                 |done, total| {
                     p.sequence += 1;
                     p.completed = done;
@@ -409,6 +412,11 @@ impl Desktop {
     }
     pub fn prepare_grant(&self, scope: Scope) -> Result<Preview> {
         let s = self.checked(&scope)?;
+        if !s.synthetic {
+            return Err(
+                "Automatic deletion is unavailable. Review duplicates individually.".into(),
+            );
+        }
         if s.policy.enabled {
             return Err(STALE.into());
         }

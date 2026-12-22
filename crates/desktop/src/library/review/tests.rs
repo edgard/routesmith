@@ -357,6 +357,37 @@ fn compact_duplicate_entry_returns_to_list_and_its_button(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn completing_a_middle_route_advances_past_the_skipped_route(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for id in [
+        "select-1000",
+        "select-999",
+        "select-998",
+        "update",
+        "update-title",
+        "update-stops",
+        "submit-update",
+        "review-next",
+        "review-apply",
+        "confirm-change",
+        "result-next",
+    ] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, cx| {
+        assert_eq!(p.view.read(cx).review.route.as_deref(), Some("998"));
+        assert_eq!(w.find("queue").label(), Some("Selected · 2 of 2"));
+    });
+    for id in ["review-apply", "confirm-change"] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("result-next").label(), Some("Back to library"));
+    });
+}
+
+#[gpui_kit::test]
 fn verified_title_links_to_the_exact_review_run_on_its_route_only(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
@@ -364,6 +395,7 @@ fn verified_title_links_to_the_exact_review_run_on_its_route_only(cx: &mut TestA
         "select-all",
         "update",
         "submit-update",
+        "review-description",
         "review-alternate",
         "title-alternate",
         "choose-title",
@@ -405,8 +437,10 @@ fn verified_title_links_to_the_exact_review_run_on_its_route_only(cx: &mut TestA
         );
         assert_eq!(
             w.find("review-status").label(),
-            Some("2 of 2 selected · This route only")
+            Some("1 of 2 selected · This route only")
         );
+        assert_eq!(w.find("review-description").checked(), Some(false));
+        assert_eq!(w.find("review-stop").checked(), Some(true));
     });
     click(&p, "review-next", cx);
     p.check(cx, |w, _| assert!(w.try_find("review-history").is_none()));
@@ -422,6 +456,7 @@ fn verified_title_links_to_the_exact_review_run_on_its_route_only(cx: &mut TestA
     cx.update(|cx| set_text_scale(1.5, cx));
     cx.simulate_window_resize(p.handle.into(), gpui_kit::size(px(1024.), px(720.)));
     p.check(cx, |w, _| {
+        assert_eq!(w.find("review-description").checked(), Some(false));
         let history = w.find("review-history").bounds();
         assert!(
             history.right() <= w.find("review-next").bounds().left(),

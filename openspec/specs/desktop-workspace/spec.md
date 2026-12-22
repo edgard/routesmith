@@ -259,7 +259,7 @@ The replacement SHALL remain internal until all required Apple silicon checks pa
 - **THEN** the native candidate remains unpublished and the report lists the outstanding checks
 
 ### Requirement: Update preferences
-Update preferences SHALL offer independent automatic title, description and stop controls, daily sync, run notifications, an explanation of how they work and a separate automatic deletion permission. The three reversible categories SHALL start enabled. Saving ordinary preferences MUST NOT start a run or grant deletion permission. The default interactive approval SHALL be review before applying. Riders may save automatic approval as the initial choice. Every Update requires explicit confirmation.
+Update preferences SHALL offer independent automatic title, description and stop controls, daily sync, run notifications, an explanation of how they work and the effective deletion policy. The three reversible categories SHALL start enabled. Saving ordinary preferences MUST NOT start a run or grant deletion permission. The default interactive approval SHALL be review before applying. Riders may save automatic approval as the initial choice. Every Update requires explicit confirmation.
 
 #### Scenario: Edit ordinary preferences
 - **WHEN** the rider changes a category, default approval or notification preference, or accepts a valid local time
@@ -278,9 +278,9 @@ Update preferences SHALL offer independent automatic title, description and stop
 
 #### Scenario: No automatic categories selected
 - **WHEN** the rider turns off titles, descriptions and stops
-- **THEN** Update preferences and Update explain that checks still run with no automatic edits, and only separately approved exact deletions can still write, including scheduled runs
+- **THEN** Update preferences and Update explain that checks still run with no automatic edits, and connected runs cannot delete routes
 
 #### Scenario: Inspect permission
-- **WHEN** the rider opens Review permission from Settings
+- **WHEN** the rider opens Review permission from Settings in the offline simulator
 - **THEN** a dedicated decision identifies the account, current scheduling effect, exact-match rule, keeper and permanent loss
 - **AND** dismissal keeps the previous permission and Turn off deletion remains accessible during an active run and cannot be undone by saving an ordinary preference

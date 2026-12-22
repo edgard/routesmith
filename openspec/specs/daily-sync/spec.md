@@ -59,8 +59,8 @@ The app SHALL offer one daily update schedule per OS user on macOS, Windows and 
 - **THEN** the app shows the next local run and the worker can run with the app closed during the rider's signed-in session
 
 #### Scenario: Independent preferences
-- **WHEN** the rider inspects Update preferences with daily sync and automatic deletion both off, either one on, or both on
-- **THEN** the views agree on each effective state, the account, the last outcome and any next scheduled run
+- **WHEN** the rider inspects Update preferences with daily sync on or off, including a previous deletion grant
+- **THEN** the views agree on each effective state, the account, the last outcome and any next scheduled run. Connected automatic deletion stays unavailable even with a legacy grant
 - **AND** changing daily sync neither grants nor revokes automatic deletion, and granting or revoking permission never registers or removes a job
 
 #### Scenario: Local date changes

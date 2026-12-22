@@ -36,7 +36,7 @@ Mac builds use ad hoc signatures and may require [first-open approval](docs/rele
 - Start in the Library. Add folders and tags with **+**, save a search as a smart folder, or archive routes to exclude them from updates.
 - Select one route or all matching routes and choose **Update**. The app checks Komoot first. Choose **Review before applying** or **Apply automatically** for that selection.
 - Inspect verified edits and restore eligible fields in **History**. Permanent duplicate removal has its own confirmation.
-- Settings save automatically. Daily sync starts off and uses a separate Rust worker. Scheduled deletion requires independent permission.
+- Settings save automatically. Daily sync starts off and uses a separate Rust worker. Daily sync never deletes routes. Review removals individually in Duplicates.
 
 ![Checking the selected routes and edit categories](docs/screenshots/update.png)
 

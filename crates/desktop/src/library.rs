@@ -149,10 +149,29 @@ impl Library {
             {
                 cx.notify();
             } else {
+                if let Some(index) = current
+                    && let Some(id) = controller.read(cx).last_run.as_deref()
+                {
+                    view.review.saved_draft(&index.snapshot, id);
+                }
                 if controller.read(cx).bulk_complete {
                     view.selection.clear();
                 }
-                view.update_results(false, cx);
+                if let Some((old, new)) = previous.zip(current)
+                    && new.shelf(&view.query.base).id != view.query.base
+                {
+                    let root = if old.shelf(&view.query.base).archived {
+                        "archive"
+                    } else {
+                        "all"
+                    };
+                    view.filters = false;
+                    view.sort = 0;
+                    view.selection.clear();
+                    view.reset_query(root, window, cx);
+                } else {
+                    view.update_results(false, cx);
+                }
                 if controller.read(cx).undo.as_ref().is_some_and(|change| {
                     change.bulk_message.is_none()
                         && (!view.selection.ids().is_empty()
@@ -254,17 +273,6 @@ impl Library {
                 self.map.open = default_view == "map";
             }
             self.set_grid(default_view == "grid");
-        }
-        let shelf = index.shelf(&self.query.base);
-        if shelf.id != self.query.base
-            && self
-                .results
-                .as_ref()
-                .is_some_and(|r| r.index.shelf(&self.query.base).archived)
-        {
-            self.query.base = "archive".into();
-        } else {
-            self.query.base = shelf.id.clone();
         }
         self.query.search = self.search.read(cx).value().to_string();
         let data = self.selection.query(index, &self.query, self.sort);

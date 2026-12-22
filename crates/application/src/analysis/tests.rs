@@ -5,6 +5,7 @@ use crate::{Desktop, Scope};
 struct Fixture {
     calls: Vec<[bool; 3]>,
     deferred: [bool; 3],
+    waypoint: Option<routesmith_domain::Stop>,
     fail: bool,
 }
 impl Source for Fixture {
@@ -26,10 +27,13 @@ impl Source for Fixture {
         }
         Ok(Response {
             deferred: self.deferred,
+            attribution: ["Recorded route · Komoot · © OpenStreetMap contributors · Wikidata".into(), "Recorded route · Komoot".into(), "Verified point Highlight · Komoot".into()],
             title_gap: self.deferred[0].then(|| "Title · Final review scored 72/100 (minimum 80). Too generic to distinguish this route.".into()),
             suggestion: Suggestion {
                 title: Some("New proposal".into()),
                 description: Some("Grounded description".into()),
+                stop: self.waypoint.as_ref().map(|p| p.name.clone()),
+                waypoint: self.waypoint.clone(),
                 ..Default::default()
             },
         })
@@ -112,6 +116,132 @@ fn field_clocks_are_independent_and_warm_analysis_performs_no_writes_or_fetches(
     run(store, &s, &mut source, &mut clock(&s, MONTH + 1)).unwrap();
     assert_eq!(source.calls[3], [false, false, true]);
 }
+#[test]
+fn automatic_preparation_checks_each_changed_field_against_the_current_snapshot() {
+    let (app, s) = library();
+    let r = &s.inventory.routes[0];
+    let mut source = Fixture {
+        waypoint: evidence::attachment(r, &r.segments[0][12], "Mill"),
+        ..Default::default()
+    };
+    let mut usage = clock(&s, 0);
+    usage.id = "daily".into();
+    let pending = run(&app.store, &s, &mut source, &mut usage).unwrap();
+    assert_ne!(pending[0].stops, r.stops);
+    let prepare = |fresh: &Snapshot| {
+        mutations::prepare_automatic(&app.store, fresh, &usage, None, pending.clone(), vec![])
+    };
+    let before = app.snapshot().unwrap().unwrap();
+    prepare(&before).unwrap();
+    let mut cache: Cached = app
+        .store
+        .read(&s.account, Record::Evidence)
+        .unwrap()
+        .unwrap();
+    cache.get_mut(&r.id).unwrap().checked[1] = Some(clock(&s, -MONTH).at);
+    app.store
+        .writer()
+        .unwrap()
+        .write(&s.account, Record::Evidence, &cache)
+        .unwrap();
+    let fresh = app.snapshot().unwrap().unwrap();
+    assert!(fresh.suggestions[&r.id].waypoint.is_some());
+    assert!(fresh.suggestions[&r.id].description.is_none());
+    assert!(prepare(&fresh).is_err());
+}
+
+#[test]
+fn a_stop_missing_from_the_existing_track_defers_only_stop_insertion() {
+    let (app, mut s) = library();
+    let r = &mut s.inventory.routes[0];
+    r.sport = "Hiking".into();
+    r.stops[0].lat = 23.;
+    let mut source = Fixture {
+        waypoint: evidence::attachment(r, &r.segments[0][12], "Mill"),
+        ..Default::default()
+    };
+    assert!(source.waypoint.is_some());
+    observe_now(&app.store, &s);
+    let mut daily = clock(&s, 0);
+    let edits = run(&app.store, &s, &mut source, &mut daily).unwrap();
+    assert_eq!(edits[0].description, "Grounded description");
+    assert_eq!(edits[0].stops, s.inventory.routes[0].stops);
+    assert_eq!(daily.deferred, 1);
+    assert!(daily.gaps["1000"][0].contains("timeline"));
+    let fresh = app.snapshot().unwrap().unwrap();
+    assert!(fresh.suggestions["1000"].waypoint.is_none());
+    check_automatic(&fresh, &edits).unwrap();
+    run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
+    assert_eq!(source.calls[1], [false, false, true]);
+}
+
+#[test]
+fn refreshing_only_descriptions_keeps_title_credits_until_title_expiry() {
+    let (app, s) = library();
+    let mut source = Fixture {
+        deferred: [false, true, false],
+        ..Default::default()
+    };
+    let mut usage = clock(&s, 0);
+    usage.source = "Analysis".into();
+    run(&app.store, &s, &mut source, &mut usage).unwrap();
+    source.deferred[1] = false;
+    run(&app.store, &s, &mut source, &mut clock(&s, 0)).unwrap();
+    assert_eq!(source.calls[1], [false, true, false]);
+    let fresh = app.snapshot().unwrap().unwrap();
+    let q = &fresh.suggestions["1000"];
+    assert!(q.title.is_some() && q.description.is_some());
+    assert_eq!(
+        q.reason,
+        "Recorded route · Komoot · © OpenStreetMap contributors · Wikidata"
+    );
+    let mut cache: Cached = app
+        .store
+        .read(&s.account, Record::Evidence)
+        .unwrap()
+        .unwrap();
+    cache.get_mut("1000").unwrap().checked[0] = Some(clock(&s, -MONTH).at);
+    app.store
+        .writer()
+        .unwrap()
+        .write(&s.account, Record::Evidence, &cache)
+        .unwrap();
+    let after = app.snapshot().unwrap().unwrap();
+    assert_eq!(after.suggestions["1000"].reason, "Recorded route · Komoot");
+}
+
+#[test]
+fn legacy_credits_survive_but_an_unverified_map_shortlist_does_not() {
+    let (app, s) = library();
+    let r = &s.inventory.routes[0];
+    let mut source = Fixture {
+        waypoint: evidence::attachment(r, &r.segments[0][12], "Mill"),
+        ..Default::default()
+    };
+    let mut usage = clock(&s, 0);
+    usage.source = "Analysis".into();
+    run(&app.store, &s, &mut source, &mut usage).unwrap();
+    let mut old = app
+        .store
+        .read::<serde_json::Value>(&s.account, Record::Evidence)
+        .unwrap()
+        .unwrap();
+    old["1000"].as_object_mut().unwrap().remove("attribution");
+    let original = "Recorded route · Komoot · © OpenStreetMap contributors · Wikidata";
+    old["1000"]["proposed"]["reason"] = original.into();
+    app.store
+        .writer()
+        .unwrap()
+        .write(&s.account, Record::Evidence, &old)
+        .unwrap();
+    let fresh = app.snapshot().unwrap().unwrap();
+    let q = &fresh.suggestions["1000"];
+    assert_eq!(q.reason, original);
+    assert!(q.title.is_some() && q.description.is_some() && q.waypoint.is_none());
+    run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
+    assert_eq!(source.calls[1], [false, false, true]);
+}
+
 #[test]
 fn reviewing_old_evidence_refreshes_titles_once_and_preserves_other_fields() {
     let (app, s) = library();

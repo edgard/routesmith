@@ -299,7 +299,10 @@ impl Controller {
                 self.bulk_complete = true;
             }
             Outcome::Notice(message) if self.error.is_none() => self.notice = Some(message),
-            Outcome::Session(issue) if self.error.is_none() => self.error = issue,
+            Outcome::Session(result) if self.error.is_none() => {
+                self.error = result.as_ref().err().cloned();
+                self.session_result = Some(result);
+            }
             Outcome::Prepared(plan) => {
                 if self.error.is_none() && preparing == Some(plan.id) {
                     self.pending = Some(plan);

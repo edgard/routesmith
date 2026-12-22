@@ -120,6 +120,22 @@ impl Reader for Fake {
 }
 
 #[test]
+fn stopping_discovery_prevents_the_next_page_detail_export_or_retry() {
+    for limit in 0..=4 {
+        let fake = Fake::new([
+            response(page(0, 3, &[tour(1), tour(2)])),
+            response(page(1, 3, &[tour(3)])),
+            response(detail(1)),
+            Some(b"invalid gpx".to_vec()),
+        ]);
+        let stopped = || fake.calls.borrow().len() >= limit;
+        let error = discover(&Cancellable(&fake, &stopped), &session(), |_, _| {}).unwrap_err();
+        assert!(error.contains("stopped"));
+        assert_eq!(fake.calls.borrow().len(), limit);
+    }
+}
+
+#[test]
 fn fresh_login_retains_only_the_issued_session() {
     let reply = json!({"username":ACCOUNT, "password":ISSUED, "email":EMAIL});
     let pending = Fake::inventory([reply.clone(), page(0, 0, &[])]);

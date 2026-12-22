@@ -2,9 +2,7 @@
 //! Only the native picker can select an atlas. Local maps never fall back to the network.
 mod osm;
 use crate::{Desktop, Scope};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
-use serde::Serialize;
 use std::{
     path::Path,
     time::{Duration, Instant, SystemTime},
@@ -139,29 +137,6 @@ pub(crate) fn validate(path: &Path) -> Result<()> {
     raster(sample).map(|_| ())
 }
 
-#[derive(Serialize)]
-pub struct Background {
-    credit: String,
-    images: Vec<Option<String>>,
-}
-
-impl From<RasterBatch> for Background {
-    fn from(batch: RasterBatch) -> Self {
-        let url = |tile: RasterTile| {
-            let mime = match tile.format {
-                RasterFormat::Png => "png",
-                RasterFormat::Jpeg => "jpeg",
-                RasterFormat::WebP => "webp",
-            };
-            format!("data:image/{mime};base64,{}", STANDARD.encode(tile.bytes))
-        };
-        Self {
-            credit: batch.credit,
-            images: batch.images.into_iter().map(|tile| tile.map(url)).collect(),
-        }
-    }
-}
-
 fn read(path: &Path, keys: &[[u32; 3]], scope_validation: Duration) -> Result<RasterBatch> {
     if keys.is_empty() || keys.len() > MAX_TILES {
         return Err(INVALID.into());
@@ -213,10 +188,6 @@ impl Desktop {
         *self.picker.lock().unwrap() = Some((scope.clone(), value.clone()));
         Ok(value)
     }
-    pub fn tiles(&self, scope: &Scope, keys: &[[u32; 3]]) -> Result<Background> {
-        self.tile_bytes(scope, keys).map(Background::from)
-    }
-
     /// Ordered XYZ keys, with one scoped snapshot validation per local batch.
     pub fn tile_bytes(&self, scope: &Scope, keys: &[[u32; 3]]) -> Result<RasterBatch> {
         let start = Instant::now();

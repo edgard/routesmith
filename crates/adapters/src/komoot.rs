@@ -416,14 +416,7 @@ fn list(reader: &impl Reader, session: &Session) -> Result<Vec<Route>, String> {
     unreachable!()
 }
 
-/// Read without cached tracks on a blocking worker, independent of the UI.
-pub fn refresh_with_progress(
-    session: &Session,
-    report: impl FnMut(usize, usize),
-) -> Result<Vec<Route>, String> {
-    discover(&client()?, session, report)
-}
-
+#[cfg(test)]
 fn discover(
     reader: &impl Reader,
     session: &Session,
@@ -432,14 +425,39 @@ fn discover(
     discover_cached(reader, session, &[], report)
 }
 
+// Stop at the request boundary, including pagination, GPX retries and linked timelines.
+// Mutation readback deliberately never uses this adapter.
+struct Cancellable<'a, R>(&'a R, &'a dyn Fn() -> bool);
+
+impl<R: Reader> Reader for Cancellable<'_, R> {
+    fn get(
+        &self,
+        resource: Resource,
+        url: Url,
+        user: &str,
+        secret: &str,
+    ) -> Result<Option<Vec<u8>>, String> {
+        if (self.1)() {
+            return Err("Refresh stopped. The previous library was kept.".into());
+        }
+        self.0.get(resource, url, user, secret)
+    }
+}
+
 /// Reuse only verified evidence from the active account. Never use cached
 /// membership or this shortcut to verify an edit, export or removal.
 pub fn refresh_cached(
     session: &Session,
     existing: &[Route],
+    stopped: impl Fn() -> bool,
     progress: impl FnMut(usize, usize),
 ) -> Result<Vec<Route>, String> {
-    discover_cached(&client()?, session, existing, progress)
+    discover_cached(
+        &Cancellable(&client()?, &stopped),
+        session,
+        existing,
+        progress,
+    )
 }
 
 /// Re-list all owned planned tours during a mutation. An unchanged locked

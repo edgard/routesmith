@@ -378,7 +378,9 @@ impl Library {
                             } else {
                                 &schedule.message
                             });
-                            let deletion = if service.deletion_enabled() {
+                            let deletion = if !s.synthetic {
+                                "Unavailable. Remove copies individually in Duplicates."
+                            } else if service.deletion_enabled() {
                                 "Allowed. Daily sync can permanently remove older exact copies even when all edit categories are off."
                             } else {
                                 "Off. Enabling daily sync does not grant deletion permission."

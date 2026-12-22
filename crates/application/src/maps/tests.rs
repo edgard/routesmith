@@ -34,13 +34,6 @@ fn package_carries_attribution_and_tms_rows_without_network_fallback() {
     assert_eq!(tile.bytes, PNG);
     assert_eq!(tile.format, RasterFormat::Png);
     assert!(map.images[1].is_none());
-    assert_eq!(
-        serde_json::to_value(Background::from(map)).unwrap(),
-        serde_json::json!({
-            "credit": "© Local atlas",
-            "images": [format!("data:image/png;base64,{}", STANDARD.encode(PNG)), null],
-        })
-    );
     assert!(read(&path, &[]).is_err());
     assert!(read(&path, &[[25, 1, 0]]).is_err());
     assert!(read(&path, &[[1, 2, 0]]).is_err());
@@ -107,7 +100,7 @@ fn malformed_cells_and_non_raster_metadata_do_not_cross_the_adapter() {
 }
 
 #[test]
-fn compressed_limits_are_inclusive_and_applied_before_encoding() {
+fn compressed_tile_and_batch_limits_are_inclusive() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("sample.mbtiles");
     let db = package(&path);
@@ -126,7 +119,7 @@ fn compressed_limits_are_inclusive_and_applied_before_encoding() {
 
 #[cfg(feature = "synthetic")]
 #[test]
-fn both_adapters_require_the_picker_and_current_scope() {
+fn local_tiles_require_the_picker_and_current_scope() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("sample.mbtiles");
     drop(package(&path));
@@ -144,7 +137,6 @@ fn both_adapters_require_the_picker_and_current_scope() {
     let mut prefs = app.snapshot().unwrap().unwrap().preferences;
     prefs.map_path = path.to_str().unwrap().into();
     assert!(app.preferences(&stale, prefs.clone()).is_err());
-    assert!(app.tiles(&stale, &[NORTH]).is_err());
     assert!(app.tile_bytes(&stale, &[NORTH]).is_err());
     assert_eq!(app.select_map(&stale, &path).unwrap(), prefs.map_path);
     // Authorization belongs to the picking handle.
@@ -157,16 +149,11 @@ fn both_adapters_require_the_picker_and_current_scope() {
     };
     for bad in [&stale, &foreign] {
         assert!(app.select_map(bad, &path).is_err());
-        assert!(app.tiles(bad, &[NORTH]).is_err());
         assert!(app.tile_bytes(bad, &[NORTH]).is_err());
     }
     let raw = app.tile_bytes(&now, &[NORTH, SOUTH]).unwrap();
-    let old = app.tiles(&now, &[NORTH, SOUTH]).unwrap();
-    assert_eq!(
-        serde_json::to_value(old).unwrap(),
-        serde_json::to_value(Background::from(raw)).unwrap()
-    );
+    assert_eq!(raw.images[0].as_ref().unwrap().bytes, PNG);
+    assert!(raw.images[1].is_none());
     std::fs::remove_file(path).unwrap();
-    assert!(app.tiles(&now, &[NORTH]).is_err());
     assert!(app.tile_bytes(&now, &[NORTH]).is_err());
 }

@@ -220,8 +220,7 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Retire locally *before* asking the OS to unregister an old job. A late
-    /// callback cannot use a new account even if removal failed.
+    /// Forget a disabled binding only after checking that no OS job remains.
     pub fn retire_schedule(&self) -> Result<()> {
         self.store
             .device(true)?
@@ -230,11 +229,26 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// The caller defines a stable, secret-free profile for the effective
-    /// service destinations, models and location permissions. The OS receives
-    /// only the new random revision.
+    #[cfg(test)]
     pub fn prepare_schedule(&self, id: &str, profile: &str, minute: u16) -> Result<Schedule> {
-        if minute >= 1440 || profile.trim().is_empty() {
+        self.prepare_schedule_with_worker(id, profile, minute, None)
+    }
+
+    /// Save the worker and revision together so cleanup can identify the job
+    /// even if the process exits during installation. Only simulations omit it.
+    pub fn prepare_schedule_with_worker(
+        &self,
+        id: &str,
+        profile: &str,
+        minute: u16,
+        worker: Option<String>,
+    ) -> Result<Schedule> {
+        if minute >= 1440
+            || profile.trim().is_empty()
+            || worker.as_ref().is_some_and(|path| {
+                !std::path::Path::new(path).is_absolute() || path.chars().any(char::is_control)
+            })
+        {
             return Err(INVALID.into());
         }
         self.store.check_integrity(id)?;
@@ -242,8 +256,14 @@ impl Writer<'_> {
         require_active(&db, id)?;
         let revision = Uuid::new_v4().to_string();
         db.execute(
-            "INSERT OR REPLACE INTO schedule VALUES(1, ?1, ?2, ?3, ?4, NULL,NULL,1)",
-            params![id, revision, Sha256::digest(profile).as_slice(), minute],
+            "INSERT OR REPLACE INTO schedule VALUES(1, ?1, ?2, ?3, ?4, NULL,?5,1)",
+            params![
+                id,
+                revision,
+                Sha256::digest(profile).as_slice(),
+                minute,
+                worker
+            ],
         )
         .checked()?;
         Ok(Schedule {
@@ -251,27 +271,9 @@ impl Writer<'_> {
             revision,
             minute,
             enabled: false,
-            worker: None,
+            worker,
             prepared: true,
         })
-    }
-
-    pub fn bind_worker(&self, revision: &str, path: &str) -> Result<()> {
-        if !std::path::Path::new(path).is_absolute() || path.chars().any(char::is_control) {
-            return Err(INVALID.into());
-        }
-        let changed = self
-            .store
-            .device(true)?
-            .execute(
-                "UPDATE schedule SET worker=?1 WHERE revision=?2 AND prepared=1 AND worker IS NULL",
-                params![path, revision],
-            )
-            .checked()?;
-        if changed != 1 {
-            return Err(INVALID.into());
-        }
-        Ok(())
     }
 
     /// Call after verifying the installed registration. A passed time or

@@ -24,6 +24,7 @@ const AI_ERROR: &str =
 const KEY: &str = "Set up an AI key for this destination in Connections before analyzing titles.";
 const CANCEL: &str = "Stopped before the next provider request.";
 const NODE_LIMIT: usize = 65;
+const WIKIDATA_LIMIT: usize = 40;
 const CELL_LIMIT: usize = 12;
 const SAMPLES: usize = 6;
 const SHORT_KM: f64 = 30.;
@@ -591,7 +592,11 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     // A bridge outline and its road may link different spellings of the same article.
     let mut regions: BTreeMap<_, usize> = BTreeMap::new();
     let mut result: Vec<(String, Place)> = Vec::new();
-    for (_, id, p) in ranked {
+    for (_, id, mut p) in ranked {
+        // A discarded nearby node could name the same stop differently.
+        if stops > WIKIDATA_LIMIT {
+            p.point = None;
+        }
         if p.cell.is_none() {
             let key = (id, fold(&p.name));
             if let Some(&index) = regions.get(&key) {
@@ -603,11 +608,11 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
                 }
                 continue;
             }
-            if result.len() < 40 {
+            if result.len() < WIKIDATA_LIMIT {
                 regions.insert(key, result.len());
             }
         }
-        if result.len() < 40 {
+        if result.len() < WIKIDATA_LIMIT {
             result.push((id.into(), p));
         }
     }
@@ -1365,6 +1370,7 @@ impl Source for Remote<'_> {
         }
         let p = self.prefs;
         if due[1] {
+            res.attribution[1] = "Recorded route · Komoot".into();
             res.suggestion.description = describe(r, p.imperial);
             res.deferred[1] = res.suggestion.description.is_none();
         }
@@ -1399,9 +1405,11 @@ impl Source for Remote<'_> {
                 let linked = options.ok().and_then(|items| {
                     existing_highlight(r, &items, chrono::Utc::now().timestamp_millis())
                 });
-                if linked.is_some() {
-                    attribution.push("Verified point Highlight · Komoot");
-                }
+                res.attribution[2] = if linked.is_some() {
+                    "Recorded route · Komoot · Verified point Highlight".into()
+                } else {
+                    attribution.join(" · ")
+                };
                 res.suggestion.waypoint = linked.or_else(|| candidate(r, &places));
                 res.suggestion.stop = res.suggestion.waypoint.as_ref().map(|p| p.name.clone());
                 res.deferred[2] = res.suggestion.stop.is_none();
@@ -1458,9 +1466,9 @@ impl Source for Remote<'_> {
                     return Err(CANCEL.into());
                 }
                 let names = title_names(r, places, &self.library, shared_start(r, self.routes));
+                res.attribution[0] = attribution.join(" · ");
                 if preserve || keep_title(r, &names, None) {
                     res.title_gap = Some(KEPT.into());
-                    res.suggestion.reason = attribution.join(" · ");
                     return Ok(res);
                 }
                 match titles(&facts(r, &names), |task, data, is_analyst| {
@@ -1492,7 +1500,6 @@ impl Source for Remote<'_> {
                 }
             }
         }
-        res.suggestion.reason = attribution.join(" · ");
         Ok(res)
     }
 }

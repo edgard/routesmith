@@ -191,6 +191,41 @@ fn toolbar_filters_sort_and_save_a_reusable_smart_folder(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn deleting_the_open_folder_resets_the_root_query_and_selection(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    p.click("Kraków, 4", cx);
+    p.click("Filters", cx);
+    p.click("Distance, Any distance", cx);
+    p.click("Under 50 km", cx);
+    p.click("Sort routes", cx);
+    p.click("Longest first", cx);
+    p.check(cx, |w, cx| {
+        w.press("/", cx);
+        w.input("Lakeside", cx);
+    });
+    p.click("Select Lakeside gravel", cx);
+    p.check(cx, |_, cx| {
+        let v = p.view.read(cx);
+        assert_eq!(v.selection.ids().len(), 1);
+        v.controller.clone().update(cx, |c, cx| {
+            c.organize(
+                routesmith_domain::library::Edit::Delete { id: "city".into() },
+                cx,
+            )
+        });
+    });
+    p.check(cx, |_, cx| {
+        let v = p.view.read(cx);
+        assert_eq!(v.query, super::blank("all"));
+        assert_eq!(v.sort, 0);
+        assert!(!v.filters);
+        assert!(v.selection.ids().is_empty());
+        assert_eq!(v.ids().count(), 9);
+    });
+}
+
+#[gpui_kit::test]
 fn returning_after_compact_resize_reveals_the_focused_route(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);
     cx.update(|cx| cx.set_reduce_motion(true));

@@ -7,7 +7,7 @@
 
 use routesmith_adapters::{
     komoot::planner::Planner,
-    store::{Record, Store, Writer},
+    store::{JournalRows, Record, Store, Writer},
 };
 use routesmith_domain::{
     Route,
@@ -124,7 +124,7 @@ struct Restore {
 #[derive(Serialize, Deserialize)]
 pub struct Journal {
     account: String,
-    pub(crate) ops: BTreeMap<String, Operation>,
+    pub(crate) ops: JournalRows<Operation>,
     pub(crate) titles: BTreeMap<String, Title>,
     pub(crate) paused_fields: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -266,7 +266,7 @@ impl Journal {
     pub fn new(account: &str) -> Self {
         Self {
             account: account.into(),
-            ops: BTreeMap::new(),
+            ops: JournalRows::default(),
             titles: BTreeMap::new(),
             paused_fields: BTreeMap::new(),
             provider: None,
@@ -286,7 +286,16 @@ impl Journal {
     }
 
     pub fn persist(&self, writer: &Writer<'_>) -> Result<()> {
-        writer.write(&self.account, Record::Journal, self)
+        let mut metadata = serde_json::json!({
+            "account": self.account,
+            "titles": self.titles,
+            "paused_fields": self.paused_fields,
+            "restore": self.restore,
+        });
+        if let Some(provider) = &self.provider {
+            metadata["provider"] = serde_json::json!(provider);
+        }
+        writer.write_journal(&self.account, &metadata, &self.ops)
     }
 
     fn check_account(&self, account: &str) -> Result<()> {
@@ -759,7 +768,14 @@ impl Journal {
                 }
             } else {
                 let removed = op.before.id.clone();
-                for old in self.ops.values_mut().filter(|old| old.before.id == removed) {
+                let affected: Vec<_> = self
+                    .ops
+                    .iter()
+                    .filter(|(_, old)| old.before.id == removed)
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                for id in affected {
+                    let old = self.ops.get_mut(&id).ok_or(STALE)?;
                     old.remaining.clear();
                     old.cursor = None;
                     old.cursor_metadata = None;
@@ -868,6 +884,26 @@ mod tests {
             State::Applied
         );
         (op, after)
+    }
+
+    #[test]
+    fn legacy_pending_operation_stays_blocked_after_migration() -> Result<()> {
+        let (_dir, store, mut j) = setup();
+        let writer = store.writer()?;
+        let before = route("7");
+        let op = j.prepare_edit(ID, "batch", &before, &changed(&before))?;
+        j.ops.get_mut(&op).unwrap().state = State::Pending;
+        let legacy = serde_json::to_value(&j).unwrap();
+        writer.write(ID, Record::Journal, &legacy)?;
+        let loaded = Journal::load(&store, ID)?;
+        assert_eq!(loaded.ensure_ready(ID).unwrap_err(), PENDING);
+        loaded.persist(&writer)?;
+        assert_eq!(store.read(ID, Record::Journal)?, Some(legacy));
+        assert_eq!(
+            Journal::load(&store, ID)?.ensure_ready(ID).unwrap_err(),
+            PENDING
+        );
+        Ok(())
     }
 
     #[test]

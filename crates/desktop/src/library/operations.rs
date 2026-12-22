@@ -117,6 +117,7 @@ impl Library {
         let last = service.last_run.clone();
         let error = service.error.clone();
         let needs_record = service.needs_record();
+        let session_result = service.session_result.clone();
         if let Some(run) = &service.last_run {
             self.ops.history_id = Some(run.clone());
             if self.page == Page::History && self.ops.restore.is_focused(window) {
@@ -125,7 +126,9 @@ impl Library {
         }
         let connecting = std::mem::take(&mut self.ops.connecting);
         let refreshing = std::mem::take(&mut self.ops.refreshing);
-        if refreshing || connecting {
+        if let Some(result) = session_result {
+            self.ops.refresh_error = result.err().filter(|_| snapshot.is_some());
+        } else if refreshing || connecting {
             self.ops.refresh_error = error
                 .clone()
                 .filter(|_| snapshot.is_some() && !needs_record);
