@@ -621,3 +621,28 @@ fn daily_claim_survives_worker_exit_clock_repetition_and_rebinding() {
             .unwrap()
     );
 }
+
+#[test]
+fn tile_cache_is_private_disposable_and_does_not_change_library_authority() {
+    let (_dir, store) = setup();
+    connect(&store, RIDER);
+    let stamp = store.stamp(RIDER).unwrap();
+    let before = store.download_bytes().unwrap();
+    let db = store.tile_cache(RIDER).unwrap();
+    db.execute("INSERT INTO tiles VALUES(1,0,1,1,x'01')", [])
+        .unwrap();
+    drop(db);
+    assert_eq!(stamp, store.stamp(RIDER).unwrap());
+    assert!(store.download_bytes().unwrap() > before);
+    connect(&store, OTHER);
+    assert!(store.tile_cache(RIDER).is_err());
+    let db = store.tile_cache(OTHER).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM tiles", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    drop(db);
+    store.writer().unwrap().clear_downloads().unwrap();
+    assert_eq!(store.download_bytes().unwrap(), 0);
+}

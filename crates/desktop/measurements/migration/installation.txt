@@ -1,0 +1,129 @@
+installation
+native e86f554927cc29404a89cf485426ae248f45fca4e61dfb7ef96f56043ac986de {'routesmith-native': '481218de9617aaa3ffb0407a2f8ab7e34efac38b8bf22678acb7f7acd4b467ac', 'routesmith-worker': 'e97f1819131cb489a5ef7813fb473282ee5e741d45f3b5870735373f30b32061'}
+Verified worker handoff, stale registration refusal and no window or database
+Found Connect Komoot
+Repeated launches restored one original window
+Concurrent relaunch acquired the same profile exactly once after exit
+Found All routes, 9
+Found All routes, 9
+saved unchanged
+Found Retry
+locked unchanged
+Found Retry
+damaged unchanged
+Found All routes, 9
+Verified map header and expanded fallback, shared opt-out and return
+
+vault
+Installed 1.1.0 e86f554927cc29404a89cf485426ae248f45fca4e61dfb7ef96f56043ac986de
+Found All routes, 9
+Unavailable vault reported
+Inspected and cancelled Edit provider
+Inspected and cancelled Analyst and pricing
+Inspected and cancelled Service addresses
+Inspected and cancelled Connect NextGIS
+Verified credential operation save
+Found All routes, 9
+Verified request history
+Verified credential operation read
+Verified credential operation remove
+Verified credential operation absent
+Missing session distinguished from restricted access
+Restricted credential returned to Connections without a system prompt
+Only temporary refresh progress changed
+Verified native save, Preview isolation, native restart, removal and cleanup
+
+reopen
+running 1 test
+Found Refresh
+Found Refresh
+Found Favorite Lakeside gravel
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+Verified native Favorite Lakeside gravel
+test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.08s
+
+recovery
+running 11 tests
+test recovery::authority::cancel_reopen_replacement_and_external_changes_never_authorize_a_send ... ok
+test recovery::authority::double_submit_during_edit_and_restore_consumes_each_token_once ... ok
+test recovery::authority::plans_enforce_the_confirmed_operation_and_selected_ids ... ok
+test recovery::authority::second_session_stops_after_two_and_retry_has_no_stale_progress ... ok
+test recovery::authority::selected_updates_reject_empty_archived_unknown_and_changed_targets_before_work ... ok
+test recovery::authority::update_accepts_missing_elevation_evidence_once_and_rejects_later_changes ... ok
+test recovery::authority::update_excludes_new_arrivals_and_unselected_routes_even_with_deletion_permission ... ok
+test recovery::authority::withdrawal_is_acknowledged_on_each_side_of_the_actual_handoff ... ok
+test recovery::failed_pending_and_applied_writes_leave_one_recoverable_batch ... Interrupted Pending
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+Interrupted Applied
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+ok
+test recovery::process::interrupted_batch ... Interrupted before
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+before original run 207ac9b9-d06d-43f6-b7c8-6edf97ca249e, unchanged, dispatches 0
+Interrupted accepted
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+accepted original run 2464b3dd-0c99-4d91-b4ed-927166756718, completed, dispatches 1
+Interrupted verified
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+verified original run 8ac9fcd0-bb13-499f-ab8f-523674231fd3, completed, dispatches 1
+ok
+test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
+Found Refresh
+Found Refresh
+Verified native Refresh
+Verified native Refresh
+ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 16.74s
+
+upgrade
+Installed 1.0.0 46a55db3bfdd37a34d837ab6441273bef1fcf674e87364decba23aed5a6d7dd4
+Found All routes, 9
+Found Refresh
+Verified native Refresh
+Installed 1.1.0 47e0b5781bfd612edbd3a0c9fe08262f102f3a0b5ecfe58dbd4298f3c394b0bb
+Verified worker handoff, stale registration refusal and no window or database
+Found Unfavorite Lakeside gravel
+Verified native Unfavorite Lakeside gravel
+Found Refresh
+Verified native Refresh
+Found Favorite Lakeside gravel
+Verified native Favorite Lakeside gravel
+Verified same-path native upgrade, unchanged records on open, favorite reversal and restart
+Unavailable vault reported
+Inspected and cancelled Edit provider
+Inspected and cancelled Analyst and pricing
+Inspected and cancelled Service addresses
+Inspected and cancelled Connect NextGIS
+Verified credential operation save
+Found All routes, 9
+Verified request history
+Verified credential operation read
+Verified credential operation remove
+Verified credential operation absent
+Missing session distinguished from restricted access
+Restricted credential returned to Connections without a system prompt
+Only temporary refresh progress changed
+Verified native save, Preview isolation, native restart, removal and cleanup
+
+Final local package 47e0b5781bfd612edbd3a0c9fe08262f102f3a0b5ecfe58dbd4298f3c394b0bb
+All eight files and their modes match the installed test bundle. Verified the extracted signature and ZIP checksum.

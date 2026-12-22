@@ -23,7 +23,7 @@ pub(super) enum Readback {
 pub(super) enum Submission {
     Remote(transport::Prepared),
     #[cfg(feature = "synthetic")]
-    Local(Request),
+    Local(Box<Request>),
 }
 
 pub(super) enum Ticket {
@@ -58,7 +58,13 @@ impl Readback {
         }
         #[cfg(feature = "synthetic")]
         if synthetic && account == crate::synthetic::ID {
-            return Ok(Self::Offline(Sandbox::new(fixture(store, account)?)));
+            let sandbox = Sandbox::new(fixture(store, account)?);
+            #[cfg(test)]
+            let sandbox = Sandbox {
+                provider: crate::recovery::Provider::open(store),
+                ..sandbox
+            };
+            return Ok(Self::Offline(sandbox));
         }
         if cfg!(feature = "synthetic") || synthetic {
             return Err(STALE.into());
@@ -124,7 +130,7 @@ impl Dispatcher {
         match &self.0 {
             Readback::Connected(session) => req.prepare(session).map(Submission::Remote),
             #[cfg(feature = "synthetic")]
-            Readback::Offline(_) => Ok(Submission::Local(req)),
+            Readback::Offline(_) => Ok(Submission::Local(Box::new(req))),
         }
     }
 
@@ -132,9 +138,16 @@ impl Dispatcher {
         match (&mut self.0, request) {
             (Readback::Connected(_), Submission::Remote(req)) => req.submit().map(Ticket::Remote),
             #[cfg(feature = "synthetic")]
-            (Readback::Offline(sandbox), Submission::Local(req)) => Ok(Ticket::Local(
-                sandbox.submit(req).unwrap_or(Receipt::Rejected),
-            )),
+            (Readback::Offline(sandbox), Submission::Local(req)) => {
+                let receipt = sandbox.submit(*req).unwrap_or(Receipt::Rejected);
+                #[cfg(test)]
+                if receipt == Receipt::Sent
+                    && let Some(provider) = &sandbox.provider
+                {
+                    provider.accepted(&sandbox.routes);
+                }
+                Ok(Ticket::Local(receipt))
+            }
             #[cfg(feature = "synthetic")]
             _ => Err(STALE.into()),
         }
@@ -156,6 +169,8 @@ pub(super) struct Sandbox {
     routes: Vec<Route>,
     exports: BTreeMap<String, Vec<Vec<Point>>>,
     #[cfg(test)]
+    provider: Option<crate::recovery::Provider>,
+    #[cfg(test)]
     pub(super) planner_overrides: BTreeMap<String, Option<planner::Planner>>,
     #[cfg(test)]
     pub(super) changed_duration: Option<String>,
@@ -171,6 +186,8 @@ impl Sandbox {
         Self {
             routes,
             exports,
+            #[cfg(test)]
+            provider: None,
             #[cfg(test)]
             planner_overrides: BTreeMap::new(),
             #[cfg(test)]
@@ -236,6 +253,10 @@ impl Sandbox {
     // desired Route to readback as a substitute for observing the result.
     fn submit(&mut self, request: Request) -> Result<Receipt> {
         let (method, id, body) = request.parts();
+        #[cfg(test)]
+        if let Some(provider) = &self.provider {
+            provider.record(method, id);
+        }
         let index = self.routes.iter().position(|r| r.id == id).ok_or(STALE)?;
         if method == "DELETE" && body.is_none() {
             self.routes.remove(index);

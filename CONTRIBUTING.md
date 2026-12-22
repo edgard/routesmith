@@ -1,62 +1,30 @@
 # Contributing to Routesmith
 
-Use the [product specs](openspec/specs) to check expected behavior. See the [desktop design](openspec/changes/archive/2026-12-17-replace-cli-with-desktop-app/design.md) for the architecture and the [verification record](docs/verification.md) for remaining platform checks.
-
-For a bug report, include the app version, operating system, steps, expected result and actual result. Reproduce in Preview where possible. Keep private route names, coordinates, GPX files, account IDs, share links, credentials, logs and databases out of public issues and pull requests.
-
-## Prerequisites
-
-Install Node.js 24 or 26 with npm, Rust with Cargo and your system's desktop build tools. Use the Apple command line developer tools on macOS, Visual Studio C++ Build Tools with Windows SDK and WebView2 on Windows, or the Linux packages in [check.yml](.github/workflows/check.yml). For local Mac development, Homebrew's `rust` formula includes Cargo, Clippy and rustfmt. Cross-compiling the universal installer also needs both Apple Rust targets. Browser tests use an installed copy of Google Chrome.
-
 ## Run the app
 
-```sh
-npm ci
-cargo fetch --locked
-npm run demo
-```
+Use Rust 1.100.1 with rustfmt, Python 3, Make and Git. The reference Mac uses Xcode with the Metal toolchain, Swift and jq. Run `make setup` once to cache locked dependencies. The release executable needs none of these developer tools.
 
-Choose **Open offline library**. Preview uses generated rides, isolated storage, simulated writes and a simulated scheduler. Closing it discards the session. Files you explicitly export elsewhere remain on disk.
-
-Use `npm run tauri -- dev` for the connected build. It can change real routes. Run automated tests with fixtures and keep live credentials out of CI. The [provider verification guide](docs/komoot-verification.md) covers separately authorized tests with disposable private plans.
-
-## Run the checks
-
-```sh
-npm run check
-node --test scripts/ci/*.test.mjs
-npm test
-npm run build
-npm run test:ui
-cargo fmt --all -- --check
-cargo test --frozen --workspace
-cargo test --frozen --workspace --features synthetic
-cargo clippy --frozen --workspace --all-targets -- -D warnings
-cargo clippy --frozen --workspace --all-targets --features synthetic -- -D warnings
-npm run test:native
-```
-
-With Make installed, use `make setup`, `make check`, `make test` and `make smoke`. The native smoke test needs a graphical desktop or Xvfb on Linux. For layout changes, check the [native sizes, keyboard and screen reader walkthrough](docs/verification.md#reproduce-the-checks). Run `openspec validate --all --strict --no-interactive` after changing specifications.
-
-## Update the screenshots
-
-Run from the root in a POSIX shell. The capture uses one synthetic library for every screen and writes only the four README images. Inspect them before committing.
-
-```sh
-npm run build
-ROUTESMITH_SCREENSHOTS=docs/screenshots npm run test:ui -- screenshots.spec.ts
-```
-
-## Repository layout
-
-| Directory | Responsibility |
+| Command | Result |
 | --- | --- |
-| [ui](ui) | Svelte workspace, bundled artwork and offline browser tests |
-| [src-tauri](src-tauri) | Native window behavior, permissions and desktop command boundary |
-| [crates/domain](crates/domain) | Organization, route comparisons and policy |
-| [crates/application](crates/application) | Refresh, review, recovery, analysis and scheduling |
-| [crates/adapters](crates/adapters) | Komoot, credential vault and local storage |
-| [crates/worker](crates/worker) | Scheduled maintenance for the installed desktop |
-| [scripts/ci](scripts/ci) | Native checks, packaging and release verification |
+| `make build` | Build the workspace in release mode, including the app and sibling worker |
+| `make run` | Start the connected app from that build |
+| `cargo run` | Start the default connected app in debug mode. Build the matching debug worker with `cargo build -p routesmith-worker` for scheduling |
+| `make preview` | Open a fresh offline sample. Set `ROUTESMITH_PREVIEW_FIXTURE=mixed` to try 10,000 rides |
+| `make check` | Check Rust formatting, normal builds, window instrumentation and report logic |
+| `make test` | Run local tests with disposable profiles and simulated providers |
+| `make smoke` | Exercise window startup, controls and focus with the offline sample |
+| `make package` | Build a local native package in `target/packages` |
+| `make verify-mac` | Run unattended native, package, input, Keychain and recovery checks on the reference Mac |
+| `make benchmark` | Run performance trials last, keeping results in a new directory under `target` |
 
-Maintainers can follow the [release guide](docs/release.md) to verify installers or publish a version.
+## Architecture
+
+The [desktop crate](crates/desktop) owns presentation, native window events and the controller. [Application](crates/application) owns service boundaries and recovery. [Domain](crates/domain) contains route and selection rules. [Adapters](crates/adapters) provide storage, credentials and provider transport. The [worker](crates/worker) runs a registered job independently.
+
+Build Preview in its own Cargo invocation. It enables synthetic providers. Do not combine Preview, window instrumentation or test support with a connected build. The package checks inspect both the dependency graph and the binaries. All product versions come from the root workspace.
+
+## Scope of verification
+
+Use the [verification guide](docs/verification.md) and [release guide](docs/release.md). Local qualification runs only on Apple silicon. The CI matrix tries the connected build, package, headless tests and offline window on secondary platforms. Secondary checks are best effort on ordinary pushes and pull requests. A release requires passing checks and a verified installer on all four targets. Keep real credentials, profiles, exported tracks and live operations out of CI.
+
+Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.

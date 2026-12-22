@@ -256,10 +256,40 @@ pub(super) fn check(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Only for native save-dialog destinations, before writing sensitive contents.
-pub fn create_private_output(path: &Path) -> Result<File> {
-    let output = file(path, true).map_err(|_| "Choose a new file in a writable location.")?;
+/// Publish only a complete file, without replacing an existing destination.
+pub fn write_private_output(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    publish(path, |file| file.write_all(bytes))
+}
+
+fn publish(path: &Path, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> Result<()> {
+    const DESTINATION: &str = "Choose a new file in a writable location.";
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(DESTINATION)?)
+        .map_err(|_| DESTINATION)?;
     #[cfg(windows)]
-    owner_only(path)?;
-    Ok(output)
+    owner_only(tmp.path())?;
+    write(tmp.as_file_mut())
+        .and_then(|_| tmp.as_file().sync_all())
+        .map_err(|_| "The file could not be completed. Choose another location and retry.")?;
+    tmp.persist_noclobber(path).map_err(|_| DESTINATION)?;
+    Ok(())
+}
+
+#[test]
+fn partial_output_is_never_published_and_can_be_retried() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("backup.json");
+    assert!(
+        publish(&path, |file| {
+            file.write_all(b"partial")?;
+            assert!(!path.exists());
+            Err(std::io::Error::other("disk full"))
+        })
+        .is_err()
+    );
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    write_private_output(&path, b"complete").unwrap();
+    assert!(write_private_output(&path, b"replacement").is_err());
+    assert_eq!(fs::read(path).unwrap(), b"complete");
 }

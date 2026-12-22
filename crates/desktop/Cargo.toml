@@ -1,0 +1,49 @@
+[package]
+name = "routesmith-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+default-run = "routesmith-native"
+
+[lib]
+name = "routesmith_native"
+
+[[bin]]
+name = "routesmith-native"
+path = "src/main.rs"
+required-features = ["connected"]
+test = false
+
+[[bin]]
+name = "routesmith-native-preview"
+path = "src/preview.rs"
+required-features = ["preview"]
+test = false
+
+[features]
+default = ["connected"]
+connected = ["dep:kqueue", "dep:libc"]
+preview = ["routesmith-application/synthetic"]
+window-check = ["preview", "gpui-kit/test-support", "objc2-app-kit/NSApplication", "objc2-app-kit/NSWindow", "dep:objc2", "dep:sha2"]
+
+[dependencies]
+async-channel = "2"
+gpui-kit = "~1.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+routesmith-application.workspace = true
+routesmith-domain.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+
+[dev-dependencies]
+gpui-kit = { version = "~1.0", features = ["test-support"] }
+routesmith-application = { workspace = true, features = ["synthetic"] }
+rusqlite.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+kqueue = { version = "1.2", optional = true }
+libc = { version = "0.2", optional = true }
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAccessibility", "NSWorkspace"] }

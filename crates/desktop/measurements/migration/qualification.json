@@ -1,0 +1,67 @@
+{
+  "metrics": {
+    "overview-list-live": 22,
+    "overview-list-scroll-ms": 7.746,
+    "overview-list-unobserved": 0,
+    "overview-list-ms": 22.056,
+    "overview-grid-live": 30,
+    "overview-grid-scroll-ms": 7.702,
+    "overview-grid-unobserved": 0,
+    "overview-grid-ms": 21.852,
+    "mixed-list-live": 22,
+    "mixed-list-scroll-ms": 7.705,
+    "mixed-list-unobserved": 0,
+    "mixed-list-ms": 22.143,
+    "mixed-grid-live": 30,
+    "mixed-grid-scroll-ms": 7.667,
+    "mixed-grid-unobserved": 0,
+    "mixed-grid-ms": 23.383,
+    "overview-map-live": 10,
+    "overview-map-scroll-ms": 8.089,
+    "overview-map-unobserved": 0,
+    "overview-map-ms": 47.207,
+    "mixed-map-live": 10,
+    "mixed-map-scroll-ms": 8.076,
+    "mixed-map-unobserved": 0,
+    "mixed-map-ms": 50.589,
+    "long-cursor-live": 1,
+    "long-cursor-ms": 22.077,
+    "launch-ms": 364.349,
+    "overview-refresh-ms": 381.63,
+    "overview-peak-MiB": 244.62,
+    "overview-peak-processes-MiB": {
+      "34164 routesmith-native-preview": 244.62
+    },
+    "overview-sampling-gap-ms": 60.7,
+    "mixed-refresh-ms": 2026.93,
+    "mixed-peak-MiB": 645.08,
+    "mixed-peak-processes-MiB": {
+      "34229 routesmith-native-preview": 645.08
+    },
+    "mixed-sampling-gap-ms": 60.02,
+    "mixed-0-cpu-percent": 0.067,
+    "mixed-0-MiB": 441.15,
+    "mixed-100-cpu-percent": 0.067,
+    "mixed-100-MiB": 440.33,
+    "mixed-growth-percent": -0.187,
+    "touring-refresh-ms": 3128.06,
+    "touring-peak-MiB": 964.7,
+    "touring-peak-processes-MiB": {
+      "38199 routesmith-native-preview": 964.7
+    },
+    "touring-sampling-gap-ms": 60.06,
+    "touring-0-cpu-percent": 0.067,
+    "touring-0-MiB": 645.42,
+    "touring-100-cpu-percent": 0.067,
+    "touring-100-MiB": 643.81,
+    "touring-growth-percent": -0.25
+  },
+  "mandatory_failed": [],
+  "desired_missed": [
+    "overview-list-ms",
+    "overview-grid-ms",
+    "long-cursor-ms"
+  ],
+  "score": 86,
+  "eligible": true
+}

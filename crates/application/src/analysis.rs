@@ -17,8 +17,12 @@ mod remote;
 pub(crate) use remote::fallback_url;
 type Result<T> = std::result::Result<T, String>;
 type Proposals = BTreeMap<String, Suggestion>;
+const PAUSED: &str =
+    "A restore paused description and stop edits until the track or sport changes.";
+const TITLE_VERSION: u8 = 8;
 const MONTH: i64 = 30 * 24 * 60 * 60 * 1000;
-const STALE: &str = "The proposal or supporting evidence changed. Analyze the route again.";
+const STALE: &str =
+    "The proposal or supporting evidence changed. Select the route and choose Update again.";
 type Seen = BTreeMap<String, Observation>;
 type Cached = BTreeMap<String, Assessment>;
 
@@ -39,6 +43,8 @@ struct Assessment {
     imperial: bool,
     proposed: Suggestion,
     checked: [Option<i64>; 3],
+    #[serde(default)]
+    title_version: u8,
 }
 impl Assessment {
     // Measurements are deterministic local renderings. Changing units must
@@ -116,10 +122,23 @@ fn fields(q: &Suggestion) -> [bool; 3] {
         q.waypoint.is_some(),
     ]
 }
-fn without_missing(s: &mut Suggestion, r: &Route, names: &BTreeSet<String>) {
-    if s.title.as_ref().is_some_and(|v| {
-        fold(v) == fold(&r.title) || names.contains(&fold(v)) || v.chars().count() > 50
-    }) {
+fn without_missing(
+    s: &mut Suggestion,
+    r: &Route,
+    names: &BTreeSet<String>,
+) -> Option<&'static str> {
+    let rejected = s.title.as_ref().and_then(|v| {
+        if fold(v) == fold(&r.title) {
+            Some("Title · The suggestion matched the current title.")
+        } else if names.contains(&fold(v)) {
+            Some("Title · Another route already uses this title or has it reserved.")
+        } else if v.chars().count() > 50 {
+            Some("Title · The draft exceeded 50 characters.")
+        } else {
+            None
+        }
+    });
+    if rejected.is_some() {
         s.title = None;
         s.alternate = None;
     }
@@ -142,6 +161,7 @@ fn without_missing(s: &mut Suggestion, r: &Route, names: &BTreeSet<String>) {
         s.stop = None;
         s.waypoint = None;
     }
+    rejected
 }
 pub(crate) fn current(
     store: &Store,
@@ -366,6 +386,7 @@ pub(crate) fn selected(
 #[derive(Default)]
 struct Response {
     suggestion: Suggestion,
+    title_gap: Option<String>,
     deferred: [bool; 3],
 }
 trait Source {
@@ -392,11 +413,13 @@ impl Source for Proposals {
         })
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate(
     store: &Store,
     writer: &Writer<'_>,
     s: &Snapshot,
     pending: &BTreeSet<String>,
+    request: Option<&crate::RouteUpdate>,
     usage: &mut Run,
     stop: impl Fn() -> bool,
     progress: impl Fn(usize),
@@ -404,7 +427,7 @@ pub(crate) fn evaluate(
     #[cfg(feature = "synthetic")]
     let mut source = crate::synthetic::suggestions(s);
     #[cfg(not(feature = "synthetic"))]
-    let mut source = remote::Remote::new(store, writer, s)?;
+    let mut source = remote::Remote::new(store, writer, s, request.map_or(0, |u| u.ids.len()))?;
     let mut ctx = Context {
         store,
         writer,
@@ -413,7 +436,7 @@ pub(crate) fn evaluate(
         stop: &stop,
         progress: &progress,
     };
-    ctx.analyze(usage, &mut source)
+    ctx.analyze(usage, &mut source, request)
 }
 struct Context<'a> {
     store: &'a Store,
@@ -424,13 +447,20 @@ struct Context<'a> {
     progress: &'a dyn Fn(usize),
 }
 impl Context<'_> {
-    fn analyze(&mut self, run: &mut Run, source: &mut impl Source) -> Result<Vec<Route>> {
+    fn analyze(
+        &mut self,
+        run: &mut Run,
+        source: &mut impl Source,
+        request: Option<&crate::RouteUpdate>,
+    ) -> Result<Vec<Route>> {
         let s = self.s;
         let key = profile(&s.preferences);
         let at = run.at;
         let auto = run.source != "Analysis";
         let p = &s.preferences;
-        let policy = if auto {
+        let policy = if let Some(update) = request {
+            update.fields
+        } else if auto {
             [p.titles, p.descriptions, p.stops]
         } else {
             [true; 3]
@@ -444,15 +474,19 @@ impl Context<'_> {
             .read(&s.account, Record::Evidence)?
             .unwrap_or_default();
         let mut reserved: BTreeSet<_> = s.inventory.routes.iter().map(|r| fold(&r.title)).collect();
-        let mut queued: BTreeSet<_> = s.pairs.iter().map(|p| p.copy.clone()).collect();
+        let mut queued: BTreeSet<_> = if request.is_some() {
+            BTreeSet::new()
+        } else {
+            s.pairs.iter().map(|p| p.copy.clone()).collect()
+        };
         let mut changes = vec![];
         let mut dirty = false;
         let mut failure = None;
-        for r in s
-            .inventory
-            .routes
-            .iter()
-            .filter(|r| active(&s.organization, r))
+        let mut protections = BTreeSet::new();
+        for r in
+            s.inventory.routes.iter().filter(|r| {
+                active(&s.organization, r) && request.is_none_or(|u| u.ids.contains(&r.id))
+            })
         {
             if (self.stop)() {
                 break;
@@ -460,7 +494,9 @@ impl Context<'_> {
             let deferred = if self.pending.contains(&r.id) {
                 Some("Check status in History before analyzing this route.")
             } else if !usable(r) {
-                Some("The recorded track is unavailable. Refresh before retrying.")
+                Some(
+                    "Komoot did not provide a usable track. Check that you can open the route in Komoot.",
+                )
             } else {
                 None
             };
@@ -488,9 +524,35 @@ impl Context<'_> {
                 !o.paused && !o.manual_description && r.description.is_empty(),
                 !o.paused && !o.manual_stops,
             ];
+            if request.is_some() {
+                if policy[0] && !allowed[0] {
+                    protections.insert(match o.title.owner {
+                        Ownership::Rider => "Automatic updates keep existing titles. Choose Review before applying to check for suggestions.",
+                        _ => "Manual and restored titles stay protected until the track or sport changes.",
+                    });
+                }
+                if policy[1] && !allowed[1] {
+                    protections.insert(if o.paused {
+                        PAUSED
+                    } else {
+                        "Existing descriptions are preserved."
+                    });
+                }
+                if policy[2] && !allowed[2] {
+                    protections.insert(if o.paused {
+                        PAUSED
+                    } else {
+                        "Manually edited stops are preserved."
+                    });
+                }
+            }
             let mut due = [false; 3];
             for i in 0..3 {
-                if item.due(at, i) {
+                if request.is_some() && !policy[i] {
+                    continue;
+                }
+                // Refresh older rankings on explicit review only, never on a scheduled run.
+                if item.due(at, i) || (!auto && i == 0 && item.title_version != TITLE_VERSION) {
                     item.invalidate(i);
                     if policy[i] {
                         if allowed[i] {
@@ -517,14 +579,33 @@ impl Context<'_> {
                 if (self.stop)() {
                     break;
                 }
+                if due[0]
+                    && !response.deferred[0]
+                    && let Some(reason) = &response.title_gap
+                {
+                    run.gaps
+                        .entry(r.id.clone())
+                        .or_default()
+                        .push(reason.clone());
+                }
                 let mut q = response.suggestion;
-                without_missing(&mut q, r, &reserved);
+                if let Some(reason) = without_missing(&mut q, r, &reserved)
+                    && due[0]
+                    && !response.deferred[0]
+                {
+                    run.gaps
+                        .entry(r.id.clone())
+                        .or_default()
+                        .push(reason.into());
+                }
                 for (i, missing) in response.deferred.into_iter().enumerate() {
                     if missing && due[i] {
                         let reason = [
-                            "Title · more verified place or naming evidence needed",
-                            "Description · incomplete route measurements",
-                            "Stops · missing or ambiguous map coverage",
+                            response.title_gap.as_deref().unwrap_or(
+                                "Title · Couldn’t verify a distinctive name for this route.",
+                            ),
+                            "Description · Route measurements are incomplete.",
+                            "Stops · Couldn’t verify a new stop along the track.",
                         ][i];
                         run.gaps
                             .entry(r.id.clone())
@@ -540,6 +621,7 @@ impl Context<'_> {
                     item.checked[i] = Some(at);
                     match i {
                         0 => {
+                            item.title_version = TITLE_VERSION;
                             item.proposed.title = q.title.take();
                             item.proposed.alternate = q.alternate.take();
                         }
@@ -577,9 +659,7 @@ impl Context<'_> {
                 q.description = None
             }
             let preserve = if o.paused {
-                Some(
-                    "A restore paused description and stop edits until the track or sport changes.",
-                )
+                Some(PAUSED)
             } else if o.manual_description && o.manual_stops {
                 Some("Keeping your description and stop edits.")
             } else if o.manual_description {
@@ -606,7 +686,9 @@ impl Context<'_> {
             if let Some(t) = &q.alternate {
                 reserved.insert(fold(t));
             }
-            if fields(q).iter().any(|v| *v) || q.protection.is_some() {
+            if fields(q).into_iter().zip(policy).any(|(v, on)| v && on)
+                || (policy[0] && q.protection.is_some())
+            {
                 queued.insert(r.id.clone());
             }
             if auto {
@@ -646,6 +728,9 @@ impl Context<'_> {
             (self.progress)(run.checked);
         }
         run.proposed = queued.len();
+        if changes.is_empty() && (auto || queued.is_empty()) && !protections.is_empty() {
+            run.message = protections.into_iter().collect::<Vec<_>>().join(" ");
+        }
         if dirty {
             self.writer.write(&s.account, Record::Evidence, &saved)?;
         }

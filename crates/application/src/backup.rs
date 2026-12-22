@@ -1,12 +1,12 @@
 //! Account-local, untrusted organization documents. The caller supplies the
 //! verified inventory and commits a preview only after checking it is current.
-use routesmith_adapters::store::create_private_output;
+use routesmith_adapters::store::write_private_output;
 use routesmith_domain::Route;
 use routesmith_domain::library::{Assignment, Collection, Kind, Organization};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 
 const FORMAT: &str = "routesmith.desktop.organization";
@@ -71,10 +71,7 @@ pub fn save(
     if bytes.len() as u64 > MAX_BYTES {
         return Err(TOO_LARGE.into());
     }
-    let mut file = create_private_output(path)?;
-    file.write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(|_| "The backup could not be completed. Choose another location and retry.".into())
+    write_private_output(path, &bytes)
 }
 
 fn read(account: &str, path: &Path) -> Result<Organization, String> {
@@ -175,7 +172,7 @@ pub fn preview(
     if !leaving.is_empty() {
         lines.push(format!("Restore to active — {}", leaving.join(", ")));
     }
-    lines.push(format!("{} active · {archived} excluded. Future Full Auto runs, including scheduled runs, can edit active routes and permanently remove exact copies with permission. No run starts now.",routes.len()-archived));
+    lines.push(format!("{} active · {archived} excluded. Future updates can edit active routes. A scheduled update can permanently remove exact copies with separate permission. No run starts now.",routes.len()-archived));
     Ok((next, lines.join("\n")))
 }
 

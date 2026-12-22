@@ -1,25 +1,51 @@
-.PHONY: preview setup check test smoke
+BENCH := crates/desktop/bench
+PREVIEW := --no-default-features --features preview --bin routesmith-native-preview
+DRIVER := --no-default-features --features window-check --bin routesmith-native-preview
 
-preview:
-	npm run demo
+.PHONY: build run setup check test preview smoke package candidate verify-mac benchmark
+build:
+	cargo build --locked --release --workspace
+
+run: build
+	cargo run --locked --release --bin routesmith-native
 
 setup:
-	npm ci
+ifeq ($(shell uname -s),Darwin)
+	sh $(BENCH)/fetch-macos.sh
+else
 	cargo fetch --locked
+endif
 
 check:
-	npm run check
 	cargo fmt --all -- --check
-	cargo clippy --locked --workspace --all-targets -- -D warnings
-	cargo clippy --locked --workspace --all-targets --features synthetic -- -D warnings
+	cargo check --locked --workspace
+	cargo check --locked $(DRIVER)
+	python3 -B $(BENCH)/test_report.py
 
 test:
-	node --test scripts/ci/*.test.mjs
-	npm test
-	npm run build
-	npm run test:ui
-	cargo test --locked --workspace --features synthetic
-	cargo test --locked --workspace
+	cargo test --locked --release -p routesmith-native --lib
+	cargo test --locked --release -p routesmith-worker
+	cargo test --locked --release -p routesmith-application --lib
+	cargo test --locked --release -p routesmith-domain -p routesmith-adapters -p routesmith-application --features synthetic --lib
+	cargo test --locked --release -p routesmith-application --features synthetic --test desktop --test workflows --test mutations --test upgrade --test fixtures
+	python3 -B $(BENCH)/test_report.py
+
+preview:
+	cargo run --locked --release $(PREVIEW)
 
 smoke:
-	npm run test:native
+	cargo run --locked --release $(DRIVER)
+
+package:
+	python3 -B crates/desktop/package.py
+
+candidate:
+	test "$$(uname -sm)" = "Darwin arm64"
+	python3 -B $(BENCH)/qualification.py crates/desktop/measurements/migration --release
+	$(MAKE) package
+
+verify-mac: build test
+	sh $(BENCH)/verify-mac.sh
+
+benchmark:
+	sh $(BENCH)/benchmark.sh

@@ -1,6 +1,8 @@
 use super::Result;
 use routesmith_domain::{Point, Route, Stop};
 
+pub(super) const VISIT_RADIUS_METRES: f64 = 10.0000001;
+
 pub(super) fn metres(a: &Point, b: &Point) -> f64 {
     let x = ((a.lat - b.lat) * 0.5).to_radians().sin();
     let y = ((a.lon - b.lon) * 0.5).to_radians().sin();
@@ -18,7 +20,7 @@ fn visit(r: &Route, p: &Point) -> Option<usize> {
     let mut previous = false;
     let mut count = 0;
     let mut total = 0;
-    let mut min = 10.0000001;
+    let mut min = VISIT_RADIUS_METRES;
     for segment in &r.segments {
         for (i, sample) in segment.iter().enumerate() {
             let d = metres(sample, p);

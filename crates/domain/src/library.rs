@@ -60,6 +60,12 @@ pub struct Organization {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Edit {
+    #[serde(skip)]
+    CreateAndAssign {
+        name: String,
+        kind: Kind,
+        ids: Vec<String>,
+    },
     Create {
         name: String,
         kind: Kind,
@@ -180,6 +186,30 @@ impl Organization {
     /// Build a complete candidate before replacing the account record.
     pub fn edited(&self, edit: Edit, routes: &[Route], new_id: String) -> Result<Self, String> {
         let mut next = self.clone();
+        let edit = match edit {
+            Edit::CreateAndAssign { name, kind, ids } => {
+                let action = match kind {
+                    Kind::Folder => Edit::Move {
+                        ids,
+                        folder: Some(new_id.clone()),
+                    },
+                    Kind::Tag => Edit::Tag {
+                        ids,
+                        tag: new_id.clone(),
+                        add: true,
+                    },
+                    Kind::Smart => return Err("Smart folders use filters.".into()),
+                };
+                next.collections.push(Collection {
+                    id: new_id.clone(),
+                    name: name.trim().into(),
+                    kind,
+                    query: None,
+                });
+                action
+            }
+            other => other,
+        };
         let changes = match &edit {
             Edit::Favorite { id, .. } => std::slice::from_ref(id),
             Edit::Move { ids, .. } | Edit::Tag { ids, .. } | Edit::Archive { ids, .. } => {
@@ -330,6 +360,15 @@ mod tests {
             )
             .is_err()
         );
+        for ids in [vec![], vec!["7".into(), "9".into()]] {
+            let edit = Edit::CreateAndAssign {
+                name: "Weekend".into(),
+                kind: Kind::Folder,
+                ids,
+            };
+            assert!(src.edited(edit, &inventory, "new".into()).is_err());
+        }
+        assert_eq!(src.collections.len(), 1);
         assert!(src.assignments.is_empty());
         let mut a = src
             .edited(

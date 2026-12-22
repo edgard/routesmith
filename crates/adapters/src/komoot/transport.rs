@@ -120,7 +120,7 @@ impl Prepared {
     ) -> Result<Self> {
         let (start, go) = sync_channel(0);
         let (signal, polled) = sync_channel(0);
-        // The desktop caller can itself be a Tauri/Tokio blocking worker.
+        // The desktop caller can itself be a Tokio blocking worker.
         // Never nest runtimes or poll an HTTP future on the caller's thread.
         let worker = std::thread::Builder::new()
             .name("routesmith-transport".into())

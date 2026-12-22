@@ -12,7 +12,7 @@ The standard desktop and worker SHALL support the applicable Komoot operations o
 #### Scenario: A rider uses a standard installation
 - **WHEN** the rider authorizes an eligible action on the connected account and the required evidence checks pass
 - **THEN** the app can save a title, description or supported stop, restore eligible fields or remove a confirmed older exact duplicate
-- **AND** Full Auto and its scheduled worker can apply only the configured categories and separately authorized removals
+- **AND** Update can apply only selected categories and routes. Only daily sync may use a separate automatic removal grant
 
 #### Scenario: A rider practices in Preview
 - **WHEN** the rider edits, restores or removes a sample route
@@ -34,12 +34,12 @@ The system SHALL treat Komoot as authoritative. It MUST establish complete owner
 - **THEN** the archived route participates in conflict checks and stays unchanged, and the suggestion must be revised or withheld
 
 ### Requirement: Analyze without applying
-From Library the rider SHALL be able to request new suggestions for all active owned routes independently of Full Auto, paid configuration at sign-in and existing suggestions. The app MUST disclose scope, provider, data shared and possible cost before analysis. It SHALL show read progress and allow cancellation. Analysis MUST NOT change Komoot, commit accepted decisions, authorize deletion or clear protections.
+From Library the rider SHALL be able to request new suggestions for selected routes and fields using Review before applying. The app MUST disclose scope, provider, data shared and possible cost before analysis. It SHALL show read progress and allow cancellation. Analysis MUST NOT change Komoot, commit accepted decisions, authorize deletion or clear protections.
 
 #### Scenario: First analysis
-- **WHEN** a rider opens a freshly connected or cleared library and chooses Analyze routes
-- **THEN** the app identifies active scope independent of the current filter and selection, archived exclusions and missing provider requirements before requesting analysis
-- **AND** a missing key leads to Connections, while canceling before analysis spends nothing and never starts Full Auto
+- **WHEN** a rider selects active routes and opens Update
+- **THEN** the app identifies the account, selected count, approval choice and service destinations before requesting analysis
+- **AND** canceling before analysis spends nothing and starts no work
 
 #### Scenario: Results are ready
 - **WHEN** analysis finishes
@@ -58,6 +58,10 @@ Library SHALL offer review of an individual route and an ordered queue of active
 - **WHEN** five routes have suggestions, two different routes have protected names to inspect and an older exact copy requires review with its keeper already among the five
 - **THEN** the results, Library and picker agree on eight unique entries including both manual and restored title protections
 - **AND** resolving only the copy leaves seven entries, removing either member from active scope removes the pair decision and independently eligible work remains available
+
+#### Scenario: Review selected suggestions
+- **WHEN** Update opens Review with cached suggestions for other routes or fields
+- **THEN** the queue and available fields stay within this request
 
 #### Scenario: Jump and return
 - **WHEN** a rider opens the queue, jumps to a protected title and advances
@@ -127,55 +131,15 @@ Review SHALL show current and proposed values with supporting reasons for titles
 #### Scenario: Rename dependencies and cycles
 - **WHEN** a selected title is still held by another route
 - **THEN** a verified rename can free it only if the other change is independently authorized, succeeds first and uniqueness is rechecked against all retained routes before the dependent save
-- **AND** cycles, unavailable predecessors and dependent renames are withheld with reasons and neither Review nor Full Auto introduces temporary titles or transient collisions
+- **AND** cycles, unavailable predecessors and dependent renames are withheld with reasons and neither Review nor automatic Update introduces temporary titles or transient collisions
 
 #### Scenario: Leaving review
-- **WHEN** a rider cancels review or switches to Full Auto
+- **WHEN** a rider cancels review or switches to automatic Update
 - **THEN** the review itself submits nothing and switching modes alone starts no work
-- **AND** before starting Full Auto the app makes clear that review selections and skips apply only to that preview
-
-### Requirement: Full Auto
-After setup Full Auto SHALL run in one action for every active owned planned route, including private and friends-only routes, independent of filters, map visibility and review choices. It SHALL apply only eligible enabled categories without per-tour prompts, respect Review protections and check automatic deletion separately. A missing required AI key SHALL block new writes when naming needs it.
-
-#### Scenario: Check scope before starting
-- **WHEN** the rider opens Full Auto from a filtered collection
-- **THEN** the screen identifies the account, active total, private count, archived count skipped, last sync, enabled categories, daily schedule, pending exact pairs and deletion permission
-- **AND** it offers automation settings, pair comparison and a policy explanation and warns about immediate writes and potential AI charges before starting
-
-#### Scenario: Disabled categories
-- **WHEN** automatic titles are off and descriptions and stops are on
-- **THEN** Full Auto and the scheduled worker preserve all titles, limit work to enabled categories and do not request analysis solely for disabled fields
-- **AND** eligible changes can still be explicitly requested through Review
-
-#### Scenario: Mixed automatic categories
-- **WHEN** a rider saves any subset of titles, descriptions and stops and opens Full Auto
-- **THEN** the launch view, run and scheduled worker use the exact saved subset, including when daily sync or deletion authorization changes independently
-- **AND** before launch the rider sees that Library filters, checked routes and skipped suggestions do not restrict the active inventory
-
-#### Scenario: Default unattended behavior
-- **WHEN** Full Auto finds safe edits and an exact duplicate with automatic deletion off
-- **THEN** it applies and verifies eligible reversible edits, retains both copies in planning and reports the duplicate for review without waiting for input
-
-#### Scenario: Separate consent and visible count
-- **WHEN** automatic deletion is enabled before any foreground run
-- **THEN** the launch view identifies the account and exact pair count, lists the affected pairs for inspection and names the permanent removal count on the action whenever nonzero
-- **AND** the run is limited to the displayed candidate and keeper identities, including an empty set, so a newly discovered or substituted pair waits even when the count is unchanged
-
-#### Scenario: All reversible categories off
-- **WHEN** a rider starts or schedules Full Auto with every edit category disabled
-- **THEN** inventory and exact-copy checks still run without paid edit analysis and no reversible field is written
-- **AND** a separately authorized removal is still possible, is explicitly disclosed and is counted independently
-
-#### Scenario: Re-enable a category
-- **WHEN** a descriptions-only check is followed by enabling stops
-- **THEN** skipped or disabled stops are still due on their own schedule, with independent freshness and retry state, and the intentional joint pause after a restore remains in effect
-
-#### Scenario: No changes due
-- **WHEN** the library and policies are unchanged, checks are current and no duplicate proof, retention or recovery work is due
-- **THEN** a repeat run requires no individual tour downloads, AI or map calls, Komoot writes or changes to the maintenance databases
+- **AND** before starting automatic Update the app makes clear that review selections and skips apply only to that preview
 
 ### Requirement: Rider-controlled names
-The app SHALL treat a nonempty name first seen on Komoot as rider-owned. It SHALL allow eligible alternatives for explicit review but MUST NOT overwrite such a name unattended. Full Auto SHALL limit automatic naming to empty names and eligible titles previously saved and verified by this desktop app. A later manual Komoot rename or title restoration SHALL protect that name in both modes until track or sport changes.
+The app SHALL treat a nonempty name first seen on Komoot as rider-owned. It SHALL allow eligible alternatives for explicit review but MUST NOT overwrite such a name unattended. automatic Update SHALL limit automatic naming to empty names and eligible titles previously saved and verified by this desktop app. A later manual Komoot rename or title restoration SHALL protect that name in both modes until track or sport changes.
 
 #### Scenario: Manual edit after a verified title
 - **WHEN** Komoot reports a revised title different from the last name verified by Routesmith on the same route
@@ -242,3 +206,43 @@ The system SHALL preserve each retained tour's identity, track, elevation, direc
 #### Scenario: Rejected change
 - **WHEN** an edit is rejected and independent readback proves the original tour unchanged
 - **THEN** the app records a failed change and may continue only with independent edits
+
+### Requirement: Automatic Update
+The rider SHALL be able to apply eligible changes automatically to exactly the selected routes and categories without per-tour prompts. Protected fields MUST remain protected. The service MUST use the complete owned library for uniqueness, integrity and duplicate checks, while limiting analysis requests, paid work and writes to the selected scope. A missing required key SHALL block writes that require it.
+
+#### Scenario: Check scope before starting
+- **WHEN** the rider opens Update from a filtered collection
+- **THEN** the dialog identifies the account, selection count, enabled categories and approval mode
+- **AND** it discloses relevant providers, possible charges, protections and immediate writes before confirmation
+
+#### Scenario: Disabled categories
+- **WHEN** automatic titles are off and descriptions and stops are on
+- **THEN** automatic Update and the scheduled worker preserve all titles, limit work to enabled categories and do not request analysis solely for disabled fields
+- **AND** eligible changes can still be explicitly requested through Review
+
+#### Scenario: Mixed automatic categories
+- **WHEN** a rider saves any subset of titles, descriptions and stops and opens Update
+- **THEN** the dialog starts with the saved categories and approval preference. Temporary overrides affect this run only
+- **AND** the opt-in worker keeps the saved categories and works on all active routes
+
+#### Scenario: Default unattended behavior
+- **WHEN** automatic Update finds safe edits and an exact duplicate with automatic deletion off
+- **THEN** it applies and verifies eligible reversible edits, retains both copies in planning and reports the duplicate for review without waiting for input
+
+#### Scenario: Separate consent and visible count
+- **WHEN** automatic deletion is enabled before any foreground run
+- **THEN** neither foreground approval mode may delete a route, even with both members selected
+- **AND** permanent removal requires a separate duplicate decision or a separately authorized scheduled run
+
+#### Scenario: All reversible categories off
+- **WHEN** a rider runs Update or schedules daily sync with every edit category disabled
+- **THEN** inventory and exact-copy checks still run without paid edit analysis and no reversible field is written
+- **AND** only a separately authorized scheduled removal is still possible, is explicitly disclosed and is counted independently
+
+#### Scenario: Re-enable a category
+- **WHEN** a descriptions-only check is followed by enabling stops
+- **THEN** skipped or disabled stops are still due on their own schedule, with independent freshness and retry state, and the intentional joint pause after a restore remains in effect
+
+#### Scenario: No changes due
+- **WHEN** the library and policies are unchanged, checks are current and no duplicate proof, retention or recovery work is due
+- **THEN** a repeat run requires no individual tour downloads, AI or map calls, Komoot writes or changes to the maintenance databases

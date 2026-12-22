@@ -74,6 +74,31 @@ fn desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_w
     assert!(registration.enabled);
     drop(first);
 
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("ROUTESMITH_TEST_NATIVE_REOPEN").is_some() {
+        use std::{fs, path::Path, process::Command};
+        let home = Path::new(&before.data).parent().unwrap().join("roundtrip");
+        let data = home.join("Library/Application Support/Routesmith Desktop");
+        let cache = home.join("Library/Caches/Routesmith Desktop");
+        fs::create_dir_all(data.parent().unwrap())?;
+        fs::create_dir_all(cache.parent().unwrap())?;
+        fs::File::create_new(home.join("disposable"))?;
+        fs::rename(&before.data, &data)?;
+        fs::rename(&before.cache, &cache)?;
+        let result = Command::new("python3")
+            .arg("-B")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/desktop/bench/candidate.py"
+            ))
+            .arg("--roundtrip")
+            .arg(&home)
+            .status();
+        fs::rename(data, &before.data)?;
+        fs::rename(cache, &before.cache)?;
+        assert!(result?.success());
+    }
+
     for _ in 0..2 {
         let next = sandbox.reopen();
         let after = next.snapshot()?.unwrap();

@@ -406,13 +406,14 @@ fn warm_reads_recheck_ownership_and_membership_without_touching_unchanged_tours(
         existing
     );
     assert_eq!(warm.calls.borrow().len(), 2);
-    for mode in 0..4 {
+    for mode in 0..5 {
         let mut stale = existing.clone();
         match mode {
             0 => stale[0].revision = "older".into(),
             1 => stale[0].segments.clear(),
             2 => stale[0].title = "Renamed".into(),
-            _ => stale[0].sport = "Hiking".into(),
+            3 => stale[0].sport = "Hiking".into(),
+            _ => stale[0].elevation_fingerprint = None,
         }
         let changed = Fake::new([
             response(listing.clone()),

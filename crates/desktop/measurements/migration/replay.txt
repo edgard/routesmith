@@ -1,0 +1,55 @@
+1-overview-list-gpui hz=144.0 scale=2.0 peak=22 filter_ms=21.688 scroll_ms=7.75 scroll_max_ms=9.802 positions=1441 unobserved=0
+1-overview-grid-gpui hz=144.0 scale=2.0 peak=30 filter_ms=21.613 scroll_ms=7.684 scroll_max_ms=8.724 positions=1441 unobserved=0
+1-mixed-list-gpui hz=144.0 scale=2.0 peak=22 filter_ms=25.008 scroll_ms=7.704 scroll_max_ms=9.64 positions=1441 unobserved=0
+1-mixed-grid-gpui hz=144.0 scale=2.0 peak=30 filter_ms=22.883 scroll_ms=7.667 scroll_max_ms=8.748 positions=1441 unobserved=0
+2-overview-list-gpui hz=144.0 scale=2.0 peak=22 filter_ms=22.056 scroll_ms=7.732 scroll_max_ms=8.654 positions=1441 unobserved=0
+2-overview-grid-gpui hz=144.0 scale=2.0 peak=30 filter_ms=21.852 scroll_ms=7.702 scroll_max_ms=9.15 positions=1441 unobserved=0
+2-mixed-list-gpui hz=144.0 scale=2.0 peak=22 filter_ms=22.143 scroll_ms=7.705 scroll_max_ms=8.859 positions=1441 unobserved=0
+2-mixed-grid-gpui hz=144.0 scale=2.0 peak=30 filter_ms=23.383 scroll_ms=7.686 scroll_max_ms=8.988 positions=1440 unobserved=0
+3-overview-list-gpui hz=144.0 scale=2.0 peak=22 filter_ms=22.221 scroll_ms=7.746 scroll_max_ms=9.949 positions=1441 unobserved=0
+3-overview-grid-gpui hz=144.0 scale=2.0 peak=30 filter_ms=27.613 scroll_ms=7.71 scroll_max_ms=8.846 positions=1441 unobserved=0
+3-mixed-list-gpui hz=144.0 scale=2.0 peak=22 filter_ms=22.053 scroll_ms=7.712 scroll_max_ms=8.719 positions=1441 unobserved=0
+3-mixed-grid-gpui hz=144.0 scale=2.0 peak=30 filter_ms=26.344 scroll_ms=7.653 scroll_max_ms=13.019 positions=1440 unobserved=0
+
+144 Hz across valid traces, 6.944 ms per refresh
+fixture view app filter_p95_ms scroll_p95_ms peak unobserved
+mixed grid gpui 23.383 7.667 30 0
+mixed list gpui 22.143 7.705 22 0
+overview grid gpui 21.852 7.702 30 0
+overview list gpui 22.056 7.746 22 0
+1-overview-map-gpui hz=144.0 scale=2.0 peak=10 area_ms=47.207 preview_ms=25.39 scroll_ms=8.071 scroll_max_ms=34.079 positions=1437 unobserved=0
+1-mixed-map-gpui hz=144.0 scale=2.0 peak=10 area_ms=53.406 preview_ms=24.927 scroll_ms=8.03 scroll_max_ms=28.753 positions=1437 unobserved=0
+1-long-cursor-gpui hz=144.0 scale=2.0 peak=1 cursor_ms=22.077
+2-overview-map-gpui hz=144.0 scale=2.0 peak=10 area_ms=46.953 preview_ms=24.996 scroll_ms=8.089 scroll_max_ms=28.106 positions=1438 unobserved=0
+2-mixed-map-gpui hz=144.0 scale=2.0 peak=10 area_ms=47.604 preview_ms=31.696 scroll_ms=8.076 scroll_max_ms=27.246 positions=1438 unobserved=0
+2-long-cursor-gpui hz=144.0 scale=2.0 peak=1 cursor_ms=21.573
+3-overview-map-gpui hz=144.0 scale=2.0 peak=10 area_ms=49.565 preview_ms=25.249 scroll_ms=8.099 scroll_max_ms=34.6 positions=1438 unobserved=0
+3-mixed-map-gpui hz=144.0 scale=2.0 peak=10 area_ms=50.589 preview_ms=29.478 scroll_ms=8.1 scroll_max_ms=26.981 positions=1438 unobserved=0
+3-long-cursor-gpui hz=144.0 scale=2.0 peak=1 cursor_ms=25.667
+
+144 Hz across valid traces, 6.944 ms per refresh
+fixture view app area_p95_ms preview_p95_ms cursor_p95_ms scroll_p95_ms peak unobserved
+long cursor gpui - - 22.077 - 1 -
+mixed map gpui 50.589 29.478 - 8.076 10 0
+overview map gpui 47.207 25.249 - 8.089 10 0
+gpui launch
+median_ms 364.3
+fresh_profile_ms 457.4 reused_profile_median_ms 364.1
+gpui refresh
+phases_ms service=280.26 snapshot=76.47 index=12.51 geometry=1.86 handoff=0.72 ready=9.81 first_map_ms 35.42
+max_sample_gap_ms 60.7
+refresh_ms 381.6 peak_MiB 244.6 ['routesmith-native-preview']
+gpui resources
+phases_ms service=1589.02 snapshot=384.90 index=34.13 geometry=8.84 handoff=0.71 ready=9.32 first_map_ms 35.17
+max_sample_gap_ms 60.0
+refresh_ms 2026.9 peak_MiB 645.1 ['routesmith-native-preview']
+cycles 0 mean_MiB 441.1 cpu_pct 0.067
+cycles 100 mean_MiB 440.3 cpu_pct 0.067
+gpui touring
+phases_ms service=2456.89 snapshot=593.44 index=51.85 geometry=14.09 handoff=0.79 ready=11.00 first_map_ms 35.25
+max_sample_gap_ms 60.1
+refresh_ms 3128.1 peak_MiB 964.7 ['routesmith-native-preview']
+cycles 0 mean_MiB 645.4 cpu_pct 0.067
+cycles 100 mean_MiB 643.8 cpu_pct 0.067
+144 Hz across all 13 resource and launch runs
+Same binaries, 2× scale and 144 Hz across all three suites

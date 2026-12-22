@@ -1,35 +1,31 @@
-# Private configuration and generated editor integrations
 .envrc
 .env
 .env.local
 /openspec/changes/**/doop.local.md
 /.agents/skills/.openspec-target
 /.agents/skills/openspec*/
-
-# IDE
 .DS_Store
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
+target/
+__pycache__/
 
-# Desktop builds and test output
+# Local artifacts left by older checkouts
 /dist/
-/target/
 /node_modules/
 /ui/node_modules/
 /src-tauri/gen/
-/scripts/ci/.build/
-/scripts/ci/.swiftpm/
 /test-results/
 /playwright-report/
-
-# Local tools and generated files left by 0.x CLI checkouts
 .venv/
-__pycache__/
 /*.egg-info/
 /build/
 /.pytest_cache/
 /.mypy_cache/
 /.ruff_cache/
+
+# Swift package for the macOS test tools
+/.build/

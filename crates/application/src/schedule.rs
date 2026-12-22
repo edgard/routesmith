@@ -12,11 +12,11 @@ use serde::Serialize;
 mod tests;
 
 type Result<T> = std::result::Result<T, String>;
-const UNAVAILABLE: &str = "The user scheduling service or installed worker is unavailable. Check your installation or run Full Auto manually.";
-const REPAIR: &str =
-    "Could not verify the installed schedule. Repair or remove the registration in Automation.";
+const UNAVAILABLE: &str = "The user scheduling service or installed worker is unavailable. Check your installation or select routes and choose Update.";
+const REPAIR: &str = "Could not verify the installed schedule. Repair or remove the registration in Update preferences.";
 const SUSPENDED: &str = "Daily sync is paused. Review the current account and service destinations before enabling it again.";
-const STALE: &str = "Registration changed. Reopen Automation and review the current binding.";
+const STALE: &str =
+    "Registration changed. Reopen Update preferences and review the current binding.";
 
 #[derive(Clone, Debug, Serialize, Default)]
 pub struct Status {
@@ -162,10 +162,7 @@ fn inspect(
                 result.next = store
                     .next_run(now)?
                     .map(|t| t.format("%Y-%m-%d %H:%M").to_string());
-                (
-                    "on",
-                    "Daily Full Auto is registered for this signed-in user.",
-                )
+                ("on", "Daily sync is registered for this signed-in user.")
             } else {
                 ("suspended", SUSPENDED)
             }
@@ -391,7 +388,7 @@ fn sign_out(
 }
 
 const FAILED: &str =
-    "Scheduled Full Auto needs attention. Check the vault, sign-in and History before retrying.";
+    "Scheduled update needs attention. Check the vault, sign-in and History before retrying.";
 
 fn summary(result: &Result<Outcome>) -> String {
     match result {
@@ -401,7 +398,7 @@ fn summary(result: &Result<Outcome>) -> String {
             deleted,
             attention,
         }) => format!(
-            "Scheduled Full Auto · {checked} checked · {updated} updated · {deleted} deleted · {attention} need attention"
+            "Scheduled update · {checked} checked · {updated} updated · {deleted} deleted · {attention} need attention"
         ),
         Err(_) => FAILED.to_string(),
     }

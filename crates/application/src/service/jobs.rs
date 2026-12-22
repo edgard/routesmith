@@ -1,6 +1,6 @@
 //! One job lifecycle and policy for interactive and timer launches.
 use super::*;
-use crate::maintenance::Journal;
+use crate::{RouteUpdate, maintenance::Journal};
 use routesmith_domain::policy::Pair;
 use std::cell::RefCell;
 
@@ -105,7 +105,7 @@ pub fn scheduled_auto(
     if s.account != account || s.preferences != *prefs {
         return Err(STALE.into());
     }
-    let run = app.run(writer, s, "Daily", |_| {})?;
+    let run = app.run(writer, s, "Daily", None, |_| {})?;
     // Interactive callers need the saved run even on failure. The scheduler
     // also needs a failure exit status so it never reports that run as a success.
     if matches!(run.status.as_str(), "failed" | "unresolved") {
@@ -196,19 +196,55 @@ impl Desktop {
         analysis::observe(&self.store, &writer, &s.account)?;
         Ok(r)
     }
+    #[cfg(any(test, feature = "synthetic"))]
     pub fn analyze(&self, scope: &Scope, send: impl Fn(Progress)) -> Result<Run> {
         let (writer, s) = self.exclusive(scope)?;
-        self.run(&writer, s, "Analysis", send)
+        self.run(&writer, s, "Analysis", None, send)
     }
+    #[cfg(any(test, feature = "synthetic"))]
     pub fn auto(&self, scope: &Scope, send: impl Fn(Progress)) -> Result<Run> {
         let (writer, s) = self.exclusive(scope)?;
-        self.run(&writer, s, "Full Auto", send)
+        self.run(&writer, s, "Full Auto", None, send)
+    }
+    pub fn update_routes(
+        &self,
+        scope: &Scope,
+        request: &RouteUpdate,
+        send: impl Fn(Progress),
+    ) -> Result<Run> {
+        let (writer, s) = self.exclusive(scope)?;
+        if request.ids.is_empty() || s.inventory.refreshed.is_none() {
+            return Err("Select active routes from a refreshed library.".into());
+        }
+        let active = s
+            .inventory
+            .routes
+            .iter()
+            .filter(|r| {
+                request.ids.contains(&r.id)
+                    && !s
+                        .organization
+                        .assignments
+                        .get(&r.id)
+                        .is_some_and(|a| a.archived)
+            })
+            .count();
+        if active != request.ids.len() {
+            return Err(STALE.into());
+        }
+        let source = if request.automatic {
+            "Update"
+        } else {
+            "Analysis"
+        };
+        self.run(&writer, s, source, Some(request), send)
     }
     fn run(
         &self,
         writer: &Writer<'_>,
         s: Snapshot,
         source: &str,
+        request: Option<&RouteUpdate>,
         send: impl Fn(Progress),
     ) -> Result<Run> {
         *self.pending.lock().unwrap() = None;
@@ -221,7 +257,7 @@ impl Desktop {
             cost: Some(0.),
             ..Default::default()
         };
-        let result = job.perform(writer, &s, &mut usage);
+        let result = job.perform(writer, &s, &mut usage, request);
         let result = match result {
             Ok(Some(committed)) => Ok(committed),
             outcome => {
@@ -278,12 +314,18 @@ impl Job<'_> {
         writer: &Writer<'_>,
         launch: &Snapshot,
         usage: &mut Run,
+        request: Option<&RouteUpdate>,
     ) -> Result<Option<Run>> {
         let store = &self.app.store;
         let prefs = &launch.preferences;
         let auto = usage.source != "Analysis";
-        let editing = prefs.titles || prefs.descriptions || prefs.stops;
-        let removing = auto && launch.policy.enabled;
+        let editing = request.map_or(
+            !auto || prefs.titles || prefs.descriptions || prefs.stops,
+            |u| u.fields.contains(&true),
+        );
+        let removing = launch.policy.enabled
+            && (usage.source == "Daily"
+                || cfg!(any(test, feature = "synthetic")) && usage.source == "Full Auto");
         if auto {
             // A crash can leave a verified operation with an unresolved run.
             // Wait for explicit readback before replacing the cached inventory.
@@ -307,6 +349,31 @@ impl Job<'_> {
         if self.stopped() {
             return Ok(None);
         }
+        let changed = request.is_some_and(|update| {
+            // Validate the full selected set before fetching any paid evidence.
+            let selected = |r: &&Route| update.ids.contains(&r.id);
+            let mut before = launch
+                .inventory
+                .routes
+                .iter()
+                .filter(selected)
+                .map(|r| (&r.id, r))
+                .collect::<std::collections::BTreeMap<_, _>>();
+            let changed = routes.iter().filter(selected).any(|fresh| {
+                let Some(cached) = before.remove(&fresh.id) else {
+                    return true;
+                };
+                // Older downloads lack elevation evidence. Compare every other field on repair.
+                if cached.elevation_fingerprint.is_none() && fresh.elevation_fingerprint.is_some() {
+                    let mut repaired = cached.clone();
+                    repaired.elevation_fingerprint = fresh.elevation_fingerprint;
+                    repaired != *fresh
+                } else {
+                    cached != fresh
+                }
+            });
+            changed || !before.is_empty()
+        });
         if auto || routes != launch.inventory.routes || launch.inventory.refreshed.is_none() {
             writer.write(
                 &launch.account,
@@ -318,6 +385,10 @@ impl Job<'_> {
             )?;
         }
         let pending = analysis::observe(store, writer, &launch.account)?;
+        // Keep the discovery result, but never transfer approval to a changed route.
+        if changed {
+            return Err(UPDATE_CHANGED.into());
+        }
         let fresh = self.app.snapshot()?.ok_or(STALE)?;
         if fresh.account != launch.account || fresh.preferences != *prefs {
             return Err(STALE.into());
@@ -337,12 +408,15 @@ impl Job<'_> {
         usage.archived = fresh.inventory.routes.len() - active;
         usage.pairs = fresh.pairs.len();
         let mut changes = vec![];
-        if !auto || editing {
+        let active = request.map_or(active, |u| u.ids.len());
+        if editing {
+            self.update("Analysis", 0, active);
             changes = analysis::evaluate(
                 store,
                 writer,
                 &fresh,
                 &pending,
+                request,
                 usage,
                 || self.stopped(),
                 |done| self.update("Analysis", done, active),
@@ -369,7 +443,8 @@ impl Job<'_> {
             usage.status = "unchanged".into();
             return Ok(None);
         }
-        let plan = mutations::prepare_automatic(store, &rechecked, usage, changes, removals)?;
+        let plan =
+            mutations::prepare_automatic(store, &rechecked, usage, request, changes, removals)?;
         self.dispatch(writer, &rechecked, plan, usage).map(Some)
     }
 }

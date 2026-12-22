@@ -3,7 +3,7 @@
 //! application writer. Recovery and local changes both require a writer guard.
 mod private;
 mod progress;
-pub use private::create_private_output;
+pub use private::write_private_output;
 mod schedule;
 #[cfg(test)]
 mod tests;
@@ -365,6 +365,26 @@ impl Store {
         Ok(value)
     }
 
+    /// Disposable map imagery stays out of the library change stamp.
+    pub fn tile_cache(&self, id: &str) -> Result<Connection> {
+        if self.read_account()?.as_deref() != Some(id) {
+            return Err(ACCOUNT.into());
+        }
+        let path = self.cache.join(format!("{}.osm.sqlite", self.token(id)?));
+        private::ensure_dir(&self.cache)?;
+        if private::size(&path)?.is_some() {
+            return private::open(&path, true);
+        }
+        let db = private::create(&path)?;
+        db.execute_batch(
+            "CREATE TABLE tiles(
+            z INTEGER, x INTEGER, y INTEGER, saved INTEGER NOT NULL, image BLOB NOT NULL,
+            PRIMARY KEY(z,x,y)) STRICT, WITHOUT ROWID;",
+        )
+        .checked()?;
+        Ok(db)
+    }
+
     fn cache_paths(&self) -> Result<Vec<PathBuf>> {
         if self.uninitialized()? || !private::directory_exists(&self.cache)? {
             return Ok(Vec::new());
@@ -378,6 +398,7 @@ impl Store {
         for result in tokens {
             let token = Uuid::parse_str(&result.checked()?).map_err(|_| RECOVERY)?;
             paths.extend([Record::Downloads, Record::Evidence].map(|r| self.path(token, r)));
+            paths.push(self.cache.join(format!("{token}.osm.sqlite")));
         }
         Ok(paths)
     }

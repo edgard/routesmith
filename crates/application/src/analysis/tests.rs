@@ -26,6 +26,7 @@ impl Source for Fixture {
         }
         Ok(Response {
             deferred: self.deferred,
+            title_gap: self.deferred[0].then(|| "Title · Final review scored 72/100 (minimum 80). Too generic to distinguish this route.".into()),
             suggestion: Suggestion {
                 title: Some("New proposal".into()),
                 description: Some("Grounded description".into()),
@@ -61,7 +62,7 @@ fn run(store: &Store, s: &Snapshot, source: &mut Fixture, usage: &mut Run) -> Re
         stop: &|| false,
         progress: &|_| {},
     };
-    context.analyze(usage, source)
+    context.analyze(usage, source, None)
 }
 fn clock(s: &Snapshot, n: i64) -> Run {
     Run {
@@ -112,6 +113,37 @@ fn field_clocks_are_independent_and_warm_analysis_performs_no_writes_or_fetches(
     assert_eq!(source.calls[3], [false, false, true]);
 }
 #[test]
+fn reviewing_old_evidence_refreshes_titles_once_and_preserves_other_fields() {
+    let (app, s) = library();
+    let mut source = Fixture::default();
+    let review = |n| Run {
+        source: "Analysis".into(),
+        ..clock(&s, n)
+    };
+    run(&app.store, &s, &mut source, &mut review(0)).unwrap();
+    let mut old = app
+        .store
+        .read::<serde_json::Value>(&s.account, Record::Evidence)
+        .unwrap()
+        .unwrap();
+    old["1000"]
+        .as_object_mut()
+        .unwrap()
+        .remove("title_version")
+        .unwrap();
+    app.store
+        .writer()
+        .unwrap()
+        .write(&s.account, Record::Evidence, &old)
+        .unwrap();
+    run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
+    assert_eq!(source.calls, [[true; 3]]);
+    run(&app.store, &s, &mut source, &mut review(2)).unwrap();
+    run(&app.store, &s, &mut source, &mut review(3)).unwrap();
+    assert_eq!(source.calls, [[true; 3], [true, false, false]]);
+}
+
+#[test]
 fn deferred_and_failed_requests_keep_actual_usage_and_only_retry_unchecked_fields() {
     let (app, s) = library();
     let mut fixture = Fixture {
@@ -142,6 +174,7 @@ fn deferred_and_failed_requests_keep_actual_usage_and_only_retry_unchecked_field
         (1, 1, 1, 1)
     );
     assert_eq!(first.gaps["1000"].len(), 2);
+    assert!(first.gaps["1000"][0].contains("Final review scored 72/100"));
     fixture.fail = true;
     let mut failed = analyze(1);
     assert!(run(&app.store, &s, &mut fixture, &mut failed).is_err());
@@ -221,7 +254,8 @@ fn skipped_stops_block_dependent_notes_and_retained_names_cannot_collide() {
         waypoint: Some(stop),
         ..Default::default()
     };
-    without_missing(&mut q, r, &BTreeSet::from(["ride".into()]));
+    let reason = without_missing(&mut q, r, &BTreeSet::from(["ride".into()])).unwrap();
+    assert!(reason.contains("Another route"));
     assert!(q.title.is_none());
     s.suggestions.insert("1000".into(), q);
     assert!(selected(&s, "1000", &["description".into()], false).is_err());
@@ -263,4 +297,37 @@ fn unavailable_track_does_not_reset_the_riders_protection() {
     )
     .unwrap();
     assert_eq!(status["1000"].protection.as_deref(), Some("Manual title"));
+}
+
+#[test]
+fn selected_evidence_only_requests_enabled_fields_and_reserves_unselected_names() {
+    let (app, mut s) = library();
+    let mut other = s.inventory.routes[0].clone();
+    other.id = "222222".into();
+    other.title = "New proposal".into();
+    s.inventory.routes.push(other);
+    let request = crate::RouteUpdate {
+        ids: [s.inventory.routes[0].id.clone()].into(),
+        fields: [true, false, false],
+        automatic: false,
+    };
+    let writer = app.store.writer().unwrap();
+    let mut ctx = Context {
+        store: &app.store,
+        writer: &writer,
+        s: &s,
+        pending: &BTreeSet::new(),
+        stop: &|| false,
+        progress: &|_| {},
+    };
+    let mut source = Fixture::default();
+    let mut run = clock(&s, 1);
+    run.source = "Analysis".into();
+    assert!(
+        ctx.analyze(&mut run, &mut source, Some(&request))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(source.calls, [[true, false, false]]);
+    assert_eq!((run.checked, run.requests, run.proposed), (1, 1, 0));
 }

@@ -1,60 +1,62 @@
-# Desktop releases
+# Native releases
 
 ## Verify a download
 
-Find the version on [GitHub Releases](https://github.com/edgard/routesmith/releases). Download the installer for your platform, `SHA256SUMS` and `SHA256SUMS.sigstore.json` into one directory. The manifest covers all three installers. Its [Sigstore signature](https://docs.sigstore.dev/cosign/verifying/verify/) identifies the publishing workflow and source commit.
-
-With Cosign and the GitHub CLI installed, verify the signature against the tagged commit. These commands use the lightweight v1.0.0 tag.
+Download the installer for your platform, `SHA256SUMS` and `SHA256SUMS.sigstore.json` from the same GitHub release. The signed manifest covers all four packages. Verify the signature before checking the installer. These commands use GitHub CLI, Cosign and Python 3 in a POSIX shell such as Git Bash. Use the actual release tag and the exact filename you downloaded.
 
 ```sh
 set -eu
-COMMIT=$(gh api repos/edgard/routesmith/commits/v1.0.0 --jq .sha)
+TAG=v1.1.0
+FILE=Routesmith_1.1.0_arm64.zip
+COMMIT=$(gh api "repos/edgard/routesmith/commits/$TAG" --jq .sha)
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-identity https://github.com/edgard/routesmith/.github/workflows/release.yml@refs/heads/master \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-github-workflow-sha "${COMMIT:?Missing release commit}" SHA256SUMS
+python3 - "$FILE" <<'PYTHON'
+import hashlib, pathlib, sys
+file = pathlib.Path(sys.argv[1])
+digest = hashlib.sha256(file.read_bytes()).hexdigest()
+if f"{digest}  {file.name}" not in pathlib.Path("SHA256SUMS").read_text().splitlines():
+    raise SystemExit("Incorrect installer or checksum")
+print("Verified", file.name)
+PYTHON
 ```
 
-Check the installer hash against the signed manifest. Stop if signature verification fails, the filename is missing or the digest differs.
+See [recovery](recovery.md) for profile locations and removal. Back up your profile before replacing an older installation. Verify the installed app before enabling a schedule.
 
-**macOS**
+## Install on Windows or Ubuntu
 
-```sh
-grep -F '  Routesmith_1.0.0_universal.dmg' SHA256SUMS | shasum -a 256 -c -
-```
+On Windows x64, run the verified setup EXE for your account and open Routesmith from Start. The installer has no Authenticode signature. On Ubuntu 24.04 amd64, run `sudo apt install ./Routesmith_1.1.0_amd64.deb` from the download directory and open Routesmith from Applications.
 
-**Ubuntu**
+## Install on Mac
 
-```sh
-grep -F '  Routesmith_1.0.0_amd64.deb' SHA256SUMS | sha256sum --strict --check -
-```
+Routesmith uses ad hoc signatures for the app and worker. These let macOS check the bundle's integrity but provide no verified publisher identity. Apple has not notarized the app. Use the Sigstore and checksum checks above to verify a published release.
 
-**Windows PowerShell**
+Extract the ZIP for your processor and move Routesmith.app to Applications before launching it. Keep the worker inside the app. If macOS cannot verify the developer, review [Apple’s first-open guidance](https://support.apple.com/en-us/102445). For a verified download you trust, try opening it once, then choose **System Settings → Privacy & Security → Open Anyway** for Routesmith if macOS offers that option. Keep system protections enabled. Stop if the checksum fails or macOS reports damage or malware.
 
-```powershell
-$commit = gh api repos/edgard/routesmith/commits/v1.0.0 --jq .sha
-if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[a-f0-9]{40}$') { throw 'Missing release commit' }
-cosign verify-blob --bundle SHA256SUMS.sigstore.json `
-  --certificate-identity https://github.com/edgard/routesmith/.github/workflows/release.yml@refs/heads/master `
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com `
-  --certificate-github-workflow-sha $commit SHA256SUMS
-if ($LASTEXITCODE -ne 0) { throw 'Signature verification failed' }
-$file = 'Routesmith_1.0.0_x64-setup.exe'
-$hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
-if ((Get-Content SHA256SUMS) -cnotcontains "$hash  $file") { throw 'Checksum mismatch' }
-```
+## Prepare a candidate
 
-The installers do not carry platform distribution signatures or macOS notarization. Leave operating system protections enabled. If installation is blocked, see [building from source](../CONTRIBUTING.md#prerequisites).
+`make package` creates a ZIP on Mac, a per-user NSIS installer on Windows or an amd64 Debian package on Linux. Artifacts go to `target/packages`. Publication requires both Mac ZIPs, the Windows installer and the Debian package to pass the hosted checks in the same run.
 
-## Maintainer checklist
+On an Apple silicon Mac, `make candidate` checks the current [qualification](../crates/desktop/READINESS.md), then builds the app and its worker, signs them ad hoc and verifies the extracted archive. The ZIP and its local `.zip.sha256` file stay on the Mac. This requires no Apple account, certificate or submission to Apple. A local checksum helps detect file changes. Publication separately signs the checksum manifest.
 
-1. Set the version in the Rust workspace, npm package and Tauri config. Regenerate both lockfiles. Write reviewed notes at `docs/releases/vX.Y.Z.md`. Update installer links, verification commands and the release notes link in the README. Check [service assumptions](#integration-scope), [coverage](verification.md) and [recovery](recovery.md).
-2. Run the [local checks](../CONTRIBUTING.md#run-the-checks), `actionlint`, `npm audit` and `cargo audit`. Review maintenance warnings. Keep private data, credentials and live provider tests out of CI.
-3. On `codex-desktop-verification`, require **Check** and **Verify unsigned packages** on the exact PR head. Check the draft, merge after review and verify the resulting `master` commit. A candidate signature identifies `package.yml@refs/heads/codex-desktop-verification`. Only the release identity above authenticates public installers.
-4. Confirm the `desktop-release` environment is restricted to the intended branch and honor any configured approvals. Create a fresh version tag at the approved master commit. Never move an existing release tag.
-5. The manual [release workflow](../.github/workflows/release.yml) defaults to a rehearsal. Select `master`, the matching tag and publication only for an authorized release. It runs checks again, builds three packages and tests those bytes on clean machines, including both Mac architectures. The publishing job signs the manifest, compares all five draft assets byte for byte and rechecks the tag before publication.
-6. Verify that the release is public and the tag still resolves to the intended commit. For a stable release, confirm GitHub marks it as latest and the README links match the uploaded assets. Download all five assets into an empty directory, run the signature check above and verify all files with `shasum -a 256 -c SHA256SUMS`. Compare against the same run’s installers. Follow [recovery](recovery.md#if-a-build-fails) if verification fails.
+## Check an upgrade
 
-## Integration scope
+Use two trusted native archives. Verify the prior release as above and compare the candidate ZIP digest with the approved candidate record. With the [local checks](verification.md) built, run the following unattended check.
 
-Routesmith is independent of Komoot. Komoot [does not offer a public API](https://support.komoot.com/hc/en-us/articles/10805168381210-komoot-API-for-partners). Its [terms](https://www.komoot.com/terms-of-service) cover permitted use and account confidentiality. Review them before using or distributing an integration. The [private route trials](komoot-verification.md) describe technical results only. Routesmith claims no partnership or endorsement.
+~~~sh
+python3 -B crates/desktop/bench/vault.py --upgrade "$PREVIOUS_ZIP" "$CANDIDATE_ZIP"
+~~~
+
+The previous build saves a favorite in a disposable library. Its replacement opens the same profile at the same path, preserves the records, reverses the favorite and checks the result after restart. The test checks the worker handoff and exercises the candidate with a disposable Keychain, including a restricted session. A new build may require [fresh Keychain permission](guide.md#keychain-access-on-mac). Scheduled work must stop safely if access is unavailable.
+
+## Publication
+
+The [release workflow](../.github/workflows/release.yml) has three operations. Supply the workspace version with a leading v for all three.
+
+1. **verify** is the default. It runs package checks.
+2. **candidate** collects all four verified installers and records their SHA-256 digests in SHA256SUMS. It reports the SHA-256 of that manifest for approval and uploads the unchanged installers and manifest without creating a tag or GitHub release. **Artifacts of this public repository can be downloaded by others.** Use the local path above for a private build.
+3. **publish** requires separate approval, the successful candidate run ID, the verified SHA256SUMS manifest digest in lowercase and an existing matching tag on the same master commit. The job checks the run, repository, branch, workflow, commit and latest attempt. It verifies the manifest digest and recomputes all four installer hashes, signs the manifest with Sigstore using GitHub OIDC, compares the downloaded draft with the originals and rechecks the tag before publication. It never rebuilds or executes the candidate. If the artifact expires, prepare and verify a new candidate.
+
+Candidate preparation and publication require upstream master, matching release notes, current passing source-bound qualification and the protected desktop-release environment. Never move or reuse a release tag. Keep the workspace version, release notes and qualification together. Changing the version changes the binaries and requires fresh evidence.

@@ -1,5 +1,5 @@
 //! Native per-user registrations. Never pass account data, keys, destinations
-//! or paths selected by the webview to the scheduler.
+//! or paths selected by the UI to the scheduler.
 use super::{Host, REPAIR, Registration, Result, Schedule, UNAVAILABLE};
 use std::{
     path::Path,
@@ -91,19 +91,9 @@ fn success(output: Output) -> Result<String> {
 
 #[cfg(unix)]
 fn install_file(path: &Path, text: &str) -> Result<()> {
-    use std::io::Write;
     std::fs::create_dir_all(path.parent().ok_or(UNAVAILABLE)?).map_err(|_| UNAVAILABLE)?;
-    let mut file = routesmith_adapters::store::create_private_output(path).map_err(|_| REPAIR)?;
-    if file
-        .write_all(text.as_bytes())
-        .and_then(|_| file.sync_all())
-        .is_err()
-    {
-        drop(file);
-        let _ = std::fs::remove_file(path);
-        return Err(UNAVAILABLE.into());
-    }
-    Ok(())
+    routesmith_adapters::store::write_private_output(path, text.as_bytes())
+        .map_err(|_| REPAIR.into())
 }
 
 /// Exact bytes are our ownership proof, including the path we originally

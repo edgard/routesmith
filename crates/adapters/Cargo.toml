@@ -13,6 +13,7 @@ sha2.workspace = true
 url.workspace = true
 chrono.workspace = true
 rusqlite.workspace = true
+tempfile.workspace = true
 dirs = "6"
 fs2 = "0.4"
 quick-xml = { version = "0.41", features = ["serialize"] }
@@ -29,6 +30,3 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation","Win32_Security
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus-secret-service = { version = "4.2.1", features = ["crypto-rust"] }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
-
-[dev-dependencies]
-tempfile.workspace = true

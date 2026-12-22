@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Routesmith
+Comment=Organize planned Komoot rides
+Exec=/usr/lib/routesmith/routesmith-native
+Icon=routesmith
+Terminal=false
+Categories=Utility;Sports;
