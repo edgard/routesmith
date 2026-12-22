@@ -9,3 +9,5 @@ permissions:
 jobs:
   native:
     uses: ./.github/workflows/package.yml
+    with:
+      best_effort: true

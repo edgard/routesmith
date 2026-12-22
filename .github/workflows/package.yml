@@ -1,6 +1,10 @@
 name: Build and verify native desktop
 on:
   workflow_call:
+    inputs:
+      best_effort:
+        type: boolean
+        default: false
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +34,10 @@ jobs:
           target/release/routesmith-native --licenses > /dev/null
           sh crates/desktop/macos-bundle.sh --release
           python3 -B crates/desktop/bench/macos_package.py
+      - name: Launch installed Mac app and verify its worker
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: python3 -B .github/scripts/check-install.py
       - name: Verify daily registration on the disposable Mac runner
         env:
           ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
@@ -43,9 +51,9 @@ jobs:
           if-no-files-found: error
 
   secondary:
-    name: Best effort on ${{ matrix.os }}
+    name: Native on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
+    continue-on-error: ${{ inputs.best_effort || false }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -64,7 +72,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libdbus-1-dev libfontconfig1-dev libwayland-dev \
-            libxkbcommon-x11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers xvfb xauth
+            libxkbcommon-x11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -80,6 +88,16 @@ jobs:
       - name: Package native app
         id: package
         run: python3 -B crates/desktop/package.py
+      - name: Verify installer, installed window and worker
+        id: install
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 1600x1080x24' python3 -B .github/scripts/check-install.py
+          else
+            python3 -B .github/scripts/check-install.py
+          fi
       - name: Test with offline providers
         id: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -99,10 +117,12 @@ jobs:
             target/release/routesmith-native-preview
           fi
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
           name: Routesmith-native-${{ matrix.os }}-${{ github.sha }}
-          path: target/packages/*
+          path: |
+            target/packages/*.zip
+            target/packages/*.exe
+            target/packages/*.deb
           if-no-files-found: error
       - name: Record secondary evidence
         if: always()
@@ -111,6 +131,7 @@ jobs:
             echo "### $RUNNER_OS $RUNNER_ARCH"
             echo "- Connected build — ${{ steps.build.outcome }}"
             echo "- Package — ${{ steps.package.outcome }}"
+            echo "- Installation — ${{ steps.install.outcome }}"
             echo "- Offline tests — ${{ steps.tests.outcome }}"
             echo "- Window — ${{ steps.window.outcome }}"
           } >> "$GITHUB_STEP_SUMMARY"

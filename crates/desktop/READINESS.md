@@ -64,7 +64,7 @@ The [ratings](measurements/migration/assessment.json) are engineering judgments.
 
 ## Distribution and recovery
 
-The [release workflow](../../docs/release.md) checks qualification before preparing a distribution ZIP. Mac releases use ad hoc signatures and a Sigstore-signed checksum manifest. Users may need to approve first launch and renew Keychain access after an upgrade. The unattended qualification used no live provider writes, paid requests or real schedule registration. [Earlier account checks](../../docs/komoot-verification.md) apply only to the builds and actions described there. Intel macOS, Windows and Linux remain best-effort CI targets. Hosted checks are separate from this local score.
+The [release workflow](../../docs/release.md) checks qualification before preparing a distribution ZIP. Mac releases use ad hoc signatures and a Sigstore-signed checksum manifest. Users may need to approve first launch and renew Keychain access after an upgrade. The unattended qualification used no live provider writes, paid requests or real schedule registration. [Earlier account checks](../../docs/komoot-verification.md) apply only to the builds and actions described there. Publishing requires successful installer checks on Apple silicon, Intel macOS, Windows and Linux. Hosted checks are separate from this local score.
 
 If startup fails, preserve the current private profile and journal. Resolve the lock or credential error and retry with a verified build. Avoid restoring stale data over newer evidence. Open History and use **Check status** for read-only reconciliation. Only authorize **Resume** after checking the remaining work. An independent scheduled job can continue after the window closes. See [recovery guidance](../../docs/recovery.md).
 

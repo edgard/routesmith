@@ -16,7 +16,7 @@ on:
         description: Successful candidate workflow run ID (publish only)
         type: string
       candidate_sha256:
-        description: Verified SHA-256 of the candidate ZIP (publish only)
+        description: Verified SHA-256 of the candidate SHA256SUMS manifest (publish only)
         type: string
 
 permissions:
@@ -60,7 +60,7 @@ jobs:
               raise SystemExit("Unknown release operation")
           if operation == "publish":
               if not re.fullmatch(r"[1-9][0-9]*", os.environ["RUN"]) or not re.fullmatch(r"[0-9a-f]{64}", os.environ["DIGEST"]):
-                  raise SystemExit("Publication requires a candidate run ID and the verified ZIP digest")
+                  raise SystemExit("Publication requires a candidate run ID and the verified manifest digest")
           elif os.environ["RUN"] or os.environ["DIGEST"]:
               raise SystemExit("Candidate inputs are only valid for publication")
           if operation != "verify":
@@ -95,29 +95,28 @@ jobs:
     permissions:
       actions: read
     steps:
-      - name: Fetch the verified Apple silicon package from this run
+      - name: Fetch all four verified installers from this run
         uses: actions/download-artifact@v8
         with:
-          name: Routesmith-native-arm64-${{ github.sha }}
+          pattern: Routesmith-native-*-${{ github.sha }}
+          merge-multiple: true
           path: installers
           digest-mismatch: error
-      - name: Record the candidate digest
+      - name: Record all installer digests and the manifest digest
         working-directory: installers
         env:
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
-          archive="Routesmith_${TAG#v}_arm64.zip"
-          test "$(find . -mindepth 1 | wc -l)" -eq 1
-          test -f "$archive"
-          test ! -L "$archive"
-          sha256sum "$archive" | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          test "$(find . -mindepth 1 | wc -l)" -eq 4
+          packages=(Routesmith_"${TAG#v}"_{arm64.zip,x86_64.zip,x64-setup.exe,amd64.deb})
+          for file in "${packages[@]}"; do test -f "$file" && test ! -L "$file" || exit 1; done
+          sha256sum "${packages[@]}" | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          sha256sum SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: Routesmith-distribution-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            installers/Routesmith_*_arm64.zip
-            installers/SHA256SUMS
+          path: installers/
           if-no-files-found: error
 
   publish:
@@ -156,20 +155,17 @@ jobs:
           name: Routesmith-distribution-${{ inputs.candidate_run }}-${{ steps.source.outputs.attempt }}
           path: installers
           digest-mismatch: error
-      - name: Verify the exact approved archive
+      - name: Verify the exact approved installers
         env:
           EXPECTED: ${{ inputs.candidate_sha256 }}
         working-directory: installers
         run: |
           set -euo pipefail
-          test "$(find . -mindepth 1 | wc -l)" -eq 2
-          archive="Routesmith_${TAG#v}_arm64.zip"
-          test -f "$archive"
-          test ! -L "$archive"
-          test -f SHA256SUMS
-          test ! -L SHA256SUMS
-          printf '%s  %s\n' "$EXPECTED" "$archive" | cmp - SHA256SUMS
-          sha256sum --strict --check SHA256SUMS
+          test "$(find . -mindepth 1 | wc -l)" -eq 5
+          packages=(Routesmith_"${TAG#v}"_{arm64.zip,x86_64.zip,x64-setup.exe,amd64.deb})
+          for file in "${packages[@]}" SHA256SUMS; do test -f "$file" && test ! -L "$file" || exit 1; done
+          printf '%s  SHA256SUMS\n' "$EXPECTED" | sha256sum --strict --check -
+          sha256sum "${packages[@]}" | cmp - SHA256SUMS
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
       - name: Sign and verify the checksum manifest with GitHub OIDC
         working-directory: installers
@@ -205,7 +201,7 @@ jobs:
           gh release create "$TAG" --verify-tag --draft --prerelease="$PRERELEASE" \
             --title "Routesmith $TAG" --target "$GITHUB_SHA" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            installers/*.zip installers/SHA256SUMS installers/SHA256SUMS.sigstore.json
+            installers/*.zip installers/*.exe installers/*.deb installers/SHA256SUMS installers/SHA256SUMS.sigstore.json
           gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded"
           diff --recursive --brief installers "$RUNNER_TEMP/uploaded"
           verify_release_tag

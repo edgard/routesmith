@@ -18,9 +18,18 @@ Building from source? See [Build and test](#build-and-test). Try the offline Pre
 
 ## Download
 
-[Download Routesmith 1.1.0 for Apple silicon](https://github.com/edgard/routesmith/releases/tag/v1.1.0) · [Release notes](docs/releases/v1.1.0.md)
+[Download Routesmith 1.1.0](https://github.com/edgard/routesmith/releases/tag/v1.1.0) · [Release notes](docs/releases/v1.1.0.md)
 
-Requires macOS 14 or later. Download `Routesmith_1.1.0_arm64.zip` and both checksum files. [Verify the download](docs/release.md#verify-a-download) before installing. The app uses ad hoc signatures, so macOS may require [first-open approval](docs/release.md#install-on-mac). Intel Mac, Windows and Linux builds are best-effort CI targets.
+Choose the installer for your computer and download both checksum files. [Verify the download and install](docs/release.md#verify-a-download) before opening the app.
+
+| Platform | File |
+| --- | --- |
+| macOS 14 or later, Apple silicon | `Routesmith_1.1.0_arm64.zip` |
+| macOS 14 or later, Intel | `Routesmith_1.1.0_x86_64.zip` |
+| Windows x64 | `Routesmith_1.1.0_x64-setup.exe` |
+| Ubuntu 24.04 amd64 | `Routesmith_1.1.0_amd64.deb` |
+
+Mac builds use ad hoc signatures and may require [first-open approval](docs/release.md#install-on-mac).
 
 ## How it works
 

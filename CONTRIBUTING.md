@@ -25,6 +25,6 @@ Build Preview in its own Cargo invocation. It enables synthetic providers. Do no
 
 ## Scope of verification
 
-Use the [verification guide](docs/verification.md) and [release guide](docs/release.md). Local qualification runs only on Apple silicon. The CI matrix tries the connected build, package, headless tests and offline window on secondary platforms. A skipped or failed secondary job remains an open risk. Keep real credentials, profiles, exported tracks and live operations out of CI.
+Use the [verification guide](docs/verification.md) and [release guide](docs/release.md). Local qualification runs only on Apple silicon. The CI matrix tries the connected build, package, headless tests and offline window on secondary platforms. Secondary checks are best effort on ordinary pushes and pull requests. A release requires passing checks and a verified installer on all four targets. Keep real credentials, profiles, exported tracks and live operations out of CI.
 
 Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.

@@ -17,7 +17,7 @@ Run `make setup`, `make check`, then `make verify-mac` in an existing unlocked A
 - Use a dedicated temporary directory for the workflow, layout and benchmark drivers. On this Mac the preview can leave synthetic profile databases behind after exit. Remove only the disposable run directory once the drivers have exited and the evidence is saved.
 - Run `make benchmark` last. [Measurement details](../crates/desktop/bench/README.md) explain the traces and replay. Network latency and live providers are outside this score.
 
-Hosted jobs run connected and offline checks appropriate to their runners. Only the local Apple silicon run qualifies the app. A new ad hoc build may need fresh Keychain permission. The upgrade test checks profile continuity and restricted access. A disposable hosted runner separately checks scheduling.
+Local Apple silicon qualification covers performance and the full interaction suite. Release builds additionally require the [installer checks](../.github/scripts/check-install.py) on both Mac architectures, Windows Server 2025 and Ubuntu 24.04. Each runner opens the installed app and checks the worker. Windows and Ubuntu also test removal. Windows uses a hosted desktop and Ubuntu uses Xvfb. A new ad hoc build may need fresh Keychain permission. The upgrade test checks profile continuity and restricted access. A disposable hosted runner separately checks scheduling.
 
 ## Desktop profile reopen
 
