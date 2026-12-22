@@ -206,8 +206,11 @@ fn cached_evidence(store: &Store, account: &str) -> Result<Cached> {
         if !item.proposed.reason.starts_with("Recorded route · Komoot") {
             continue;
         }
-        if item.proposed.title.is_some() {
-            item.attribution[0] = std::mem::take(&mut item.proposed.reason);
+        // A later lookup could overwrite the shared credit even if deferred.
+        // Keep the paid lookup clock, but require explicit review for a new title.
+        if item.proposed.title.take().is_some() {
+            item.proposed.alternate = None;
+            item.title_version = 0;
         }
         item.proposed.reason.clear();
         if item.proposed.description.is_some() {

@@ -63,14 +63,20 @@ fn original_stop(r: &Route, p: &Stop) -> bool {
         .is_some_and(|s| s.lat == p.lat && s.lon == p.lon)
 }
 pub(super) fn insertion_slot(r: &Route, stop: &Stop) -> Result<usize> {
+    // Komoot's planner can only insert a stop on a single track segment.
+    let [samples] = r.segments.as_slice() else {
+        return Err("The stop timeline requires a single track segment.".into());
+    };
     if !original_stop(r, stop) {
         return Err("The proposed stop no longer has a unique interior visit.".into());
     }
     let order = |s: &Stop| {
-        r.segments
+        let mut matches = samples
             .iter()
-            .flatten()
-            .position(|point| point.lat == s.lat && point.lon == s.lon)
+            .enumerate()
+            .filter(|(_, point)| point.lat == s.lat && point.lon == s.lon);
+        let (index, _) = matches.next()?;
+        matches.next().is_none().then_some(index)
     };
     let at = order(stop).ok_or("Stop is absent from the source track.")?;
     let mut prior = None;

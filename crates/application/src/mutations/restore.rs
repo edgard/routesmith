@@ -172,10 +172,7 @@ pub fn prepare_resume(
     );
     let mut approved = BTreeSet::new();
     let mut stale = false;
-    for (op_id, op) in &mut plan.journal.ops {
-        if op.run != run || op.state != State::Prepared {
-            continue;
-        }
+    for (op_id, op) in plan.journal.prepared_mut(run) {
         let Intent::Edit {
             desired,
             inverse_of: Some(_),

@@ -498,7 +498,7 @@ fn checksum(id: &str, token: Uuid, record: Record, bytes: Option<&[u8]>) -> [u8;
 
 fn payload(db: &Connection, id: &str, token: Uuid, record: Record) -> Result<Option<Vec<u8>>> {
     if record == Record::Journal {
-        return journal::read(db, id, token);
+        return journal::read(db, id, token).map(|(data, _)| data);
     }
     let (data, digest): (Option<Vec<u8>>, Vec<u8>) = db
         .query_row(

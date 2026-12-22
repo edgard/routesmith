@@ -356,6 +356,45 @@ fn compact_duplicate_entry_returns_to_list_and_its_button(cx: &mut TestAppContex
     });
 }
 
+#[test]
+fn partial_save_keeps_the_displayed_next_route_after_inventory_reorders() {
+    let app = analyzed();
+    let before = Arc::new(app.snapshot().unwrap().unwrap());
+    let mut review = Review::default();
+    review.reconcile(&before);
+    let request = routesmith_application::RouteUpdate {
+        ids: ["1000".into(), "999".into(), "998".into()].into(),
+        fields: [true, true, false],
+        automatic: false,
+    };
+    review.scope_update(Some((request, &before.history[0].id)), &before);
+    review.route = Some("999".into());
+    let scope = Scope {
+        account: before.account.clone(),
+        version: before.version.clone(),
+    };
+    let edit = app
+        .prepare_edit(scope.clone(), "999", vec!["title".into()], false)
+        .unwrap();
+    let run = app.confirm(&scope, &edit.token, None).unwrap();
+    let mut saved = app.snapshot().unwrap().unwrap();
+    saved.inventory.routes.swap(0, 1);
+    let saved = Arc::new(saved);
+    review.saved_draft(&saved, &run);
+    review.reconcile(&saved);
+
+    assert!(saved.suggestions["999"].description.is_some());
+    assert!(review.can_advance_after("999", &saved));
+    let at = review.position(&saved).unwrap();
+    assert_eq!(at, 1);
+    assert_eq!(saved.inventory.routes[review.queue[at - 1]].id, "1000");
+    assert_eq!(saved.inventory.routes[review.queue[at + 1]].id, "998");
+    review.route = Some("998".into());
+    assert!(!review.can_advance_after("998", &saved));
+    review.scope_update(None, &saved);
+    assert_eq!(saved.inventory.routes[review.queue[0]].id, "999");
+}
+
 #[gpui_kit::test]
 fn completing_a_middle_route_advances_past_the_skipped_route(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);

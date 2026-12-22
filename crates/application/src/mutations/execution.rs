@@ -611,11 +611,7 @@ pub fn resolve(
         // A terminated forward run never resumes unsent work. Paused restore
         // intentions stay available only through explicit History approval.
         if summary.parent.is_none() {
-            for op in j
-                .ops
-                .values_mut()
-                .filter(|op| op.run == run && op.state == State::Prepared)
-            {
+            for (_, op) in j.prepared_mut(run) {
                 op.state = State::Skipped;
             }
         }

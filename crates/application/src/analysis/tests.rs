@@ -151,28 +151,42 @@ fn automatic_preparation_checks_each_changed_field_against_the_current_snapshot(
 }
 
 #[test]
-fn a_stop_missing_from_the_existing_track_defers_only_stop_insertion() {
-    let (app, mut s) = library();
-    let r = &mut s.inventory.routes[0];
-    r.sport = "Hiking".into();
-    r.stops[0].lat = 23.;
-    let mut source = Fixture {
-        waypoint: evidence::attachment(r, &r.segments[0][12], "Mill"),
-        ..Default::default()
-    };
-    assert!(source.waypoint.is_some());
-    observe_now(&app.store, &s);
-    let mut daily = clock(&s, 0);
-    let edits = run(&app.store, &s, &mut source, &mut daily).unwrap();
-    assert_eq!(edits[0].description, "Grounded description");
-    assert_eq!(edits[0].stops, s.inventory.routes[0].stops);
-    assert_eq!(daily.deferred, 1);
-    assert!(daily.gaps["1000"][0].contains("timeline"));
-    let fresh = app.snapshot().unwrap().unwrap();
-    assert!(fresh.suggestions["1000"].waypoint.is_none());
-    check_automatic(&fresh, &edits).unwrap();
-    run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
-    assert_eq!(source.calls[1], [false, false, true]);
+fn incompatible_timelines_defer_only_stop_insertion() {
+    for case in ["missing", "repeated", "split"] {
+        let (app, mut s) = library();
+        let r = &mut s.inventory.routes[0];
+        r.sport = "Hiking".into();
+        match case {
+            "missing" => r.stops[0].lat = 23.,
+            "repeated" => {
+                // The original stop is at sample 24, after the proposed stop at 12.
+                r.segments[0][6] = r.segments[0][24].clone();
+            }
+            "split" => {
+                r.stops.clear();
+                let rest = r.segments[0].split_off(48);
+                r.segments.push(rest);
+            }
+            _ => unreachable!(),
+        }
+        let mut source = Fixture {
+            waypoint: evidence::attachment(r, &r.segments[0][12], "Mill"),
+            ..Default::default()
+        };
+        assert!(source.waypoint.is_some());
+        observe_now(&app.store, &s);
+        let mut daily = clock(&s, 0);
+        let edits = run(&app.store, &s, &mut source, &mut daily).unwrap();
+        assert_eq!(edits[0].description, "Grounded description");
+        assert_eq!(edits[0].stops, s.inventory.routes[0].stops);
+        assert_eq!(daily.deferred, 1);
+        assert!(daily.gaps["1000"][0].contains("timeline"));
+        let fresh = app.snapshot().unwrap().unwrap();
+        assert!(fresh.suggestions["1000"].waypoint.is_none());
+        check_automatic(&fresh, &edits).unwrap();
+        run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
+        assert_eq!(source.calls[1], [false, false, true]);
+    }
 }
 
 #[test]
@@ -211,7 +225,7 @@ fn refreshing_only_descriptions_keeps_title_credits_until_title_expiry() {
 }
 
 #[test]
-fn legacy_credits_survive_but_an_unverified_map_shortlist_does_not() {
+fn legacy_shared_credits_cannot_verify_a_title_or_a_stop_shortlist() {
     let (app, s) = library();
     let r = &s.inventory.routes[0];
     let mut source = Fixture {
@@ -227,8 +241,8 @@ fn legacy_credits_survive_but_an_unverified_map_shortlist_does_not() {
         .unwrap()
         .unwrap();
     old["1000"].as_object_mut().unwrap().remove("attribution");
-    let original = "Recorded route · Komoot · © OpenStreetMap contributors · Wikidata";
-    old["1000"]["proposed"]["reason"] = original.into();
+    // A descriptions-only lookup overwrote the credit for a previous map title.
+    old["1000"]["proposed"]["reason"] = "Recorded route · Komoot".into();
     app.store
         .writer()
         .unwrap()
@@ -236,10 +250,13 @@ fn legacy_credits_survive_but_an_unverified_map_shortlist_does_not() {
         .unwrap();
     let fresh = app.snapshot().unwrap().unwrap();
     let q = &fresh.suggestions["1000"];
-    assert_eq!(q.reason, original);
-    assert!(q.title.is_some() && q.description.is_some() && q.waypoint.is_none());
+    assert_eq!(q.reason, "Recorded route · Komoot");
+    assert!(q.title.is_none() && q.description.is_some() && q.waypoint.is_none());
     run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
     assert_eq!(source.calls[1], [false, false, true]);
+    usage.at += 2;
+    run(&app.store, &s, &mut source, &mut usage).unwrap();
+    assert_eq!(source.calls[2], [true, false, false]);
 }
 
 #[test]

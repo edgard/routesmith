@@ -7,7 +7,7 @@
 
 use routesmith_adapters::{
     komoot::planner::Planner,
-    store::{JournalRows, Record, Store, Writer},
+    store::{JournalRows, Store, Writer},
 };
 use routesmith_domain::{
     Route,
@@ -279,7 +279,7 @@ impl Journal {
             return Err(ACCOUNT.into());
         }
         let journal = store
-            .read::<Self>(account, Record::Journal)?
+            .read_journal(account, |journal: &mut Self| &mut journal.ops)?
             .unwrap_or_else(|| Self::new(account));
         journal.check_account(account)?;
         Ok(journal)
@@ -546,12 +546,12 @@ impl Journal {
                 .ok_or(STALE)?;
             self.recheck_inverse(op, fresh)?;
         }
-        let restore = self.restore.as_mut().ok_or(STALE)?;
-        for (id, op) in &mut self.ops {
-            if op.run == run && op.state == State::Prepared && !approved.contains(id) {
+        for (id, op) in self.prepared_mut(run) {
+            if !approved.contains(id) {
                 op.state = State::Skipped;
             }
         }
+        let restore = self.restore.as_mut().ok_or(STALE)?;
         restore.stopped = false;
         restore.approved_archive = Some(approved_archive);
         Ok(())
@@ -563,15 +563,19 @@ impl Journal {
             .as_ref()
             .filter(|r| r.run == run)
             .ok_or(STALE)?;
-        for op in self
-            .ops
-            .values_mut()
-            .filter(|op| op.run == run && op.state == State::Prepared)
-        {
+        for (_, op) in self.prepared_mut(run) {
             op.state = State::Skipped;
         }
         self.restore = None;
         Ok(())
+    }
+
+    pub(crate) fn prepared_mut(
+        &mut self,
+        run: &str,
+    ) -> impl Iterator<Item = (&String, &mut Operation)> {
+        self.ops
+            .matching_mut(move |op| op.run == run && op.state == State::Prepared)
     }
 
     /// Ask which approved operations can go next without issuing any of them.
@@ -768,14 +772,7 @@ impl Journal {
                 }
             } else {
                 let removed = op.before.id.clone();
-                let affected: Vec<_> = self
-                    .ops
-                    .iter()
-                    .filter(|(_, old)| old.before.id == removed)
-                    .map(|(id, _)| id.clone())
-                    .collect();
-                for id in affected {
-                    let old = self.ops.get_mut(&id).ok_or(STALE)?;
+                for (_, old) in self.ops.matching_mut(|old| old.before.id == removed) {
                     old.remaining.clear();
                     old.cursor = None;
                     old.cursor_metadata = None;
@@ -799,6 +796,7 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use routesmith_adapters::store::Record;
     use routesmith_domain::{Point, Stop};
     use std::slice::from_ref;
 

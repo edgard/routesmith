@@ -233,19 +233,32 @@ impl Review {
                 (suggestion.is_some() || copies.contains(r.id.as_str())).then_some(i)
             }));
         if let Some(id) = &self.route
-            && self.position(snapshot).is_none()
             && let Some(old) = previous
         {
-            // Follow the displayed order, even if Komoot reordered the inventory.
-            let remaining: HashSet<_> = self.queue.iter().map(|&i| &routes[i].id).collect();
-            self.route = old_queue
-                .iter()
-                .map(|&i| &old.inventory.routes[i].id)
-                .skip_while(|r| *r != id)
-                .skip(1)
-                .find(|r| remaining.contains(*r))
-                .cloned();
-            self.scroll = ScrollHandle::new();
+            // Komoot may reorder even a partially saved route. Keep the displayed
+            // order for surviving IDs and append new entries in inventory order.
+            let mut remaining: HashMap<_, _> =
+                self.queue.iter().map(|&i| (&routes[i].id, i)).collect();
+            let mut ordered = Vec::with_capacity(self.len());
+            let mut removed_at = None;
+            for i in old_queue {
+                let old_id = &old.inventory.routes[i].id;
+                if let Some(row) = remaining.remove(old_id) {
+                    ordered.push(row);
+                } else if old_id == id {
+                    removed_at = Some(ordered.len());
+                }
+            }
+            if let Some(at) = removed_at {
+                self.route = ordered.get(at).map(|&i| routes[i].id.clone());
+                self.scroll = ScrollHandle::new();
+            }
+            ordered.extend(
+                self.queue
+                    .iter()
+                    .filter(|&&i| remaining.contains_key(&routes[i].id)),
+            );
+            self.queue = ordered;
         }
         self.drafts.retain(|id, draft| {
             snapshot.suggestions.get(id) == Some(&draft.suggestion)
@@ -379,6 +392,8 @@ impl Library {
             && let Some(data) = &self.results
         {
             self.review.scope_update(None, &data.index.snapshot);
+        } else if self.review.origin.is_some() {
+            self.review.queue.sort_unstable();
         }
         if let Some(origin) = self.review.origin.take() {
             self.map.end_detail();

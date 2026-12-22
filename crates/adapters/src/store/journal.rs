@@ -2,16 +2,12 @@
 //! so a missing operation can never look like an empty or settled journal.
 use super::*;
 use serde_json::{Value, value::RawValue};
-use std::{
-    cell::RefCell,
-    collections::BTreeMap,
-    ops::{Deref, DerefMut},
-};
+use std::{cell::RefCell, collections::BTreeMap, ops::Deref};
 
 type Index = BTreeMap<String, [u8; 32]>;
 
 // A mutable borrow invalidates the remembered encoding, even if the transaction
-// fails. Mutable iteration (e.g. resume) invalidates the entire cache.
+// fails. Do not expose mutable access to the underlying map.
 #[derive(Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct JournalRows<T> {
@@ -35,6 +31,20 @@ impl<T> JournalRows<T> {
         self.rows.get_mut(id)
     }
 
+    pub fn matching_mut(
+        &mut self,
+        matches: impl Fn(&T) -> bool,
+    ) -> impl Iterator<Item = (&String, &mut T)> {
+        let saved = self.saved.get_mut();
+        self.rows.iter_mut().filter_map(move |(id, row)| {
+            if !matches(row) {
+                return None;
+            }
+            saved.remove(id);
+            Some((id, row))
+        })
+    }
+
     pub fn into_values(self) -> impl Iterator<Item = T> {
         self.rows.into_values()
     }
@@ -52,19 +62,6 @@ impl<T> Deref for JournalRows<T> {
     type Target = BTreeMap<String, T>;
     fn deref(&self) -> &Self::Target {
         &self.rows
-    }
-}
-impl<T> DerefMut for JournalRows<T> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.saved.get_mut().clear();
-        &mut self.rows
-    }
-}
-impl<'a, T> IntoIterator for &'a mut JournalRows<T> {
-    type Item = (&'a String, &'a mut T);
-    type IntoIter = std::collections::btree_map::IterMut<'a, String, T>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter_mut()
     }
 }
 
@@ -138,11 +135,11 @@ fn checked_row(
     Ok(data)
 }
 
-pub(super) fn read(db: &Connection, id: &str, token: Uuid) -> Result<Option<Vec<u8>>> {
+pub(super) fn read(db: &Connection, id: &str, token: Uuid) -> Result<(Option<Vec<u8>>, Index)> {
     let tx = db.unchecked_transaction().checked()?;
     let header = header(&tx, id, token)?;
     if header.legacy {
-        return Ok(header.data);
+        return Ok((header.data, header.index));
     }
     #[derive(Serialize)]
     struct Document {
@@ -177,9 +174,27 @@ pub(super) fn read(db: &Connection, id: &str, token: Uuid) -> Result<Option<Vec<
         return Err(RECOVERY.into());
     }
     drop(tx);
-    serde_json::to_vec(&Document { metadata, ops })
-        .map(Some)
-        .map_err(|_| RECOVERY.into())
+    let data = serde_json::to_vec(&Document { metadata, ops }).map_err(|_| RECOVERY)?;
+    Ok((Some(data), header.index))
+}
+
+impl Store {
+    pub fn read_journal<J: DeserializeOwned, T>(
+        &self,
+        id: &str,
+        ops: fn(&mut J) -> &mut JournalRows<T>,
+    ) -> Result<Option<J>> {
+        let token = self.token(id)?;
+        let db = private::reader(self, &self.path(token, Record::Journal))?;
+        let (data, index) = read(&db, id, token)?;
+        let Some(data) = data else {
+            return Ok(None);
+        };
+        let mut journal = serde_json::from_slice(&data).map_err(|_| RECOVERY)?;
+        // Only checksums verified in the same read may seed the cache.
+        *ops(&mut journal).saved.get_mut() = index;
+        Ok(Some(journal))
+    }
 }
 
 fn changed_one(result: rusqlite::Result<usize>) -> Result<()> {
@@ -316,7 +331,7 @@ mod tests {
         *ops.get_mut("a").unwrap() = "Applied".into();
         writer.write_journal(id, &meta, &ops)?;
         assert_eq!(read()?.unwrap()["ops"]["a"], "Applied");
-        ops.remove("a");
+        ops.retain(|id, _| id != "a");
         writer.write_journal(id, &meta, &ops)?;
         assert_eq!(read()?.unwrap()["ops"], json!({"b":"Applied"}));
         writer.write(id, Record::Journal, &legacy)?;
@@ -326,14 +341,24 @@ mod tests {
 
     #[test]
     fn checkpoint_does_not_encode_prior_operations_again() -> Result<()> {
-        struct Counted(std::cell::Cell<u32>);
+        #[derive(Default, Deserialize)]
+        #[serde(transparent)]
+        struct Counted {
+            applied: bool,
+            #[serde(skip)]
+            encodes: std::cell::Cell<u32>,
+        }
+        #[derive(Deserialize)]
+        struct Journal {
+            ops: JournalRows<Counted>,
+        }
         impl Serialize for Counted {
             fn serialize<S: serde::Serializer>(
                 &self,
                 serializer: S,
             ) -> std::result::Result<S::Ok, S::Error> {
-                self.0.set(self.0.get() + 1);
-                serializer.serialize_str("Applied")
+                self.encodes.set(self.encodes.get() + 1);
+                serializer.serialize_bool(self.applied)
             }
         }
         let tmp = tempfile::tempdir().unwrap();
@@ -342,14 +367,31 @@ mod tests {
         writer.bootstrap("42")?;
         writer.set_account(Some("42"))?;
         let mut rows = JournalRows::default();
-        rows.insert("a".into(), Counted(Default::default()));
-        rows.insert("b".into(), Counted(Default::default()));
+        rows.insert("a".into(), Counted::default());
+        rows.insert("b".into(), Counted::default());
         let meta = json!({"account":"42"});
         writer.write_journal("42", &meta, &rows)?;
-        rows.get_mut("a").unwrap();
+        rows.get_mut("a").unwrap().applied = true;
         writer.write_journal("42", &meta, &rows)?;
-        assert_eq!(rows["a"].0.get(), 2);
-        assert_eq!(rows["b"].0.get(), 1);
+        assert_eq!(rows["a"].encodes.get(), 2);
+        assert_eq!(rows["b"].encodes.get(), 1);
+
+        let mut rows = store
+            .read_journal("42", |j: &mut Journal| &mut j.ops)?
+            .unwrap()
+            .ops;
+        for (_, row) in rows.matching_mut(|op| !op.applied) {
+            row.applied = true;
+        }
+        rows.insert("c".into(), Counted::default());
+        writer.write_journal("42", &meta, &rows)?;
+        assert_eq!(rows["a"].encodes.get(), 0);
+        assert_eq!(rows["b"].encodes.get(), 1);
+        assert_eq!(rows["c"].encodes.get(), 1);
+        assert_eq!(
+            store.read::<Value>("42", Record::Journal)?.unwrap()["ops"],
+            json!({"a": true, "b": true, "c": false})
+        );
         Ok(())
     }
 
