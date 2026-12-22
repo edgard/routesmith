@@ -1,11 +1,15 @@
 //! Native per-user registrations. Never pass account data, keys, destinations
 //! or paths selected by the UI to the scheduler.
 use super::{Host, REPAIR, Registration, Result, Schedule, UNAVAILABLE};
+#[cfg(unix)]
+use std::os::fd::AsFd as PipeHandle;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle as PipeHandle;
 use std::{
-    io::{Read, Write},
+    io::{self, Read, Write},
     path::Path,
     process::{Command, Output, Stdio},
-    thread::{self, JoinHandle},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -42,45 +46,100 @@ fn executable() -> Result<String> {
 }
 
 // Never parse truncated scheduler state or buffer runaway output until the timeout.
-const OUTPUT_LIMIT: u64 = 4 * 1024 * 1024;
+const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 
-fn drain(pipe: impl Read + Send + 'static) -> Result<JoinHandle<std::io::Result<Vec<u8>>>> {
-    thread::Builder::new()
-        .spawn(move || {
-            let mut bytes = Vec::new();
-            pipe.take(OUTPUT_LIMIT + 1).read_to_end(&mut bytes)?;
-            if bytes.len() as u64 > OUTPUT_LIMIT {
-                return Err(std::io::ErrorKind::InvalidData.into());
-            }
-            Ok(bytes)
-        })
-        .map_err(|_| UNAVAILABLE.into())
+#[cfg(unix)]
+fn nonblocking(pipe: &impl PipeHandle) -> io::Result<()> {
+    Ok(rustix::io::ioctl_fionbio(pipe, true)?)
 }
 
-fn finish<T>(task: JoinHandle<std::io::Result<T>>) -> Result<T> {
-    task.join()
-        .map_err(|_| UNAVAILABLE)?
-        .map_err(|_| UNAVAILABLE.into())
+#[cfg(windows)]
+fn nonblocking(pipe: &std::process::ChildStdin) -> io::Result<()> {
+    use std::ptr::null;
+    use windows_sys::Win32::System::Pipes::{PIPE_NOWAIT, SetNamedPipeHandleState};
+    // SAFETY: The writable pipe and mode live through the call; no optional settings.
+    if unsafe { SetNamedPipeHandleState(pipe.as_raw_handle(), &PIPE_NOWAIT, null(), null()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn read_pipe(pipe: &mut (impl Read + PipeHandle), buf: &mut [u8]) -> io::Result<usize> {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+    // Read-only child pipes lack permission to set PIPE_NOWAIT. We are the only
+    // reader, so bytes reported by PeekNamedPipe cannot be consumed elsewhere.
+    let mut available = 0;
+    // SAFETY: The handle is borrowed, and only the byte count is requested.
+    if unsafe {
+        PeekNamedPipe(
+            pipe.as_raw_handle(),
+            null_mut(),
+            0,
+            null_mut(),
+            &mut available,
+            null_mut(),
+        )
+    } == 0
+    {
+        let error = io::Error::last_os_error();
+        return if error.kind() == io::ErrorKind::BrokenPipe {
+            Ok(0)
+        } else {
+            Err(error)
+        };
+    }
+    if available == 0 {
+        return Err(io::ErrorKind::WouldBlock.into());
+    }
+    let count = buf.len().min(available as usize);
+    pipe.read(&mut buf[..count])
+}
+
+fn retry(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
+}
+
+fn drain(pipe: &mut Option<impl Read + PipeHandle>, bytes: &mut Vec<u8>) -> io::Result<bool> {
+    let Some(reader) = pipe else { return Ok(false) };
+    let mut buf = [0; 16 * 1024];
+    #[cfg(unix)]
+    let read = reader.read(&mut buf);
+    #[cfg(windows)]
+    let read = read_pipe(reader, &mut buf);
+    match read {
+        Ok(0) => *pipe = None,
+        Ok(n) if bytes.len() + n <= OUTPUT_LIMIT => bytes.extend_from_slice(&buf[..n]),
+        Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+        Err(e) if retry(&e) => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    Ok(true)
 }
 
 fn output(program: impl AsRef<Path>, args: &[&str], input: Option<&[u8]>) -> Result<Output> {
-    output_with_timeout(program, args, input, Duration::from_secs(12))
+    output_with_timeout(
+        Command::new(program.as_ref()).args(args),
+        input,
+        Duration::from_secs(12),
+    )
 }
 
 fn output_with_timeout(
-    program: impl AsRef<Path>,
-    args: &[&str],
+    command: &mut Command,
     input: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<Output> {
-    let mut command = Command::new(program.as_ref());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut child = command
-        .args(args)
         .env("LC_ALL", "C")
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -92,47 +151,62 @@ fn output_with_timeout(
         .spawn()
         .map_err(|_| UNAVAILABLE)?;
     let deadline = Instant::now() + timeout;
-    // Never block the timeout loop on a full pipe, or on EOF from a descendant.
-    let result = (|| {
-        let stdout = drain(child.stdout.take().ok_or(UNAVAILABLE)?)?;
-        let stderr = drain(child.stderr.take().ok_or(UNAVAILABLE)?)?;
-        let stdin = if let Some(bytes) = input {
-            let mut pipe = child.stdin.take().ok_or(UNAVAILABLE)?;
-            let bytes = bytes.to_owned();
-            Some(
-                thread::Builder::new()
-                    .spawn(move || pipe.write_all(&bytes))
-                    .map_err(|_| UNAVAILABLE)?,
-            )
+    // Keep ownership of every pipe here: a descendant can retain its ends even
+    // after the command exits, so waiting for EOF in blocking workers can leak them.
+    let result = (|| -> io::Result<Output> {
+        #[cfg(unix)]
+        {
+            nonblocking(child.stdout.as_ref().ok_or(io::ErrorKind::InvalidInput)?)?;
+            nonblocking(child.stderr.as_ref().ok_or(io::ErrorKind::InvalidInput)?)?;
+        }
+        let mut remaining = input.unwrap_or_default();
+        if remaining.is_empty() {
+            child.stdin = None;
         } else {
-            None
-        };
-        loop {
-            if let Some(status) = child.try_wait().map_err(|_| UNAVAILABLE)?
-                && stdout.is_finished()
-                && stderr.is_finished()
-                && stdin.as_ref().is_none_or(JoinHandle::is_finished)
-            {
-                if let Some(writer) = stdin {
-                    finish(writer)?;
+            nonblocking(child.stdin.as_ref().ok_or(io::ErrorKind::InvalidInput)?)?;
+        }
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        while Instant::now() < deadline {
+            let mut progress = drain(&mut child.stdout, &mut stdout)?;
+            progress |= drain(&mut child.stderr, &mut stderr)?;
+            if let Some(writer) = &mut child.stdin {
+                let count = remaining.len().min(16 * 1024);
+                match writer.write(&remaining[..count]) {
+                    // A full Windows byte pipe in PIPE_NOWAIT mode can write zero bytes.
+                    Ok(n) => {
+                        remaining = &remaining[n..];
+                        progress |= n != 0;
+                    }
+                    Err(e) if retry(&e) => {}
+                    Err(e) => return Err(e),
                 }
+                if remaining.is_empty() {
+                    child.stdin = None;
+                }
+            }
+            if child.stdout.is_none()
+                && child.stderr.is_none()
+                && child.stdin.is_none()
+                && let Some(status) = child.try_wait()?
+            {
                 return Ok(Output {
                     status,
-                    stdout: finish(stdout)?,
-                    stderr: finish(stderr)?,
+                    stdout,
+                    stderr,
                 });
             }
-            if Instant::now() >= deadline {
-                return Err(UNAVAILABLE.into());
+            if !progress {
+                thread::sleep(Duration::from_millis(2));
             }
-            thread::sleep(Duration::from_millis(10));
         }
+        Err(io::ErrorKind::TimedOut.into())
     })();
     if result.is_err() {
         let _ = child.kill();
         let _ = child.wait();
     }
-    result
+    result.map_err(|_| UNAVAILABLE.into())
 }
 
 fn success(output: Output) -> Result<String> {
@@ -183,18 +257,67 @@ mod tests {
         assert_eq!(out.stderr, vec![0; input.len()]);
         assert_eq!(out.stdout.len(), 2 * input.len());
         assert_eq!(&out.stdout[input.len()..], input.as_slice());
-        assert!(finish(drain(std::io::repeat(0)).unwrap()).is_err());
+        let limit = vec![1; OUTPUT_LIMIT + 1];
+        let out = output("/bin/cat", &[], Some(&limit[..OUTPUT_LIMIT])).unwrap();
+        assert_eq!(out.stdout.len(), OUTPUT_LIMIT);
+        assert!(output("/bin/cat", &[], Some(&limit)).is_err());
         let start = Instant::now();
         assert!(
             output_with_timeout(
-                "/bin/sh",
-                &["-c", "exec sleep 5"],
+                Command::new("/bin/sh").args(["-c", "exec sleep 5"]),
                 Some(&input),
                 Duration::from_millis(100)
             )
             .is_err()
         );
         assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn timeout_closes_all_pipes_inherited_by_a_descendant() {
+        use super::*;
+        const ROOT: &str = "ROUTESMITH_TEST_PIPE_ROOT";
+        const DESCENDANT: &str = "ROUTESMITH_TEST_PIPE_DESCENDANT";
+        const SIZE: usize = 1024 * 1024;
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", thread::current().name().unwrap(), "--nocapture"]);
+        let wait_for = |path: &Path| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !path.exists() {
+                assert!(Instant::now() < deadline, "missing {}", path.display());
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        if let Some(root) = std::env::var_os(ROOT) {
+            if std::env::var_os(DESCENDANT).is_none() {
+                #[expect(
+                    clippy::zombie_processes,
+                    reason = "the parent must exit before its descendant"
+                )]
+                let _descendant = command.env(DESCENDANT, "1").spawn().unwrap();
+                return;
+            }
+            let root = Path::new(&root);
+            wait_for(&root.join("release"));
+            let received = io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
+            assert!((1..SIZE as u64).contains(&received));
+            assert!(io::stdout().write_all(b"probe\n").is_err());
+            assert!(io::stderr().write_all(b"probe\n").is_err());
+            std::fs::write(root.join("closed"), []).unwrap();
+            std::process::exit(0); // Don't let the test harness write to closed stdout.
+        }
+        let root = tempfile::tempdir().unwrap();
+        let start = Instant::now();
+        let timeout = Duration::from_millis(500);
+        let result = output_with_timeout(
+            command.env(ROOT, root.path()),
+            Some(&vec![1; SIZE]),
+            timeout,
+        );
+        assert!(result.is_err());
+        assert!((timeout..Duration::from_secs(4)).contains(&start.elapsed()));
+        std::fs::write(root.path().join("release"), []).unwrap();
+        wait_for(&root.path().join("closed"));
     }
 
     #[cfg(unix)]

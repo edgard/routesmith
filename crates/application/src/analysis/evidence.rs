@@ -1,4 +1,5 @@
 use super::Result;
+use routesmith_adapters::komoot::planner;
 use routesmith_domain::{Point, Route, Stop};
 
 pub(super) const VISIT_RADIUS_METRES: f64 = 10.0000001;
@@ -64,25 +65,18 @@ fn original_stop(r: &Route, p: &Stop) -> bool {
 }
 pub(super) fn insertion_slot(r: &Route, stop: &Stop) -> Result<usize> {
     // Komoot's planner can only insert a stop on a single track segment.
-    let [samples] = r.segments.as_slice() else {
+    if r.segments.len() != 1 {
         return Err("The stop timeline requires a single track segment.".into());
-    };
+    }
     if !original_stop(r, stop) {
         return Err("The proposed stop no longer has a unique interior visit.".into());
     }
-    let order = |s: &Stop| {
-        let mut matches = samples
-            .iter()
-            .enumerate()
-            .filter(|(_, point)| point.lat == s.lat && point.lon == s.lon);
-        let (index, _) = matches.next()?;
-        matches.next().is_none().then_some(index)
-    };
-    let at = order(stop).ok_or("Stop is absent from the source track.")?;
+    let (_, at) = planner::position(r, stop)?;
     let mut prior = None;
     let mut slot = 0;
     for p in &r.stops {
-        let i = order(p).ok_or("The existing stop timeline is ambiguous.")?;
+        let (_, i) =
+            planner::position(r, p).map_err(|_| "The existing stop timeline is ambiguous.")?;
         if prior.is_some_and(|n| i <= n) || i == at {
             return Err("The proposed stop conflicts with the original timeline.".into());
         }

@@ -59,7 +59,7 @@ impl Assessment {
         let q = &mut self.proposed;
         #[cfg(not(feature = "synthetic"))]
         if q.description.is_some() {
-            q.description = remote::describe(r, imperial);
+            q.description = describe(r, imperial);
         }
         #[cfg(feature = "synthetic")]
         if let Some(rendered) = crate::synthetic::sample_draft(r, imperial, &mut BTreeSet::new()) {
@@ -82,7 +82,7 @@ impl Assessment {
             .proposed
             .description
             .as_ref()
-            .is_some_and(|text| fold(text).contains(&fold(&stop.name)))
+            .is_some_and(|text| mentions_stop(r, text, &stop.name))
         {
             self.invalidate(1);
         }
@@ -212,7 +212,9 @@ fn cached_evidence(store: &Store, account: &str) -> Result<Cached> {
             item.proposed.alternate = None;
             item.title_version = 0;
         }
-        item.proposed.reason.clear();
+        let reason = &mut item.proposed.reason;
+        let message = reason.find("Keeping your ").or_else(|| reason.find(PAUSED));
+        reason.drain(..message.unwrap_or(reason.len()));
         if item.proposed.description.is_some() {
             item.attribution[1] = "Recorded route · Komoot".into();
         }
@@ -399,6 +401,34 @@ pub(crate) fn observe(
     Ok(owners.pending)
 }
 
+fn describe(r: &Route, imperial: bool) -> Option<String> {
+    if !r.description.trim().is_empty()
+        || r.segments.is_empty()
+        || r.distance <= 0.
+        || r.ascent < 0.
+    {
+        return None;
+    }
+    let d = if imperial {
+        format!(
+            "{:.1} mi with {:.0} ft of ascent.",
+            r.distance / 1.609344,
+            r.ascent / 0.3048
+        )
+    } else {
+        format!("{:.1} km with {:.0} m of ascent.", r.distance, r.ascent)
+    };
+    Some(d)
+}
+
+fn mentions_stop(r: &Route, description: &str, name: &str) -> bool {
+    // A name like Ås can match “ascent” in a measurements-only description.
+    fold(description).contains(&fold(name))
+        && ![false, true]
+            .into_iter()
+            .any(|imperial| describe(r, imperial).as_deref() == Some(description))
+}
+
 pub(crate) fn selected(
     s: &Snapshot,
     id: &str,
@@ -438,7 +468,7 @@ pub(crate) fn selected(
         && keys.contains("description")
         && q.stop
             .as_ref()
-            .is_some_and(|v| fold(&next.description).contains(&fold(v)))
+            .is_some_and(|v| mentions_stop(r, &next.description, v))
     {
         return Err(
             "The description refers to the proposed stop. Select both or skip the description."
@@ -466,7 +496,7 @@ fn automatic_edit(
     if description
         && let Some(description) = &q.description
         && !q.stop.as_ref().is_some_and(|name| {
-            fold(description).contains(&fold(name)) && !next.stops.iter().any(|p| p.name == *name)
+            mentions_stop(r, description, name) && !next.stops.iter().any(|p| p.name == *name)
         })
     {
         next.description.clone_from(description);

@@ -152,12 +152,24 @@ fn automatic_preparation_checks_each_changed_field_against_the_current_snapshot(
 
 #[test]
 fn incompatible_timelines_defer_only_stop_insertion() {
-    for case in ["missing", "repeated", "split"] {
+    for case in ["missing", "repeated", "split", "start", "end"] {
         let (app, mut s) = library();
         let r = &mut s.inventory.routes[0];
         r.sport = "Hiking".into();
         match case {
             "missing" => r.stops[0].lat = 23.,
+            "start" | "end" => {
+                let samples = &mut r.segments[0];
+                // Make the endpoints distinct even on a loop.
+                samples[0].lat -= 0.1;
+                let point = if case == "start" {
+                    &samples[0]
+                } else {
+                    samples.last().unwrap()
+                };
+                r.stops[0].lat = point.lat;
+                r.stops[0].lon = point.lon;
+            }
             "repeated" => {
                 // The original stop is at sample 24, after the proposed stop at 12.
                 r.segments[0][6] = r.segments[0][24].clone();
@@ -242,7 +254,7 @@ fn legacy_shared_credits_cannot_verify_a_title_or_a_stop_shortlist() {
         .unwrap();
     old["1000"].as_object_mut().unwrap().remove("attribution");
     // A descriptions-only lookup overwrote the credit for a previous map title.
-    old["1000"]["proposed"]["reason"] = "Recorded route · Komoot".into();
+    old["1000"]["proposed"]["reason"] = "Recorded route · Komoot Keeping your stop edits.".into();
     app.store
         .writer()
         .unwrap()
@@ -250,7 +262,10 @@ fn legacy_shared_credits_cannot_verify_a_title_or_a_stop_shortlist() {
         .unwrap();
     let fresh = app.snapshot().unwrap().unwrap();
     let q = &fresh.suggestions["1000"];
-    assert_eq!(q.reason, "Recorded route · Komoot");
+    assert_eq!(
+        q.reason,
+        "Recorded route · Komoot · Keeping your stop edits."
+    );
     assert!(q.title.is_none() && q.description.is_some() && q.waypoint.is_none());
     run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
     assert_eq!(source.calls[1], [false, false, true]);
@@ -388,6 +403,43 @@ fn the_first_observation_allows_review_but_only_an_initial_blank_can_be_filled_a
     observe_now(store, &s);
     assert!(!seen().manual_description && !seen().manual_stops);
 }
+#[test]
+fn measurement_descriptions_never_depend_on_a_stop_named_as() {
+    let (_app, mut s) = library();
+    let r = &s.inventory.routes[0];
+    for imperial in [false, true] {
+        let q = Suggestion {
+            description: describe(r, imperial),
+            stop: Some("Ås".into()),
+            waypoint: evidence::attachment(r, &r.segments[0][12], "Ås"),
+            ..Default::default()
+        };
+        let expected = q.description.clone().unwrap();
+        s.suggestions.insert(r.id.clone(), q.clone());
+        assert_eq!(
+            selected(&s, &r.id, &["description".into()], false)
+                .unwrap()
+                .description,
+            expected
+        );
+        assert_eq!(
+            automatic_edit(r, &q, [false, true, false])
+                .unwrap()
+                .description,
+            expected
+        );
+        let mut item = Assessment {
+            proposed: q,
+            ..Default::default()
+        };
+        let mut split = r.clone();
+        let rest = split.segments[0].split_off(48);
+        split.segments.push(rest);
+        assert!(item.defer_invalid_stop(&split).is_some());
+        assert_eq!(item.proposed.description, Some(expected));
+    }
+}
+
 #[test]
 fn skipped_stops_block_dependent_notes_and_retained_names_cannot_collide() {
     let (_app, mut s) = library();

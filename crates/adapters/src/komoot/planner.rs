@@ -54,7 +54,8 @@ pub enum Update {
     Planner(Planner),
 }
 
-fn position(route: &Route, stop: &Stop) -> Result<(usize, usize)> {
+/// Unique interior (segment, sample) for both suggestion and dispatch checks.
+pub fn position(route: &Route, stop: &Stop) -> Result<(usize, usize)> {
     let mut at = None;
     for (segment, points) in route.segments.iter().enumerate() {
         for (index, point) in points.iter().enumerate() {

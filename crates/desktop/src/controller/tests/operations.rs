@@ -499,7 +499,7 @@ fn reconnect_refresh_controls_offline_state_for_the_same_account(cx: &mut TestAp
         let desktop = v.desktop.clone().unwrap();
         let mut session = scope(&original);
         v.command(cx, move |progress| {
-            desktop.connect(Some(session.clone()), "sample".into(), "fixture".into())?;
+            desktop.connect(Some(session.clone()), "sample".into(), String::new())?;
             session.version.clear();
             let refresh = desktop.refresh(&session, progress);
             Ok((desktop, Outcome::Session(refresh)))
@@ -509,7 +509,10 @@ fn reconnect_refresh_controls_offline_state_for_the_same_account(cx: &mut TestAp
     p.check(cx, |w, _| {
         assert!(w.find("status").label().unwrap().starts_with("Offline ·"));
     });
-    c.update(cx, |v, cx| v.connect("sample".into(), "fixture".into(), cx));
+    // The controller requires nonempty input; the synthetic provider discards it.
+    c.update(cx, |v, cx| {
+        v.connect("sample".into(), std::process::id().to_string(), cx)
+    });
     assert_eq!(current(&c, cx).account, original.account);
     p.check(cx, |w, _| assert!(w.try_find("retry").is_none()));
 }

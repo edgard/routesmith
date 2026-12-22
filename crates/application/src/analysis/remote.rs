@@ -1,6 +1,6 @@
 //! Provider boundary. Route text, account details and private annotations have
 //! no representation in the data transfer object sent for language analysis.
-use super::{Response, Result, Source, evidence, fold};
+use super::{Response, Result, Source, describe, evidence, fold};
 use crate::{Preferences, Run, Snapshot, models::public_nominatim};
 use reqwest::blocking::{Client, RequestBuilder};
 use routesmith_adapters::{
@@ -898,25 +898,6 @@ fn existing_highlight(r: &Route, options: &[Highlight], time: i64) -> Option<Sto
         });
     let stop = hits.next()?;
     hits.next().is_none().then_some(stop)
-}
-pub(super) fn describe(r: &Route, imperial: bool) -> Option<String> {
-    if !r.description.trim().is_empty()
-        || r.segments.is_empty()
-        || r.distance <= 0.
-        || r.ascent < 0.
-    {
-        return None;
-    }
-    let d = if imperial {
-        format!(
-            "{:.1} mi with {:.0} ft of ascent.",
-            r.distance / 1.609344,
-            r.ascent / 0.3048
-        )
-    } else {
-        format!("{:.1} km with {:.0} m of ascent.", r.distance, r.ascent)
-    };
-    Some(d)
 }
 #[derive(Default, Deserialize)]
 struct Answer {
