@@ -26,3 +26,6 @@ __pycache__/
 /.pytest_cache/
 /.mypy_cache/
 /.ruff_cache/
+
+# Swift package for the macOS test tools
+/.build/
