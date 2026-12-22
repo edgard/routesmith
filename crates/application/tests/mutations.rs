@@ -166,6 +166,73 @@ fn edit_two_routes(store: &Store, original: &Snapshot) -> Result<Run, String> {
 }
 
 #[test]
+fn checking_a_pending_edit_preserves_undo_for_a_verified_route_without_gpx() -> Test {
+    let (app, original) = setup();
+    let store = store(&original);
+    let mut run = edit_two_routes(&store, &original)?;
+    let first = &original.inventory.routes[0].id;
+    let second = &original.inventory.routes[1].id;
+    // The provider accepted both edits, but only the first was verified.
+    let mut journal: serde_json::Value = store.read(&original.account, Record::Journal)?.unwrap();
+    let pending = journal["ops"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .find(|op| op["before"]["id"] == *second)
+        .unwrap();
+    pending["state"] = "Pending".into();
+    run.status = "unresolved".into();
+    for row in run.changes.iter_mut().filter(|c| c.id == *second) {
+        row.status = "pending".into();
+        row.restorable = false;
+    }
+    let complete = journal["provider"].clone();
+    let missing = journal["provider"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["id"] == *first)
+        .unwrap();
+    missing["segments"] = serde_json::json!([]);
+    missing["elevation_fingerprint"] = serde_json::Value::Null;
+    let writer = store.writer()?;
+    writer.write(&original.account, Record::Journal, &journal)?;
+    writer.write(&original.account, Record::Summary, &[&run])?;
+    drop(writer);
+    let checked = app.resolve(&scope(&state(&app)), &run.id, false)?;
+    assert_eq!(checked.updated, 2);
+    assert!(checked.changes.iter().all(|row| row.restorable));
+    let undo = || {
+        app.prepare_restore(
+            scope(&state(&app)),
+            &run.id,
+            vec![first.clone()],
+            fields(&["description"]),
+            false,
+        )
+    };
+    assert!(undo().is_err());
+    journal = store.read(&original.account, Record::Journal)?.unwrap();
+    journal["provider"] = complete;
+    store
+        .writer()?
+        .write(&original.account, Record::Journal, &journal)?;
+    app.refresh(&scope(&state(&app)), |_| {})?;
+    assert!(
+        state(&app)
+            .history
+            .iter()
+            .find(|r| r.id == run.id)
+            .unwrap()
+            .changes
+            .iter()
+            .any(|row| row.id == *first && row.field == "description" && row.restorable)
+    );
+    undo()?;
+    Ok(())
+}
+
+#[test]
 fn an_inconclusive_second_restore_preserves_undo_on_the_first_route() -> Test {
     let (app, original) = setup();
     let store = store(&original);

@@ -57,7 +57,7 @@ fn restore_candidate(
         && actual.stops == expected.stops
 }
 
-fn rows(op: &Operation, fresh: Option<&[Route]>, prior: &[Change]) -> Vec<Change> {
+fn rows(op: &Operation, fresh: Option<&[Route]>, offered: &BTreeSet<(&str, &str)>) -> Vec<Change> {
     let status = match op.state {
         State::Prepared => "prepared",
         State::Applied => "applied",
@@ -101,13 +101,11 @@ fn rows(op: &Operation, fresh: Option<&[Route]>, prior: &[Change]) -> Vec<Change
                             String::new()
                         }
                     }),
-                restorable: match fresh {
-                    Some(routes) => restore_candidate(op, f, routes, false),
-                    None => {
-                        op.remaining.contains(&f)
-                            && prior.iter().any(|row| {
-                                row.id == op.before.id && row.field == label(f) && row.restorable
-                            })
+                restorable: {
+                    let prior = offered.contains(&(op.before.id.as_str(), label(f)));
+                    match fresh {
+                        Some(routes) => restore_candidate(op, f, routes, prior),
+                        None => prior && op.remaining.contains(&f),
                     }
                 },
                 ..base.clone()
@@ -224,9 +222,14 @@ pub(super) fn publish(
     // Prefer current journal outcomes, but retain an explicit skip reason
     // over the empty skipped row for a released inverse on Resume.
     let prior = &run.changes;
+    let offered = prior
+        .iter()
+        .filter(|row| row.restorable)
+        .map(|row| (row.id.as_str(), row.field.as_str()))
+        .collect();
     run.changes = ops
         .iter()
-        .flat_map(|op| rows(op, fresh, prior))
+        .flat_map(|op| rows(op, fresh, &offered))
         .chain(skipped.iter().cloned())
         .chain(prior.iter().filter(|row| row.status == "skipped").cloned())
         .collect();
