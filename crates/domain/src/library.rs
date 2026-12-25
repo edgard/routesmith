@@ -92,6 +92,12 @@ pub enum Edit {
         tag: String,
         add: bool,
     },
+    /// Absence means leave each route's current membership untouched.
+    #[serde(skip)]
+    Tags {
+        ids: Vec<String>,
+        changes: BTreeMap<String, bool>,
+    },
     Archive {
         ids: Vec<String>,
         value: bool,
@@ -210,11 +216,29 @@ impl Organization {
             }
             other => other,
         };
+        if let Edit::Tags { ids, changes } = &edit {
+            let tags: BTreeSet<_> = self
+                .collections
+                .iter()
+                .filter(|c| c.kind == Kind::Tag)
+                .map(|c| &c.id)
+                .collect();
+            if changes.is_empty()
+                || ids.is_empty()
+                || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
+                || changes.keys().any(|key| !tags.contains(key))
+            {
+                return Err(
+                    "The tags or selection changed. Review the current routes and tags.".into(),
+                );
+            }
+        }
         let changes = match &edit {
             Edit::Favorite { id, .. } => std::slice::from_ref(id),
-            Edit::Move { ids, .. } | Edit::Tag { ids, .. } | Edit::Archive { ids, .. } => {
-                ids.as_slice()
-            }
+            Edit::Move { ids, .. }
+            | Edit::Tag { ids, .. }
+            | Edit::Tags { ids, .. }
+            | Edit::Archive { ids, .. } => ids.as_slice(),
             _ => &[],
         };
         if !changes.is_empty() {
@@ -234,6 +258,15 @@ impl Organization {
                             a.tags.insert(tag.clone());
                         } else {
                             a.tags.remove(tag);
+                        }
+                    }
+                    Edit::Tags { changes, .. } => {
+                        for (tag, add) in changes {
+                            if *add {
+                                a.tags.insert(tag.clone());
+                            } else {
+                                a.tags.remove(tag);
+                            }
                         }
                     }
                     Edit::Archive { value, .. } => a.archived = *value,

@@ -1,31 +1,86 @@
 use super::*;
 
-fn policy(enabled: bool) -> &'static str {
-    if enabled {
-        "Automatic deletion is on. Keeping both now only defers this decision. Daily sync can still permanently remove the older copy."
-    } else {
-        "Automatic deletion is off. Both routes stay in your library until you confirm a removal."
-    }
-}
-
 impl Library {
     pub(in crate::library) fn enter_duplicates(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.review.pairs.as_slice() {
-            [] => self.notice(
-                "DUPLICATES   /   ALL CLEAR",
-                "No exact duplicates",
-                |_| div().child("No older copies are waiting for review. Routes with different tracks are kept."),
-                |_| sheet_footer().justify_end().child(style::dismiss("Done").main_action()),
-                window,
-                cx,
-            ),
-            [pair] => self.quick_comparison(pair.clone(), window, cx),
-            [pair, ..] => self.open_pair(pair.clone(), window, cx),
+        if let Some(pair) = self
+            .review
+            .pairs
+            .first()
+            .filter(|_| self.duplicates_current(cx))
+        {
+            self.open_pair(pair.clone(), window, cx);
+        } else {
+            self.exit_review();
+            self.navigate(Page::Duplicates, window, cx);
         }
+    }
+
+    pub(in crate::library) fn duplicates_current(&self, cx: &App) -> bool {
+        self.ops.refresh_error.is_none()
+            && self.controller.read(cx).snapshot().is_some_and(|s| {
+                s.inventory.refreshed.is_some()
+                    && s.inventory
+                        .routes
+                        .iter()
+                        .all(|route| !route.segments.is_empty())
+            })
+    }
+
+    pub(in crate::library) fn duplicate_state(
+        &self,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = self.duplicates_current(cx);
+        let pairs = self.review.pair_count();
+        let text = if !current {
+            "Refresh to verify the current routes before comparing copies."
+        } else if pairs == 0 {
+            "No exact copies await review."
+        } else {
+            "Exact copies are ready to compare."
+        };
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(18.))
+            .child(
+                div()
+                    .id("duplicate-state")
+                    .test_support()
+                    .role(Role::Status)
+                    .aria_label(text)
+                    .child(text),
+            )
+            .when(!current, |el| {
+                el.child(
+                    Button::new("refresh-duplicates")
+                        .main_action()
+                        .label("Refresh")
+                        .disabled(self.controller.read(cx).busy)
+                        .on_click(cx.listener(|v, _, _, cx| v.retry_read(cx))),
+                )
+            })
+            .when(current && pairs > 0, |el| {
+                el.child(
+                    Button::new("open-comparison")
+                        .main_action()
+                        .label("Compare copies")
+                        .on_click(cx.listener(|v, _, w, cx| v.enter_duplicates(w, cx))),
+                )
+            })
+            .child(
+                Button::new("back-library")
+                    .inline_action()
+                    .label("Back to library")
+                    .on_click(cx.listener(|v, _, w, cx| v.navigate(Page::Library, w, cx))),
+            )
     }
 
     pub(in crate::library) fn open_pair(
@@ -42,146 +97,6 @@ impl Library {
         self.sync_review();
         self.map.focus_back(window, cx);
         cx.notify();
-    }
-
-    pub(super) fn quick_comparison(&self, pair: Pair, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.review.has_pair(&pair) || window.has_active_dialog(cx) {
-            return;
-        }
-        let owner = cx.weak_entity();
-        let account = self.review.account.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let target = owner.clone();
-            let previous = pair.clone();
-            let close = Button::new("keep-both")
-                .secondary_action()
-                .label("Keep both for now")
-                .on_click(move |_, w, cx| {
-                    w.close_dialog(cx);
-                    let _ =
-                        target.update(cx, |v, cx| v.keep_both(Some(previous.clone()), None, w, cx));
-                });
-            let dialog = sheet(
-                dialog,
-                "DUPLICATES   /   ONE MATCH",
-                "Two copies of the same track",
-            )
-            .width(px(520. * text_scale(cx)));
-            let Some(view) = owner.upgrade() else {
-                return dialog;
-            };
-            let review = &view.read(cx).review;
-            let Some(data) = view
-                .read(cx)
-                .results
-                .as_ref()
-                .filter(|_| review.account == account && review.has_pair(&pair))
-            else {
-                return dialog
-                    .child("This pair is no longer available. No other pair was selected.")
-                    .footer(sheet_footer().justify_end().child(style::dismiss("Close")));
-            };
-            let s = &data.index.snapshot;
-            let deletion = view.read(cx).controller.read(cx).deletion_enabled();
-            let keep = s
-                .inventory
-                .routes
-                .iter()
-                .find(|r| r.id == pair.keeper)
-                .unwrap();
-            let copy = s
-                .inventory
-                .routes
-                .iter()
-                .find(|r| r.id == pair.copy)
-                .unwrap();
-            let summary = |id: &'static str, role: &str, r: &Route| {
-                let name = format!("{role} · {} · Route {}", r.title, r.id);
-                div()
-                    .id(id)
-                    .test_support()
-                    .role(Role::Label)
-                    .aria_label(name.clone())
-                    .py(px(12.))
-                    .border_t_1()
-                    .border_color(rgb(RULE))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().font_weight(FontWeight::BOLD).child(r.title.clone()))
-                            .child(div().text_color(rgb(SLATE)).child(format!(
-                                "ID {} · {} · {} stop{} · {}",
-                                r.id,
-                                r.visibility,
-                                r.stops.len(),
-                                if r.stops.len() == 1 { "" } else { "s" },
-                                if r.description.is_empty() {
-                                    "No note"
-                                } else {
-                                    "Personal note"
-                                }
-                            ))),
-                    )
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(PINE))
-                            .child(role.to_owned()),
-                    )
-            };
-            let selected = pair.clone();
-            let account = account.clone();
-            dialog
-                .child(
-                    div()
-                        .id("quick-details")
-                        .test_support()
-                        .overflow_y_scroll()
-                        .max_h(px(288.))
-                        .text_size(text_units(15.))
-                        .line_height(text_units(22.))
-                        .child(div().pb(px(10.)).child(format!(
-                            "Both routes share the same {} track, sport, direction and segments.",
-                            crate::model::distance(keep.distance, s.preferences.imperial)
-                        )))
-                        .child(summary("quick-keeper", "Keep", keep))
-                        .child(summary("quick-copy", "Older copy", copy)),
-                )
-                .child(
-                    div()
-                        .id("quick-policy")
-                        .test_support()
-                        .flex_none()
-                        .role(Role::Label)
-                        .aria_label(policy(deletion))
-                        .p(px(12.))
-                        .rounded_md()
-                        .bg(rgb(TINT))
-                        .text_size(text_units(15.))
-                        .line_height(text_units(22.))
-                        .child(policy(deletion)),
-                )
-                .footer(
-                    sheet_footer().child(close).child(
-                        Button::new("full-compare")
-                            .label("Compare copies")
-                            .child(Icon::new(IconName::ArrowRight).with_size(px(16.)))
-                            .main_action()
-                            .on_click(move |_, w, cx| {
-                                w.close_dialog(cx);
-                                view.update(cx, |v, cx| {
-                                    if v.review.account == account {
-                                        v.open_pair(selected.clone(), w, cx);
-                                    }
-                                });
-                            }),
-                    ),
-                )
-        });
     }
 
     pub(in crate::library) fn duplicate_info(
@@ -220,11 +135,22 @@ impl Library {
             caption(format!("OLDER COPY   /   ID {}", routes[1].id)).text_color(rgb(SLATE)),
         ]);
         let titles = pair(routes.map(|r| {
-            div()
-                .my(px(6.))
-                .text_size(text_units(20.))
-                .font_weight(FontWeight::BOLD)
-                .child(r.title.clone())
+            let (id, role) = if r.id == routes[0].id {
+                ("quick-keeper", "Keep")
+            } else {
+                ("quick-copy", "Older copy")
+            };
+            div().child(
+                div()
+                    .id(id)
+                    .test_support()
+                    .role(Role::Label)
+                    .aria_label(format!("{role} · {} · Route {}", r.title, r.id))
+                    .my(px(6.))
+                    .text_size(text_units(20.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(r.title.clone()),
+            )
         }));
         let visibility = field("Visibility", routes.map(|r| r.visibility.clone()));
         let stops = field(
@@ -325,7 +251,15 @@ impl Library {
                             .font_weight(FontWeight::BOLD)
                             .child("Removing the older copy is permanent."),
                     )
-                    .child(format!("Its link, stops and notes will be lost. {risk}"))
+                    .child("Its link, stops and notes will be lost.")
+                    .child(
+                        div()
+                            .id("pair-policy")
+                            .test_support()
+                            .role(Role::Label)
+                            .aria_label(risk)
+                            .child(risk),
+                    )
                     .when(!losses.is_empty(), |el| {
                         let text = format!(
                             "Also lost · {}. Nothing transfers to the keeper.",
@@ -359,12 +293,13 @@ impl Library {
         );
         let selected = pair.clone();
         let data = self.results.as_ref().unwrap().clone();
-        let blocked = data
-            .index
-            .snapshot
-            .history
-            .iter()
-            .any(|r| matches!(r.status.as_str(), "paused" | "unresolved"));
+        let blocked = !self.duplicates_current(cx)
+            || data
+                .index
+                .snapshot
+                .history
+                .iter()
+                .any(|r| matches!(r.status.as_str(), "paused" | "unresolved"));
         let keeper = self
             .review
             .queue
@@ -442,7 +377,7 @@ impl Library {
                     169.,
                 )
                 .on_click(cx.listener(|v, _, w, cx| {
-                    v.keep_both(None, None, w, cx);
+                    v.keep_both(None, w, cx);
                 })),
             )
             .child(
@@ -475,22 +410,16 @@ impl Library {
 impl Library {
     pub(super) fn defer_copy(&mut self, next: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.controller.read(cx).deletion_enabled() {
-            self.keep_both(None, Some(next), w, cx);
+            self.keep_both(Some(next), w, cx);
         } else {
             self.queue_entry(next, w, cx);
         }
     }
-    fn keep_both(
-        &mut self,
-        quick: Option<Pair>,
-        next: Option<usize>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn keep_both(&mut self, next: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.controller.read(cx).snapshot() else {
             return;
         };
-        let full = quick.is_none() && next.is_none();
+        let full = next.is_none();
         if !self.controller.read(cx).deletion_enabled() {
             if full {
                 self.back_from_review(w, cx);
@@ -550,15 +479,9 @@ impl Library {
                     )
             },
             move |cx| {
-                let quick = quick.clone();
                 sheet_footer().child(Button::new("dismiss").secondary_action().label("Back")
                     .icon(IconName::ArrowLeft).track_focus(&trigger)
-                    .on_click(cx.listener(move |v, _, w, cx| {
-                        w.close_dialog(cx);
-                        if let Some(pair) = &quick {
-                            v.quick_comparison(pair.clone(), w, cx);
-                        }
-                    }))).child(
+                    .on_click(|_, w, cx| w.close_dialog(cx))).child(
                     Button::new("defer-only")
                         .main_action()
                         .label("Defer only")

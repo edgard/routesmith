@@ -5,6 +5,7 @@ use gpui_kit::{AnyWindowHandle, AsyncApp, size, test::TestWindowExt};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod maps;
+mod review;
 
 fn now() -> f64 {
     SystemTime::now()
@@ -53,6 +54,10 @@ pub(crate) async fn run(
     mode: &str,
     cx: &mut AsyncApp,
 ) {
+    if mode == "review" {
+        review::run(handle, view, cx).await;
+        return;
+    }
     if matches!(mode, "launch" | "refresh" | "resources") {
         resources(handle, view, mode, cx).await;
         return;

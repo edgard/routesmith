@@ -140,7 +140,7 @@ List, Grid and Map SHALL share the same collection, search, filters, order and e
 - **THEN** the rider can still inspect known details and accessible itinerary information, with missing evidence identified and no invented trace or profile
 
 ### Requirement: Explicit selection and bulk actions
-Selection SHALL start empty. List and Grid SHALL support individual checkboxes, select all matching routes, an indeterminate state and clear selection. The action bar SHALL identify the selection count and offer Tag, Move, Archive or Restore, Export GPX and, for active routes, Update for that selection. No filtered-out or merely focused route SHALL receive a bulk action.
+Selection SHALL start empty. List and Grid SHALL support individual checkboxes, select all matching routes, an indeterminate state and clear selection. The action bar SHALL identify the selection count and offer Tag, Move, Archive or Restore, Export GPX and, for active routes, Update for that selection. No filtered-out or merely focused route SHALL receive a selection-based bulk action.
 
 #### Scenario: Idle and selected footers
 - **WHEN** the library has no selection
@@ -154,8 +154,25 @@ Selection SHALL start empty. List and Grid SHALL support individual checkboxes, 
 
 #### Scenario: Apply or cancel a bulk change
 - **WHEN** the rider opens a bulk action
-- **THEN** cancellation preserves the selection and route data, and a successful change clears the selection and reports its effect
-- **AND** an empty selection exposes no enabled bulk change
+- **THEN** cancellation preserves the still-valid selection and route data, and success reports its effect
+- **AND** tagging, moving and creating a collection with assignment retain only still-selected matching IDs; Archive and Restore clear affected IDs and GPX retains only still-selected matching failures
+- **AND** an empty selection exposes no enabled selection-based bulk change
+
+#### Scenario: Preserve context without reselecting routes
+- **WHEN** a rider toggles a favorite, refreshes, cancels Update, inspects suggestions or returns from Review without committing changes in the same collection
+- **THEN** only previously selected IDs still matching the latest results remain selected, with updated counts; neither Undo nor clearing a filter brings back excluded IDs
+- **AND** changing collection, changing account, restarting or explicitly clearing selection leaves nothing selected, even after a late response
+
+#### Scenario: Finish maintenance without reviving selection
+- **WHEN** a selected automatic update, checks-only run or reviewed save completes successfully with no remaining attention for its approved routes
+- **THEN** the matching launch selection loses the completed IDs; a single-route save clears only its completed route, not unrelated selections, and analysis alone never clears a draft's Library selection
+- **AND** routes deliberately excluded before approval are not treated as completed or failed; no selection is created by a whole-library or scheduled run
+
+#### Scenario: Partial, stopped or failed maintenance
+- **WHEN** only part of the approved scope completes
+- **THEN** among the approved routes, only still-selected matching IDs with skipped, failed, unresolved or unissued work remain checked, including routes with both verified and outstanding fields
+- **AND** a failure before any verified completion preserves the valid selection; selection never authorizes a retry or bypasses recovery
+- **AND** a late result cannot clear a newer selection, even if the same IDs were cleared and reselected, or resurrect an ID removed while the operation ran
 
 ### Requirement: Reversible local Archive
 The app SHALL confirm the affected count and local scope before archiving or restoring routes. Archive SHALL leave Komoot, history and organization intact. Archived routes SHALL be excluded from Review, Update, daily edits and duplicate removal. Restore SHALL return routes to active membership without initiating maintenance.
@@ -233,7 +250,7 @@ Library SHALL remain navigable during refresh and scrolling, filtering, sorting 
 - **THEN** the current query wins, totals cover all matches, selection contains only still-matching originally selected IDs and no offscreen row is omitted solely because of rendering limits
 
 ### Requirement: Update selected routes
-The Library SHALL offer the same Update dialog for one or many explicitly selected active routes. Select all SHALL include only current matches. No selection, Archive, focus or map visibility alone MUST authorize a change.
+The Library SHALL offer the same Update dialog for one or many explicitly selected active routes. Select all SHALL include only current matches. No selection, Archive, focus or map visibility alone MUST authorize a change. A separate, explicitly named all-active action SHALL let riders review a library-wide scope without editing the current query or selection.
 
 #### Scenario: Freeze a filtered selection
 - **WHEN** a rider selects all matching routes and opens Update
@@ -243,6 +260,27 @@ The Library SHALL offer the same Update dialog for one or many explicitly select
 #### Scenario: Reject changed scope
 - **WHEN** the current account, selection or snapshot changes before confirmation or a selected route changes or disappears during discovery
 - **THEN** Update stops before paid work or writes and requires a fresh decision
+
+#### Scenario: Routine update from a filtered workspace
+- **WHEN** a configured rider with no selection opens Update all active routes from an active Library view with saved defaults
+- **THEN** the dialog names the account, all-active count, exclusion of Archive and inclusion of active routes outside the current filter, alongside categories, approval mode, data sharing and possible charges
+- **AND** starting takes two activations including opening the dialog and explicitly confirming the named count, with no automatic work on opening
+- **AND** cancelling or returning preserves the original collection, filter, sort, view and valid scroll anchor
+
+#### Scenario: No implicit widening
+- **WHEN** routes are checked, a previously selected scope becomes empty or the active library is empty
+- **THEN** with checked routes the normal Update is limited to those routes, losing them invalidates the decision and an empty library cannot start Update
+- **AND** neither Archive nor an Archive-based saved search offers either entry; filtered Select all never means all active routes
+
+#### Scenario: Membership changes after approval
+- **WHEN** an all-active run discovers an addition, removal, changed revision or Archive change affecting its approved set
+- **THEN** the app invalidates the old decision before paid work or edits, keeps Update open or returns directly to it, and shows the previous count, additions, removals, changed routes and revised active count, with inspectable differences even if counts match
+- **AND** for the same account it preserves still-valid one-run choices and refreshes the disclosures without changing Library filters or requiring a second trip through Library
+- **AND** only a fresh explicit confirmation of the displayed scope can proceed; account changes clear the draft and incomplete or empty scopes cannot proceed
+
+#### Scenario: Confirm a refreshed scope without repeating setup
+- **WHEN** Update all discovers three additions to 248 active routes with no other changes
+- **THEN** Update shows 251 active routes and three additions with one action to confirm the revised scope and one to cancel; neither the prior approval nor cancellation authorizes a request for paid work or edits
 
 ### Requirement: Export batch filename ownership
 Each frozen batch SHALL bind account, snapshot and ordered route IDs to unique preview names. Names equivalent under Unicode canonical normalization and full default case folding MUST share a reservation, even for skipped routes. Each result SHALL identify its route ID, preview name and actual filename or skip reason. Publication MUST NOT overwrite existing files.
@@ -348,7 +386,7 @@ The rider SHALL be able to inspect and cancel the selected file list, count and 
 #### Scenario: Context changes while choosing a folder
 - **WHEN** an account, selection or snapshot changes during destination choice
 - **THEN** the old export cannot proceed and a fresh preview is required
-- **AND** an unchanged selection still receives a destination conflict warning when applicable and requires explicit confirmation before writing
+- **AND** an unchanged selection still requires explicit export authorization, either through a verified native export action for a conflict-free destination or through a final confirmation; known conflicts always require a separate Keep both decision
 
 #### Scenario: Partial success
 - **WHEN** some files are published and others are skipped
@@ -358,3 +396,29 @@ The rider SHALL be able to inspect and cancel the selected file list, count and 
 #### Scenario: Every selected track fails verification
 - **WHEN** export finishes with every file skipped
 - **THEN** the app reports zero files exported, identifies failure reasons and retains still-matching selected IDs for retry instead of treating the operation as successful
+
+### Requirement: Organize several tags together
+The tag picker SHALL show all, some or none assigned for each tag and let the rider apply several additions and removals to one exact selection as a single reversible local change. Untouched mixed assignments MUST NOT change.
+
+#### Scenario: Organize without selecting again
+- **WHEN** a rider selects 35 matching routes, adds two tags, removes another and moves them within All routes
+- **THEN** one tag submission updates only the chosen assignments, Move needs no reselection and the visible selection totals follow the matching IDs
+- **AND** Undo for the tag submission before the next change restores each original assignment, not a uniform replacement
+
+#### Scenario: Selection changed before submission
+- **WHEN** the account, selected IDs or affected assignments change while the picker is open
+- **THEN** the stale submission changes nothing and the rider can review the current scope; failure never leaves a subset of tag edits applied
+
+### Requirement: Continuous GPX export
+GPX export SHALL keep a single review surface around the native folder picker, retain explicit destination confirmation and make the complete file report available without requiring dismissal of a receipt.
+
+#### Scenario: Return from the picker
+- **WHEN** the rider inspects the frozen list and chooses a destination
+- **THEN** only a native action visibly and accessibly labeled to export into the displayed folder can authorize a conflict-free export directly, with that consequence explained before opening the picker
+- **AND** a generic or unverified picker returns to the same review with the destination, filenames, count, distance and an explicit Export GPX action; any known conflict instead requires Keep both before writing
+- **AND** cancellation writes nothing, changed scope requires a new preview and files appearing after the final check retain atomic no-overwrite protection and distinct reported fallback names
+
+#### Scenario: Inspect a completed export
+- **WHEN** export finishes
+- **THEN** exported and skipped counts and a keyboard-accessible Details action appear in Library without interrupting navigation; every route, preview name and actual name or reason remains inspectable until dismissed, replaced by another export or the account session ends
+- **AND** skips expose next steps, zero exported never reads as success, and retry requires a fresh preview and confirmation

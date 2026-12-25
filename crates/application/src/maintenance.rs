@@ -286,6 +286,8 @@ impl Journal {
     }
 
     pub fn persist(&self, writer: &Writer<'_>) -> Result<()> {
+        #[cfg(all(test, feature = "synthetic"))]
+        crate::review_probe::journal();
         writer.write(&self.account, Record::Journal, self)
     }
 

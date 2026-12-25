@@ -21,6 +21,7 @@ mod provider;
 mod restore;
 #[cfg(feature = "synthetic")]
 pub use execution::execute;
+pub(crate) use execution::execute_reporting;
 pub use execution::{execute_with_events, resolve};
 pub use history::retain;
 pub use restore::{prepare_restore, prepare_resume};
@@ -315,7 +316,7 @@ pub fn prepare(
         "Full Auto" | "Daily" => {}
         _ => return Err(STALE.into()),
     }
-    prepare_plan(begin(store, s, source)?, s, None, desired, removals)
+    prepare_plan(begin(store, s, source)?, s, None, desired, removals, true)
 }
 
 /// Bind every operation to the existing automatic launch before preparing
@@ -340,7 +341,11 @@ pub(crate) fn prepare_automatic(
     }
     plan.run.id.clone_from(&usage.id);
     plan.run.at = usage.at;
-    prepare_plan(plan, s, request, desired, removals).map(|(plan, _)| plan)
+    prepare_plan(plan, s, request, desired, removals, false).map(|(plan, _)| plan)
+}
+
+pub(crate) fn prepare_review(store: &Store, s: &Snapshot, desired: Vec<Route>) -> Result<Plan> {
+    prepare_plan(begin(store, s, "Review")?, s, None, desired, vec![], false).map(|(plan, _)| plan)
 }
 
 fn prepare_plan(
@@ -349,6 +354,7 @@ fn prepare_plan(
     request: Option<&crate::RouteUpdate>,
     desired: Vec<Route>,
     removals: Vec<Pair>,
+    describe: bool,
 ) -> Result<(Plan, String)> {
     plan.journal.ensure_ready(&s.account)?;
     if plan.automatic && !removals.is_empty() && !s.policy.enabled {
@@ -373,8 +379,10 @@ fn prepare_plan(
     }
     let p = &s.preferences;
     let allowed = request.map_or([p.titles, p.descriptions, p.stops], |u| u.fields);
+    let index: std::collections::HashMap<_, _> =
+        s.inventory.routes.iter().map(|r| (&r.id, r)).collect();
     for after in desired {
-        let before = current(&s.inventory.routes, &after.id).ok_or(STALE)?;
+        let before = *index.get(&after.id).ok_or(STALE)?;
         if !routes.insert(after.id.clone()) || archived(&s.organization, &after.id) {
             return Err(STALE.into());
         }
@@ -396,7 +404,7 @@ fn prepare_plan(
         let id = plan
             .journal
             .prepare_edit(&s.account, &plan.run.id, before, &after)?;
-        if !plan.automatic {
+        if describe && !plan.automatic {
             message.push(format!("{} ({})", before.title, before.id));
             for f in selected {
                 message.push(format!(

@@ -5,6 +5,9 @@ use url::Url;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
 pub struct Suggestion {
+    /// Projected from current account observations, never trusted from cached proposals.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub ownership: Option<routesmith_domain::policy::Ownership>,
     pub title: Option<String>,
     pub alternate: Option<String>,
     pub description: Option<String>,
@@ -266,8 +269,22 @@ pub struct Scope {
     pub version: String,
 }
 
+/// Disjoint route counts for the currently approved manual batch. A route
+/// stays in flight until independent verification has been checkpointed.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct ReviewProgress {
+    pub verified: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub unresolved: usize,
+    pub in_flight: usize,
+    pub waiting: usize,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Progress {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewProgress>,
     pub account: String,
     pub job: String,
     pub sequence: u64,
@@ -343,6 +360,8 @@ mod tests {
 /// Field order is title, description, stops.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RouteUpdate {
+    /// A closed set even for all-active work: arrivals invalidate rather than join it.
+    pub all_active: bool,
     pub ids: std::collections::BTreeSet<String>,
     pub fields: [bool; 3],
     pub automatic: bool,

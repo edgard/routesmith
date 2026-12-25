@@ -18,11 +18,13 @@ use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Mutex};
 use uuid::Uuid;
 mod jobs;
+mod review;
 use jobs::Job;
 #[cfg(feature = "synthetic")]
 pub use jobs::scheduled_auto;
 #[cfg(not(feature = "synthetic"))]
 pub(crate) use jobs::scheduled_auto;
+pub use review::{ReviewChoice, ReviewPlan, ReviewSummary};
 
 type Result<T> = std::result::Result<T, String>;
 const STALE: &str = "The active account or library has changed. Reopen this view and try again.";
@@ -57,6 +59,7 @@ pub struct Desktop {
     canceled: Mutex<Option<String>>,
     pub(crate) picker: Mutex<Option<(Scope, String)>>,
     pending: Mutex<Option<Plan>>,
+    review_session: Uuid,
     current: Mutex<Option<Progress>>,
     #[cfg(feature = "synthetic")]
     _sandbox: Option<tempfile::TempDir>,
@@ -74,6 +77,7 @@ impl Desktop {
             store,
             canceled: Mutex::default(),
             picker: Mutex::default(),
+            review_session: Uuid::new_v4(),
             pending: Mutex::default(),
             current: Mutex::default(),
             #[cfg(feature = "synthetic")]
@@ -84,6 +88,7 @@ impl Desktop {
     pub fn reopen(&self) -> Self {
         Self {
             store: self.store.clone(),
+            review_session: Uuid::new_v4(),
             pending: Mutex::default(),
             current: Mutex::default(),
             canceled: Mutex::default(),
@@ -294,6 +299,7 @@ impl Desktop {
             failed: false,
             phase: "Discovery".into(),
             verified: 0,
+            review: None,
         };
         self.publish(&p, &send);
         let result = (|| {

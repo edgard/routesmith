@@ -230,6 +230,25 @@ pub(crate) fn current(
         }
         item.display_units(r, p.imperial);
         let mut proposal = item.proposed;
+        proposal.ownership = seen
+            .get(&r.id)
+            .filter(|obs| obs.title.value == r.title && obs.title.track == mutations::track_id(r))
+            .map(|obs| obs.title.owner.clone());
+        if matches!(
+            proposal.ownership,
+            Some(Ownership::Manual | Ownership::Restored)
+        ) {
+            proposal.title = None;
+            proposal.alternate = None;
+            proposal.protection = Some(
+                if proposal.ownership == Some(Ownership::Manual) {
+                    "Manual title"
+                } else {
+                    "Restored title"
+                }
+                .into(),
+            );
+        }
         without_missing(&mut proposal, r, &names);
         if fields(&proposal).into_iter().any(|b| b) || proposal.protection.is_some() {
             out.insert(r.id.clone(), proposal);
@@ -358,6 +377,15 @@ pub(crate) fn selected(
         .iter()
         .find(|r| r.id == id && active(&s.organization, r))
         .ok_or(STALE)?;
+    selected_for(r, q, selected, alternate)
+}
+
+pub(crate) fn selected_for(
+    r: &Route,
+    q: &Suggestion,
+    selected: &[String],
+    alternate: bool,
+) -> Result<Route> {
     let keys: BTreeSet<_> = selected.iter().map(String::as_str).collect();
     if keys.is_empty() || keys.len() != selected.len() || alternate && !keys.contains("title") {
         return Err("Select available edits first.".into());

@@ -101,10 +101,12 @@ pub(super) fn estimated_cost(run: &Run) -> String {
 }
 
 fn field_status<'a>(run: &Run, status: &'a str) -> &'a str {
-    if run.parent.is_some() && status == "applied" {
-        "restored"
-    } else {
-        status
+    match (run.source.as_str(), status) {
+        ("Review", "prepared") => "not sent",
+        ("Review", "skipped") => "skipped · not sent",
+        ("Review", "pending" | "unresolved") => "needs verification",
+        (_, "applied") if run.parent.is_some() => "restored",
+        _ => status,
     }
 }
 
@@ -914,7 +916,7 @@ impl Library {
     }
 }
 
-fn counted(n: u64, noun: &str) -> String {
+pub(super) fn counted(n: u64, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -1056,6 +1058,10 @@ fn restored_fields_and_unpriced_requests_are_distinct() {
     assert_eq!(field_status(&run, "skipped"), "skipped");
     assert_eq!(estimated_cost(&run), "$0.0000");
     run.parent = None;
+    run.source = "Review".into();
+    assert_eq!(field_status(&run, "prepared"), "not sent");
+    assert_eq!(field_status(&run, "skipped"), "skipped · not sent");
+    assert_eq!(field_status(&run, "pending"), "needs verification");
     run.requests = 1;
     assert_eq!(field_status(&run, "applied"), "applied");
     assert_eq!(estimated_cost(&run), "Unavailable");

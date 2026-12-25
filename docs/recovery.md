@@ -2,9 +2,15 @@
 
 ## If a run stops
 
+A reviewed batch has one History run. Analysis and its service charges stay on the earlier analysis run. A conflict found **before** approval is excluded from the ready count, not recorded as an attempted edit. If another route holds the proposed title, dependent names must wait too. A description that mentions a proposed stop needs that stop. You can still approve independent ready fields.
+
+After approval, use **View history** to see verified changes and any skipped or uncertain fields on that exact run. Stop prevents further submissions, not verification of a request already sent. Check unresolved work before retrying. Restoring selected fields does not undo unrelated changes.
+
 History shows AI analysis as **in progress** only while its own job holds a live lease. **Interrupted** means the job ended without a final result. **Status unknown** means Routesmith could not verify the owner. Reopen History before deciding whether to start another run.
 
 A possible request may have incurred a charge even if no response was saved. The total estimate is then unavailable; a partial subtotal covers only known usage. Check your provider’s billing records. Opening History never retries an AI request or authorizes an edit. If local recording fails, correct the storage problem before starting another run. Routesmith preserves the earlier evidence before another paid analysis can start.
+
+After an Update, verified edit, restore or deletion, you can keep working without dismissing a dialog. Choose **Details** for the result or **View history** for that exact run. A later result does not resolve an earlier interrupted request. Use **Open History → Check status** to verify outstanding work.
 
 Quitting or closing the window ends the foreground session immediately. Choose **Stop** to interrupt the displayed job and prevent new sends. An independent daily worker can continue after the window closes. Reopen the same account and inspect History before starting another run.
 

@@ -1,6 +1,8 @@
 //! Review owns only choices and route identity. All track, policy and proposal
 //! data still comes from the current immutable application snapshot.
+mod batch;
 mod comparison;
+mod decisions;
 mod fields;
 #[cfg(test)]
 mod tests;
@@ -21,6 +23,14 @@ pub(super) struct Review {
     queue: Vec<usize>,
     pairs: Vec<Pair>,
     drafts: HashMap<String, Draft>,
+    batch: Option<batch::Batch>,
+    title_only: bool,
+    shortcut: Option<(Rc<()>, gpui_kit::Subscription)>,
+    advance: Option<(String, String)>,
+    prepared: Option<batch::Preparation>,
+    preparation_gate: batch::Gate,
+    masked: [bool; 3],
+    excluded: HashSet<String>,
     // A comparison can sit on top of Review. Preserve both the route ID and
     // the scroll position while the rider reads the two copies.
     pub(super) route: Option<String>,
@@ -43,6 +53,7 @@ struct Return {
 // Compare the full proposal, including alternative names, protection,
 // evidence and waypoint, instead of hashing only the displayed strings.
 struct Draft {
+    original: String,
     revision: String,
     suggestion: Suggestion,
     choices: Choices,
@@ -65,7 +76,15 @@ impl Choices {
         };
         Self {
             selected: [
-                s.protection.is_none() && changed(&s.title, &r.title),
+                s.protection.is_none()
+                    && matches!(
+                        s.ownership,
+                        Some(
+                            routesmith_domain::policy::Ownership::Rider
+                                | routesmith_domain::policy::Ownership::Managed
+                        )
+                    )
+                    && changed(&s.title, &r.title),
                 r.description.is_empty() && changed(&s.description, &r.description),
                 s.waypoint.is_some()
                     && s.stop.as_deref().is_some_and(|name| {
@@ -98,10 +117,30 @@ impl Review {
         scope: Option<(routesmith_application::RouteUpdate, &str)>,
         snapshot: &Arc<Snapshot>,
     ) {
+        if scope
+            .as_ref()
+            .is_some_and(|(_, id)| self.analysis_id.as_deref() != Some(*id))
+        {
+            self.masked = [false; 3];
+            self.excluded.clear();
+            self.drafts.clear();
+        }
         (self.scope, self.analysis_id) =
             scope.map(|(request, id)| (request, id.to_owned())).unzip();
         self.snapshot = Default::default();
         self.reconcile(snapshot);
+    }
+
+    fn titles_in_scope(&self) -> bool {
+        self.scope.as_ref().is_none_or(|u| u.fields[0])
+    }
+
+    fn can_compare_titles(&self, r: &Route, s: &Suggestion) -> bool {
+        self.titles_in_scope()
+            && Choices::available(r, s).selected[0]
+            && s.alternate.as_deref().is_some_and(|name| {
+                !name.trim().is_empty() && name.trim() != r.title.trim() && s.alternate != s.title
+            })
     }
 
     fn visible(&self, mut choices: Choices) -> Choices {
@@ -135,10 +174,19 @@ impl Review {
                 ..Self::default()
             };
         }
+        self.prepared = None;
         self.snapshot = Arc::downgrade(snapshot);
         self.queue.clear();
         self.pairs.clear();
-        if snapshot.suggestions.is_empty() && snapshot.pairs.is_empty() {
+        let gaps = self
+            .analysis_id
+            .as_ref()
+            .and_then(|id| snapshot.history.iter().find(|r| &r.id == id))
+            .map(|r| &r.gaps);
+        if snapshot.suggestions.is_empty()
+            && snapshot.pairs.is_empty()
+            && gaps.is_none_or(|g| g.is_empty())
+        {
             self.drafts.clear();
             return;
         }
@@ -153,7 +201,7 @@ impl Review {
         let revisions: HashMap<_, _> = routes
             .iter()
             .filter(|r| active(&r.id))
-            .map(|r| (r.id.as_str(), &r.revision))
+            .map(|r| (r.id.as_str(), r))
             .collect();
         self.pairs.extend(
             snapshot
@@ -185,16 +233,33 @@ impl Review {
                                 .any(|(yes, on)| yes && on)
                     });
                     return (applicable
+                        || gaps.is_some_and(|g| g.contains_key(&r.id))
                         || (scope.fields.contains(&true) && copies.contains(r.id.as_str())))
                     .then_some(i);
                 }
                 (suggestion.is_some() || copies.contains(r.id.as_str())).then_some(i)
             }));
+        if self.title_only
+            && !self.route.as_ref().is_some_and(|id| {
+                revisions
+                    .get(id.as_str())
+                    .zip(snapshot.suggestions.get(id))
+                    .is_some_and(|(r, q)| self.can_compare_titles(r, q))
+            })
+        {
+            self.title_only = false;
+        }
+        self.excluded.retain(|id| {
+            revisions.contains_key(id.as_str()) && snapshot.suggestions.contains_key(id)
+        });
         self.drafts.retain(|id, draft| {
             let Some(current) = snapshot.suggestions.get(id) else {
                 return false;
             };
-            if revisions.get(id.as_str()).copied() != Some(&draft.revision) {
+            if revisions
+                .get(id.as_str())
+                .is_none_or(|r| r.revision != draft.revision || r.title != draft.original)
+            {
                 return false;
             }
             // Preserve explicit opt-outs only when evidence was removed, not replaced.
@@ -218,11 +283,11 @@ impl Review {
     }
 
     fn choices(&self, r: &Route, s: &Suggestion) -> Choices {
-        self.visible(
-            self.drafts
-                .get(&r.id)
-                .map_or_else(|| Choices::available(r, s), |d| d.choices),
-        )
+        let mut choices = self.visible(self.raw(r, s));
+        for (i, on) in choices.selected.iter_mut().enumerate() {
+            *on &= !self.masked[i] && !self.excluded.contains(&r.id);
+        }
+        choices
     }
 
     pub(super) fn can_advance_after(&self, edited: &str, s: &Snapshot) -> bool {
@@ -237,6 +302,10 @@ impl Review {
         self.queue
             .iter()
             .position(|&i| &s.inventory.routes[i].id == id)
+    }
+
+    pub(super) fn in_batch(&self) -> bool {
+        self.batch.is_some() && self.route.is_none() && self.pair.is_none()
     }
 
     pub(super) fn editing(&self) -> bool {
@@ -290,7 +359,8 @@ impl Library {
             return;
         }
         self.start_review(window, cx);
-        self.show_entry(0, window, cx);
+        self.review.batch = Some(Default::default());
+        self.show_batch(window, cx);
     }
 
     fn show_entry(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -298,6 +368,13 @@ impl Library {
             return;
         };
         let data = self.results.as_ref().unwrap();
+        self.review.prepared = None;
+        self.review.advance = None;
+        self.review.title_only = false;
+        if let Some(b) = &mut self.review.batch {
+            b.at = at;
+        }
+        self.map.open = true;
         self.review.route = Some(data.index.row(i).route.id.clone());
         self.review.pair = None;
         self.review.scroll = ScrollHandle::new();
@@ -308,6 +385,14 @@ impl Library {
 
     pub(super) fn sync_review(&mut self) {
         if self.review.origin.is_none() {
+            return;
+        }
+        if self.review.in_batch() {
+            if self.review.queue.is_empty() {
+                self.exit_review();
+            } else if let Some(b) = &mut self.review.batch {
+                b.at = b.at.min(self.review.queue.len() - 1);
+            }
             return;
         }
         let data = self.results.as_ref().unwrap();
@@ -327,9 +412,18 @@ impl Library {
             }
         }
         if rows.is_empty() && self.review.route.is_some() && !self.review.queue.is_empty() {
-            let i = self.review.queue[self.review.position(s).unwrap_or(0)];
-            self.review.route = Some(s.inventory.routes[i].id.clone());
-            rows.push(i);
+            if let Some(at) = self.review.position(s) {
+                rows.push(self.review.queue[at]);
+            } else if let Some(batch) = &mut self.review.batch {
+                // A vanished proposal must not redirect to an unrelated first row.
+                // Only advance_verified may open the approved successor.
+                batch.at = batch.at.min(self.review.queue.len() - 1);
+                self.review.route = None;
+                self.review.title_only = false;
+                self.map.end_detail();
+                self.map.open = false;
+                return;
+            }
         }
         if rows.is_empty() {
             self.exit_review();
@@ -339,6 +433,11 @@ impl Library {
     }
 
     pub(super) fn exit_review(&mut self) {
+        self.review.prepared = None;
+        self.review.batch = None;
+        self.review.shortcut = None;
+        self.review.advance = None;
+        self.review.title_only = false;
         if self.review.scope.is_some()
             && let Some(data) = &self.results
         {
@@ -356,11 +455,16 @@ impl Library {
         let Some(origin) = &self.review.origin else {
             return false;
         };
-        if self.review.pair.take().is_some() && self.review.route.is_some() {
+        let from_pair = self.review.pair.take().is_some();
+        if from_pair && self.review.route.is_some() {
             let trigger = origin.compare.clone();
             self.sync_review();
             window.focus(&trigger, cx);
             cx.notify();
+            return true;
+        }
+        if self.review.batch.is_some() && (from_pair || self.review.route.is_some()) {
+            self.show_batch(window, cx);
             return true;
         }
         let page = origin.page;
@@ -408,6 +512,34 @@ impl Library {
 }
 
 impl Library {
+    pub(super) fn advance_verified(
+        &mut self,
+        edited: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((id, next)) = self.review.advance.take() else {
+            return;
+        };
+        if !(self.review.in_batch()
+            || (self.review.editing() && self.review.route.as_ref() == Some(&id)))
+            || edited != id
+            || w.has_active_dialog(cx)
+            || w.has_active_sheet(cx)
+        {
+            return;
+        }
+        let s = &self.results.as_ref().unwrap().index.snapshot;
+        if let Some(at) = self
+            .review
+            .queue
+            .iter()
+            .position(|&i| s.inventory.routes[i].id == next)
+        {
+            self.show_entry(at, w, cx);
+        }
+    }
+
     pub(super) fn after_save(&mut self, edited: &str, w: &mut Window, cx: &mut Context<Self>) {
         if !self.review.editing() {
             return;

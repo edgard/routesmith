@@ -524,9 +524,16 @@ impl Library {
                         )
                     })
                     .child(div().flex_1())
-                    .when(!self.selection.ids().is_empty() && !shelf.archived, |bar| {
-                        bar.child(self.update_button(cx))
-                    })
+                    .when(
+                        !shelf.archived && data.index.shelf("all").count > 0,
+                        |bar| {
+                            bar.child(if self.selection.ids().is_empty() {
+                                self.all_active_button(cx)
+                            } else {
+                                self.update_button(cx)
+                            })
+                        },
+                    )
                     .when_some(other, |el, i| {
                         el.child(
                             Button::new("review-other")

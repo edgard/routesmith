@@ -76,7 +76,11 @@ impl Readback {
         match self {
             Self::Connected(session) => komoot::mutation_inventory(session, prior, readback),
             #[cfg(feature = "synthetic")]
-            Self::Offline(sandbox) => Ok(sandbox.routes.clone()),
+            Self::Offline(sandbox) => {
+                #[cfg(test)]
+                crate::review_probe::inventory(!readback.is_empty())?;
+                Ok(sandbox.routes.clone())
+            }
         }
     }
 
@@ -85,7 +89,11 @@ impl Readback {
         let evidence = match self {
             Self::Connected(session) => Evidence::read(session, route)?,
             #[cfg(feature = "synthetic")]
-            Self::Offline(sandbox) => sandbox.inspect(route)?,
+            Self::Offline(sandbox) => {
+                #[cfg(test)]
+                crate::review_probe::detail();
+                sandbox.inspect(route)?
+            }
         };
         evidence.check(route)?;
         Ok(evidence)
@@ -139,6 +147,10 @@ impl Dispatcher {
             (Readback::Connected(_), Submission::Remote(req)) => req.submit().map(Ticket::Remote),
             #[cfg(feature = "synthetic")]
             (Readback::Offline(sandbox), Submission::Local(req)) => {
+                #[cfg(test)]
+                if crate::review_probe::reject_submission() {
+                    return Ok(Ticket::Local(Receipt::Rejected));
+                }
                 let receipt = sandbox.submit(*req).unwrap_or(Receipt::Rejected);
                 #[cfg(test)]
                 if receipt == Receipt::Sent

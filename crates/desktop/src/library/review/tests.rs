@@ -19,6 +19,41 @@ fn analyzed() -> Desktop {
 }
 
 #[test]
+fn verified_revision_retains_exclusions_not_personal_authority() {
+    let app = analyzed();
+    let before = Arc::new(app.snapshot().unwrap().unwrap());
+    let mut review = Review::default();
+    review.reconcile(&before);
+    let r = &before.inventory.routes[0];
+    let q = &before.suggestions[&r.id];
+    assert!(Choices::personal(r, q));
+    review.change(r, q, |c| c.selected = [false, true, false]);
+    let scope = Scope {
+        account: before.account.clone(),
+        version: before.version.clone(),
+    };
+    let plan = app
+        .prepare_review(scope.clone(), None, review.request(&before, Some(0), false))
+        .unwrap();
+    let token = app.publish_review(plan).unwrap().token;
+    app.confirm(&scope, &token, None).unwrap();
+    review.change(r, q, |c| c.selected[0] = true);
+    let after = Arc::new(app.snapshot().unwrap().unwrap());
+    let current = after
+        .inventory
+        .routes
+        .iter()
+        .find(|row| row.id == r.id)
+        .unwrap();
+    assert_ne!(current.revision, r.revision);
+    review.rebase_verified(&after, &after.history[0]);
+    review.reconcile(&after);
+    let suggestion = &after.suggestions[&r.id];
+    assert!(Choices::defaults(current, suggestion).selected[2]);
+    assert_eq!(review.raw(current, suggestion).selected, [false; 3]);
+}
+
+#[test]
 fn expiry_drops_only_expired_draft_fields() {
     let app = analyzed();
     let before = Arc::new(app.snapshot().unwrap().unwrap());
@@ -26,9 +61,13 @@ fn expiry_drops_only_expired_draft_fields() {
     review.reconcile(&before);
     let route = &before.inventory.routes[0];
     let proposal = &before.suggestions[&route.id];
+    assert!(review.can_compare_titles(route, proposal));
+    review.route = Some(route.id.clone());
+    review.title_only = true;
     review.drafts.insert(
         route.id.clone(),
         Draft {
+            original: route.title.clone(),
             revision: route.revision.clone(),
             suggestion: proposal.clone(),
             choices: Choices {
@@ -46,6 +85,7 @@ fn expiry_drops_only_expired_draft_fields() {
     let choices = review.choices(route, &after.suggestions[&route.id]);
     assert_eq!(choices.fields(), ["stops"]);
     assert!(!choices.alternate);
+    assert!(!review.title_only);
 }
 
 #[test]
@@ -62,6 +102,7 @@ fn drafts_follow_identity_across_reordering_and_expire_on_changed_evidence() {
         "account",
         "route",
         "revision",
+        "original",
         "reason",
         "waypoint",
         "alternate",
@@ -81,6 +122,7 @@ fn drafts_follow_identity_across_reordering_and_expire_on_changed_evidence() {
         review.drafts.insert(
             original.id.clone(),
             Draft {
+                original: original.title.clone(),
                 revision: original.revision.clone(),
                 suggestion: proposal.clone(),
                 choices: partial,
@@ -98,6 +140,7 @@ fn drafts_follow_identity_across_reordering_and_expire_on_changed_evidence() {
             "account" => changed.account.push('X'),
             "route" => r.id.push('X'),
             "revision" => r.revision.push('X'),
+            "original" => r.title.push('X'),
             "reason" => q.reason.push('X'),
             "waypoint" => q.waypoint.as_mut().unwrap().lat += 0.0001,
             "alternate" => q.alternate = Some("Different".into()),
@@ -113,7 +156,78 @@ fn drafts_follow_identity_across_reordering_and_expire_on_changed_evidence() {
         review.reconcile(&Arc::new(changed));
         assert!(review.drafts.is_empty(), "retained obsolete {change}");
         review.reconcile(&snapshot);
-        assert_eq!(review.choices(original, proposal).selected, [true; 3]);
+        assert_eq!(
+            review.choices(original, proposal).selected,
+            [false, true, true]
+        );
+    }
+}
+
+#[test]
+fn masks_and_mixed_actions_never_invent_personal_opt_ins() {
+    use routesmith_domain::policy::Ownership;
+    let mut s = analyzed().snapshot().unwrap().unwrap();
+    let mut r = s.inventory.routes[0].clone();
+    let mut q = s.suggestions[&r.id].clone();
+    q.ownership = Some(Ownership::Managed);
+    q.stop = None;
+    q.waypoint = None;
+    s.suggestions.clear();
+    s.pairs.clear();
+    s.inventory.routes.clear();
+    s.organization.assignments.clear();
+    for i in 0..32 {
+        r.id = (2000 + i).to_string();
+        s.inventory.routes.push(r.clone());
+        s.suggestions.insert(r.id.clone(), q.clone());
+    }
+    let s = Arc::new(s);
+    let mut review = Review::default();
+    review.reconcile(&s);
+    review.toggle_category(&s, 1);
+    review.toggle_route(&r, &q);
+    let ready = review.request(&s, None, false);
+    assert_eq!(ready.len(), 31);
+    assert!(
+        ready
+            .iter()
+            .all(|c| c.fields == [true, false, false] && c.id != r.id)
+    );
+    review.toggle_category(&s, 1);
+    assert_eq!(review.category_counts(&s), [(31, 31), (31, 31), (0, 0)]);
+    review.toggle_route(&r, &q);
+    review.change(&r, &q, |c| c.selected[0] = false);
+    assert_eq!(review.category_counts(&s)[0], (31, 32));
+    review.toggle_category(&s, 0);
+    assert_eq!(review.category_counts(&s)[0], (32, 32));
+    review.change(&r, &q, |c| c.selected[0] = false);
+    review.toggle_route(&r, &q);
+    assert_eq!(review.choices(&r, &q).selected, [true, true, false]);
+    let app = analyzed();
+    let s = Arc::new(app.snapshot().unwrap().unwrap());
+    let r = &s.inventory.routes[0];
+    let q = &s.suggestions[&r.id];
+    let mut review = Review::default();
+    review.reconcile(&s);
+    review.set_all(&s, true);
+    assert!(!review.choices(r, q).selected[0]);
+    review.change(r, q, |c| c.selected[0] = true);
+    review.set_all(&s, true);
+    assert!(review.request(&s, Some(0), true)[0].personal.is_some());
+    review.change(r, q, |c| c.alternate = true);
+    assert!(review.request(&s, Some(0), true).is_empty());
+    review.change(r, q, |c| c.selected[0] = true);
+    review.set_all(&s, false);
+    assert!(review.request(&s, None, false).is_empty());
+    review.set_all(&s, true);
+    assert!(!review.choices(r, q).selected[0]);
+    let mut blank = r.clone();
+    blank.title.clear();
+    assert!(Choices::defaults(&blank, q).selected[0]);
+    for owner in [None, Some(Ownership::Manual), Some(Ownership::Restored)] {
+        let mut protected = q.clone();
+        protected.ownership = owner;
+        assert!(!Choices::available(&blank, &protected).selected[0]);
     }
 }
 
@@ -145,10 +259,15 @@ fn click(p: &Preview, id: &'static str, cx: &mut TestAppContext) {
 }
 
 fn policy_visible(w: &Window) {
-    let note = w.find("quick-policy").bounds();
-    assert!(note.top() >= w.find("quick-details").bounds().bottom());
-    assert!(note.bottom() <= w.find("keep-both").bounds().top());
-    assert!(note.size.height >= px(44.));
+    assert!(w.try_find("full-compare").is_none());
+    assert!(
+        w.find("pair-policy")
+            .label()
+            .unwrap()
+            .contains("Automatic deletion")
+    );
+    assert!(w.find("defer-pair").visible());
+    assert!(w.find("review-removal").visible());
 }
 
 #[gpui_kit::test]
@@ -164,7 +283,7 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
     cx.run_until_parked();
     c.update(cx, |c, cx| c.confirm(grant, cx));
     cx.run_until_parked();
-    for id in ["select-all", "update", "submit-update"] {
+    for id in ["select-all", "update", "submit-update", "batch-inspect-0"] {
         click(&p, id, cx);
     }
     p.check(cx, |w, cx| {
@@ -180,10 +299,15 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
             w.find("review-route").label(),
             Some("River meadows · Route 1000")
         );
-        assert_eq!(w.find("review-title").checked(), Some(true));
+        assert_eq!(w.find("review-title").checked(), Some(false));
         assert!(w.find("suggested-stop").visible());
     });
-    for id in ["review-description", "review-stop", "review-next"] {
+    for id in [
+        "review-title",
+        "review-description",
+        "review-stop",
+        "review-next",
+    ] {
         click(&p, id, cx);
     }
     p.check(cx, |w, _| {
@@ -219,7 +343,6 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
         assert_eq!(w.find("quick-compare").focused(), Some(true))
     });
     click(&p, "quick-compare", cx);
-    click(&p, "full-compare", cx);
     p.check(cx, |w, _| {
         assert_eq!(
             w.find("pair-summary").label(),
@@ -241,7 +364,7 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
             }
         );
         assert_eq!(w.find("loss-warning").label(), Some("Permanent removal"));
-        assert_eq!(w.find("confirm-change").label(), Some("Delete permanently"));
+        assert_eq!(w.find("confirm-change").label(), Some("Delete older copy"));
         let warning = w.find("change-message").bounds();
         let cancel = w.find("cancel-change").bounds();
         assert_eq!(w.find("cancel-change").focused(), Some(true));
@@ -291,19 +414,440 @@ fn partial_review_survives_queue_and_both_comparisons_and_cancel(cx: &mut TestAp
     });
     partial(cx);
     click(&p, "back-map", cx);
+    click(&p, "batch-back", cx);
     p.check(cx, |w, _| {
         assert_eq!(w.find("update").focused(), Some(true))
     });
     click(&p, "clear-selection", cx);
     click(&p, "review", cx);
+    click(&p, "batch-inspect-0", cx);
     partial(cx);
+}
+
+#[gpui_kit::test]
+fn batch_landing_shares_choices_and_saves_only_the_visible_decision(cx: &mut TestAppContext) {
+    let p = Preview::open(1024., 720., cx);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        set_text_scale(1.5, cx);
+    });
+    for id in ["select-all", "update", "submit-update"] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, _| {
+        assert!(w.try_find("review-details").is_none());
+        assert!(w.try_find("back-map").is_none());
+        assert_eq!(w.find("batch-rows").focused(), Some(true));
+        assert_eq!(
+            w.find("batch-save").label(),
+            Some("Save 10 edits to Komoot · 5 routes · Offline sample"),
+            "{:?}",
+            w.find("batch-status").label()
+        );
+        assert!(w.find("batch-save").bounds().right() <= px(1024.));
+    });
+    click(&p, "batch-clear", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("batch-save").disabled(), Some(true))
+    });
+    click(&p, "batch-expand-0", cx);
+    click(&p, "batch-field-0", cx);
+    click(&p, "batch-inspect-0", cx);
+    p.check(cx, |w, cx| {
+        assert_eq!(w.find("review-title").checked(), Some(true));
+        w.press("escape", cx);
+    });
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("batch-field-0").checked(), Some(true))
+    });
+    click(&p, "batch-expand-0", cx);
+    click(&p, "batch-route-1", cx);
+    let before = cx.read(|cx| {
+        p.view
+            .read(cx)
+            .controller
+            .read(cx)
+            .snapshot()
+            .unwrap()
+            .clone()
+    });
+    assert_eq!(before.history.len(), 1);
+    click(&p, "batch-save", cx);
+    p.check(cx, |w, cx| {
+        assert!(w.try_find("confirm-change").is_none());
+        let v = p.view.read(cx);
+        let s = v.controller.read(cx).snapshot().unwrap();
+        assert_eq!(s.history.len(), 2, "{:?}", v.controller.read(cx).error);
+        let run = &s.history[0];
+        assert_eq!((run.updated, run.deleted, run.requests), (2, 0, 0));
+        assert!(run.changes.iter().all(|c| c.status == "applied"
+            && ((c.id == "1000" && c.field == "title") || (c.id == "999" && c.field != "title"))));
+        assert_eq!(v.selection.ids().len(), 7);
+        assert!(w.find("result-history").visible());
+    });
+}
+
+#[gpui_kit::test]
+fn focused_batch_and_detail_keys_never_transfer_approval(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for id in ["select-all", "update", "submit-update"] {
+        click(&p, id, cx);
+    }
+    let key = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
+    for k in ["down", "space", "up", "enter", "right"] {
+        p.check(cx, |w, cx| w.press(k, cx));
+    }
+    p.check(cx, |w, cx| {
+        assert_eq!(p.view.read(cx).review.route.as_deref(), Some("999"));
+        assert_eq!(w.find("review-apply").disabled(), Some(true));
+        w.press(key, cx);
+    });
+    p.check(cx, |w, cx| w.press("left", cx));
+    p.check(cx, |w, cx| {
+        assert_eq!(
+            w.find("review-apply").label(),
+            Some("Save & next · 2 edits · Route 1000 · Offline sample")
+        );
+        w.press("escape", cx);
+    });
+    p.check(cx, |w, cx| {
+        assert_eq!(
+            w.find("batch-save").label(),
+            Some("Save 8 edits to Komoot · 4 routes · Offline sample")
+        );
+        assert_eq!(
+            p.view
+                .read(cx)
+                .controller
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .history
+                .len(),
+            1
+        );
+        w.press("enter", cx);
+    });
+    p.check(cx, |w, cx| w.press(key, cx));
+    p.check(cx, |_, cx| {
+        let v = p.view.read(cx);
+        let s = v.controller.read(cx).snapshot().unwrap();
+        assert_eq!(s.history.len(), 2);
+        assert_eq!(s.history[0].changes.len(), 2);
+        assert!(s.history[0].changes.iter().all(|c| c.id == "1000"));
+    });
+}
+
+#[gpui_kit::test]
+fn text_input_map_and_queue_do_not_authorize_review(cx: &mut TestAppContext) {
+    use gpui_kit::{Focusable, InputEvent as _, KeyDownEvent, KeyUpEvent, Keystroke};
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let key = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
+    for id in ["update-all", "submit-update", "batch-inspect-0"] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, cx| {
+        let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+        w.dispatch_event(
+            KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: true,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
+    });
+    p.check(cx, |w, cx| {
+        let editor = p.view.read(cx).search.focus_handle(cx);
+        w.focus(&editor, cx);
+        w.press(key, cx);
+    });
+    click(&p, "expand", cx);
+    p.check(cx, |w, cx| w.press(key, cx));
+    click(&p, "expand", cx);
+    click(&p, "queue", cx);
+    p.check(cx, |w, cx| {
+        assert!(w.find("close-queue").visible());
+        w.press(key, cx);
+    });
+    p.check(cx, |_, cx| {
+        let v = p.view.read(cx);
+        assert_eq!(v.controller.read(cx).snapshot().unwrap().history.len(), 1);
+        assert_eq!(v.review.route.as_deref(), Some("1000"));
+    });
+}
+
+#[gpui_kit::test]
+fn held_shortcut_cannot_cross_the_842_edit_boundary(cx: &mut TestAppContext) {
+    use gpui_kit::{InputEvent as _, KeyDownEvent, KeyUpEvent, Keystroke};
+    let p = Preview::with_fixture(1440., 940., "review-421", cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for id in ["select-all", "update", "submit-update"] {
+        click(&p, id, cx);
+    }
+    let key = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
+    let send = |cx: &mut TestAppContext, held: Option<bool>| {
+        p.check(cx, |w, cx| {
+            let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            if let Some(is_held) = held {
+                w.dispatch_event(
+                    KeyDownEvent {
+                        keystroke,
+                        is_held,
+                        prefer_character_input: false,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            } else {
+                w.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
+            }
+        })
+    };
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("batch-save").label(),
+            Some("Save 842 edits to Komoot · 421 routes · Offline sample")
+        )
+    });
+    send(cx, Some(false));
+    click(&p, "batch-inspect-0", cx);
+    send(cx, Some(true));
+    send(cx, None);
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("review-apply").label(),
+            Some("Save & next · 2 edits · Route 700000 · Offline sample")
+        )
+    });
+    send(cx, Some(false));
+    click(&p, "back-map", cx);
+    send(cx, None);
+    send(cx, Some(false));
+    p.check(cx, |w, cx| {
+        let h = cx.focus_handle();
+        w.focus(&h, cx);
+    });
+    send(cx, None);
+    click(&p, "batch-clear", cx);
+    p.check(cx, |w, cx| {
+        w.focus(
+            &p.view
+                .read(cx)
+                .review
+                .origin
+                .as_ref()
+                .unwrap()
+                .queue
+                .clone(),
+            cx,
+        )
+    });
+    send(cx, Some(false));
+    click(&p, "batch-all", cx);
+    send(cx, Some(true));
+    send(cx, None);
+    click(&p, "batch-inspect-0", cx);
+    p.check(cx, |w, cx| {
+        assert_eq!(
+            p.view
+                .read(cx)
+                .controller
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .history
+                .len(),
+            1
+        );
+        w.press(key, cx);
+    });
+    send(cx, Some(true));
+    send(cx, None);
+    p.check(cx, |_, cx| {
+        let s = p.view.read(cx).controller.read(cx).snapshot().unwrap();
+        assert_eq!(s.history.len(), 2);
+        assert_eq!((s.history[0].updated, s.history[0].changes.len()), (1, 2));
+    });
+}
+
+#[gpui_kit::test]
+fn exceptions_and_personal_only_fields_have_no_bulk_authority(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for id in ["select-995", "update", "submit-update"] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("batch-save").disabled(), Some(true));
+        assert!(w.try_find("batch-route-0").is_none());
+        assert_eq!(w.find("batch-issues").label(), Some("Needs attention · 1"));
+    });
+    for id in [
+        "batch-issues",
+        "back-map",
+        "batch-back",
+        "clear-selection",
+        "select-1000",
+        "update",
+        "update-description",
+        "update-stops",
+        "submit-update",
+        "batch-all",
+        "batch-expand-0",
+    ] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("batch-category-0").disabled(), Some(true));
+        assert!(w.try_find("batch-route-0").is_none());
+        assert_eq!(w.find("batch-field-0").checked(), Some(false));
+        assert_eq!(w.find("batch-save").disabled(), Some(true));
+    });
+    click(&p, "batch-field-0", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("batch-summary-0").label(),
+            Some("1 edit · Replaces your title")
+        );
+        assert_eq!(
+            w.find("batch-save").label(),
+            Some("Save 1 edit to Komoot · 1 route · Offline sample")
+        )
+    });
+    click(&p, "batch-inspect-0", cx);
+    click(&p, "review-skip", cx);
+    p.check(cx, |w, cx| {
+        assert_eq!(w.find("batch-save").disabled(), Some(true));
+        assert!(
+            p.view
+                .read(cx)
+                .controller
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .history
+                .iter()
+                .all(|r| r.updated == 0)
+        );
+    });
+}
+
+#[gpui_kit::test]
+#[ignore = "large release fixture with durable per-route verification"]
+fn one_batch_activation_at_every_execution_size(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    for (name, n) in [("review-1", 1), ("review-100", 100), ("review-1000", 1000)] {
+        let p = Preview::with_fixture(1440., 940., name, cx);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        for id in [
+            "update-all",
+            "update-title",
+            "update-stops",
+            "submit-update",
+        ] {
+            click(&p, id, cx);
+        }
+        cx.dispatcher.advance_clock(Duration::from_millis(150));
+        cx.run_until_parked();
+        p.check(cx, |w, cx| {
+            let button = w.find("batch-save");
+            assert_ne!(
+                button.disabled(),
+                Some(true),
+                "{name} {:?}",
+                w.find("batch-status").label()
+            );
+            assert!(
+                button
+                    .label()
+                    .unwrap()
+                    .starts_with(&format!("Save {n} edit"))
+            );
+            assert!(w.try_find("review-details").is_none());
+            w.click("batch-save", cx);
+        });
+        let mut run = String::new();
+        p.check(cx, |w, cx| {
+            let v = p.view.read(cx);
+            let s = v.controller.read(cx).snapshot().unwrap();
+            assert_eq!(s.history.len(), 2, "{name}");
+            assert_eq!((s.history[0].updated, s.history[0].changes.len()), (n, n));
+            assert_eq!(s.history[0].requests, 0);
+            assert!(v.selection.ids().is_empty());
+            assert!(w.try_find("sheet-heading").is_none());
+            run = s.history[0].id.clone();
+            w.click("result-history", cx);
+        });
+        p.check(cx, |w, _| {
+            assert_eq!(w.find("run-id").label(), Some(run.as_str()))
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn final_save_does_not_open_an_unrelated_first_route(cx: &mut TestAppContext) {
+    let p = Preview::with_fixture(1440., 940., "review-100", cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for id in [
+        "update-all",
+        "update-title",
+        "update-stops",
+        "submit-update",
+        "batch-inspect-0",
+        "review-apply",
+    ] {
+        click(&p, id, cx);
+    }
+    p.check(cx, |w, cx| {
+        assert_eq!(p.view.read(cx).review.route.as_deref(), Some("700001"));
+        p.view
+            .update(cx, |v, cx| v.show_entry(v.review.len() - 1, w, cx));
+    });
+    p.check(cx, |w, cx| {
+        assert!(
+            w.find("review-apply")
+                .label()
+                .unwrap()
+                .starts_with("Save changes")
+        );
+        w.click("review-apply", cx);
+    });
+    p.check(cx, |w, cx| {
+        let v = p.view.read(cx);
+        assert!(
+            v.review.in_batch(),
+            "route {:?}, queue {}",
+            v.review.route,
+            v.review.len()
+        );
+        assert_eq!(v.review.len(), 98);
+        assert_eq!(v.controller.read(cx).snapshot().unwrap().history.len(), 3);
+        assert!(w.find("result-history").visible());
+    });
 }
 
 #[gpui_kit::test]
 fn compact_queue_and_escape_keep_the_right_focus(cx: &mut TestAppContext) {
     let p = Preview::open(1024., 720., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
-    for id in ["select-all", "update", "submit-update"] {
+    for id in ["select-all", "update", "submit-update", "batch-inspect-0"] {
         click(&p, id, cx);
     }
     p.check(cx, |w, cx| {
@@ -333,7 +877,7 @@ fn large_text_review_scrolls_without_moving_actions(cx: &mut TestAppContext) {
         cx.set_reduce_motion(true);
         set_text_scale(1.5, cx);
     });
-    for id in ["select-all", "update", "submit-update"] {
+    for id in ["select-all", "update", "submit-update", "batch-inspect-0"] {
         click(&p, id, cx);
     }
     p.check(cx, |w, cx| {
@@ -353,9 +897,8 @@ fn large_text_review_scrolls_without_moving_actions(cx: &mut TestAppContext) {
     click(&p, "quick-compare", cx);
     p.check(cx, |w, _| {
         policy_visible(w);
-        assert!(w.find("full-compare").bounds().bottom() <= px(720.));
+        assert!(w.find("defer-pair").bounds().bottom() <= px(720.));
     });
-    click(&p, "full-compare", cx);
     p.check(cx, |w, _| {
         let badge = w.find("pair-position");
         assert_eq!(badge.label(), Some("Exact pair 1 of 1"));
@@ -378,7 +921,6 @@ fn compact_duplicate_entry_returns_to_list_and_its_button(cx: &mut TestAppContex
     click(&p, "browse", cx);
     click(&p, "duplicates", cx);
     p.check(cx, |w, _| policy_visible(w));
-    click(&p, "full-compare", cx);
     click(&p, "defer-pair", cx);
     p.check(cx, |w, _| {
         assert!(w.find("list-area").visible());
@@ -394,45 +936,46 @@ fn verified_title_links_to_the_exact_review_run_on_its_route_only(cx: &mut TestA
         "select-all",
         "update",
         "submit-update",
+        "batch-inspect-0",
         "review-alternate",
+        "review-title",
         "title-alternate",
-        "choose-title",
     ] {
         click(&p, id, cx);
     }
-    p.check(cx, |w, cx| {
-        let c = p.view.read(cx).controller.read(cx);
-        assert_eq!(
-            c.pending.as_ref().unwrap().intent,
-            Intent::Edit {
-                id: "1000".into(),
-                fields: vec!["title".into()],
-                alternate: true
-            }
-        );
-        w.click("confirm-change", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("review-title").checked(), Some(false));
+        assert_eq!(w.find("choose-title").disabled(), Some(true));
     });
-    p.check(cx, |w, cx| {
+    click(&p, "review-title", cx);
+    click(&p, "choose-title", cx);
+    p.check(cx, |_, cx| {
+        let s = p.view.read(cx).controller.read(cx).snapshot().unwrap();
+        let changes = &s.history[0].changes;
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].id, "1000");
+    });
+    p.check(cx, |w, _| {
+        assert!(w.try_find("sheet-heading").is_none());
         assert_eq!(
-            w.find("sheet-heading").label(),
-            Some("Changes verified in Komoot")
+            w.find("result-status").label(),
+            Some("Changes verified in offline sample · 1 title")
         );
-        w.press("escape", cx);
     });
     let id = cx.read(|cx| {
         p.view
             .read(cx)
             .controller
             .read(cx)
-            .last_run
-            .clone()
+            .run_result()
             .unwrap()
+            .run
+            .id
+            .clone()
     });
     p.check(cx, |w, _| {
-        assert_eq!(
-            w.find("review-history").label(),
-            Some("Title verified · View history")
-        );
+        assert!(w.try_find("review-history").is_none());
+        assert_eq!(w.find("result-history").label(), Some("View history"));
         assert_eq!(
             w.find("review-status").label(),
             Some("2 of 2 selected · This route only")
@@ -475,7 +1018,14 @@ fn notification_preserves_review_controls_and_keep_both_respects_permission(
     cx.run_until_parked();
     c.update(cx, |c, cx| c.confirm(grant, cx));
     cx.run_until_parked();
-    for id in ["select-all", "update", "submit-update", "queue", "queue-1"] {
+    for id in [
+        "select-all",
+        "update",
+        "submit-update",
+        "batch-inspect-0",
+        "queue",
+        "queue-1",
+    ] {
         click(&p, id, cx);
     }
     p.check(cx, |w, _| {
@@ -506,7 +1056,7 @@ fn notification_preserves_review_controls_and_keep_both_respects_permission(
     click(&p, "expand", cx);
     visible("profile", cx);
     click(&p, "expand", cx);
-    for id in ["quick-compare", "keep-both", "dismiss", "full-compare"] {
+    for id in ["quick-compare", "defer-pair", "dismiss"] {
         click(&p, id, cx);
     }
     visible("defer-pair", cx);
@@ -536,7 +1086,7 @@ fn queue_picker_fits_eight_routes_and_returns_to_the_current_card(cx: &mut TestA
     let c = cx.read(|cx| p.view.read(cx).controller.clone());
     c.update(cx, Controller::analyze);
     cx.run_until_parked();
-    for id in ["review", "queue"] {
+    for id in ["review", "batch-inspect-0", "queue"] {
         click(&p, id, cx);
     }
     p.check(cx, |w, _| {
@@ -561,7 +1111,14 @@ fn full_queue_keeps_the_same_screen_and_draft_in_both_directions(cx: &mut TestAp
     let c = cx.read(|cx| p.view.read(cx).controller.clone());
     c.update(cx, Controller::analyze);
     cx.run_until_parked();
-    for id in ["review", "review-next", "review-title", "queue", "queue-2"] {
+    for id in [
+        "review",
+        "batch-inspect-0",
+        "review-next",
+        "review-title",
+        "queue",
+        "queue-2",
+    ] {
         click(&p, id, cx);
     }
     p.check(cx, |w, _| {
@@ -571,7 +1128,7 @@ fn full_queue_keeps_the_same_screen_and_draft_in_both_directions(cx: &mut TestAp
     click(&p, "review-previous", cx);
     p.check(cx, |w, _| {
         assert_eq!(w.find("queue").label(), Some("Full queue · 2 of 8"));
-        assert_eq!(w.find("review-title").checked(), Some(false));
+        assert_eq!(w.find("review-title").checked(), Some(true));
         assert_eq!(w.find("queue").focused(), Some(true));
     });
     for id in ["queue", "queue-6"] {
@@ -608,6 +1165,7 @@ fn partial_update_shows_verified_edit_and_reasons_for_missing_fields(cx: &mut Te
     let controller = cx.read(|cx| p.view.read(cx).controller.clone());
     p.view.update(cx, |v, _| {
         v.ops.updating = Some(routesmith_application::RouteUpdate {
+            all_active: false,
             ids: ["1000".into()].into(),
             fields: [true; 3],
             automatic: false,
@@ -617,17 +1175,56 @@ fn partial_update_shows_verified_edit_and_reasons_for_missing_fields(cx: &mut Te
         c.index = Some(Arc::new(crate::model::LibraryIndex::new(Arc::new(
             snapshot,
         ))));
-        c.last_run = Some(id);
+        c.record_run(id);
         cx.notify();
     });
     cx.run_until_parked();
+    click(&p, "batch-inspect-0", cx);
     p.check(cx, |w, _| {
-        assert_eq!(w.find("review-apply").label(), Some("Apply 1 edit"));
+        // This injected snapshot has no matching service-side proposal.
+        assert_eq!(w.find("review-apply").disabled(), Some(true));
         assert_eq!(w.find("review-description").checked(), Some(true));
         let reasons = w.find("review-reasons");
         assert_eq!(reasons.label(), Some("Title unavailable\nNo verified stop"));
         assert!(reasons.bounds().bottom() <= w.find("review-apply").bounds().top());
     });
+}
+
+#[gpui_kit::test]
+fn verified_removal_offers_but_never_approves_the_next_pair(cx: &mut TestAppContext) {
+    let p = Preview::with_fixture(1440., 940., "pairs", cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let snapshot = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            p.view
+                .read(cx)
+                .controller
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .clone()
+        })
+    };
+    assert_eq!(snapshot(cx).pairs.len(), 2);
+    for id in ["duplicates", "review-removal", "confirm-change"] {
+        click(&p, id, cx);
+    }
+    let after = snapshot(cx);
+    assert_eq!(after.history.len(), 1);
+    assert_eq!(after.pairs.len(), 1);
+    p.check(cx, |w, _| assert!(w.try_find("change-dialog").is_none()));
+    click(&p, "result-compare", cx);
+    p.check(cx, |w, _| {
+        assert!(
+            w.find("pair-summary")
+                .label()
+                .unwrap()
+                .contains(&after.pairs[0].copy)
+        );
+        assert!(w.try_find("confirm-change").is_none());
+    });
+    click(&p, "defer-pair", cx);
+    assert_eq!(snapshot(cx).history.len(), 1);
 }
 
 #[gpui_kit::test]
@@ -649,7 +1246,6 @@ fn comparing_a_copy_discloses_local_losses_before_confirmation(cx: &mut TestAppC
     p.update(cx, |w, cx| {
         p.view.update(cx, |v, cx| v.enter_duplicates(w, cx))
     });
-    click(&p, "full-compare", cx);
     p.check(cx, |w, _| {
         assert!(w.find("copy-losses").label().unwrap().contains("Favorite"))
     });
@@ -682,5 +1278,21 @@ fn comparing_a_copy_discloses_local_losses_before_confirmation(cx: &mut TestAppC
             w.find("status").label(),
             Some("Deleted routes can’t be restored from History.")
         );
+    });
+    click(&p, "duplicates", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(
+            w.find("duplicate-state").label(),
+            Some("No exact copies await review.")
+        );
+        assert!(w.try_find("sheet-heading").is_none());
+    });
+    click(&p, "back-library", cx);
+    p.view
+        .update(cx, |v, _| v.ops.refresh_error = Some("Offline".into()));
+    click(&p, "duplicates", cx);
+    p.check(cx, |w, _| {
+        assert!(w.find("refresh-duplicates").visible());
+        assert!(w.try_find("review-removal").is_none());
     });
 }

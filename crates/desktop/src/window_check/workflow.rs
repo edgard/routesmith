@@ -16,15 +16,16 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
         ("refresh", "refresh"),
         ("select-all", "selected"),
         ("update", "update"),
-        ("submit-update", "review"),
+        ("submit-update", "batch"),
+        ("batch-inspect-0", "review"),
         ("queue", "queue"),
         ("close-queue", ""),
         ("review-alternate", "titles"),
-        ("dismiss", ""),
+        ("review-alternate", ""),
+        ("review-title", ""),
         ("review-description", ""),
         ("review-stop", ""),
-        ("quick-compare", "quick"),
-        ("full-compare", "pair"),
+        ("quick-compare", "pair"),
         ("review-removal", "removal"),
         ("large-text", "removal-large-text"),
         ("default-text", ""),
@@ -32,27 +33,24 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
         ("escape", ""),
         ("compact", "compact"),
         ("large", ""),
-        ("review-apply", "edit"),
-        ("confirm-change", "applied"),
+        ("review-apply", "applied"),
         ("result-history", "history"),
         ("run-info", "run-info"),
         ("done", ""),
         ("show-changes", "restore-fields"),
         ("restore", "restore"),
-        ("confirm-change", "restore-result"),
-        ("result-done", "restored"),
+        ("confirm-change", "restored"),
         ("shelf-all", ""),
         ("History", ""),
         ("reopen", "reopened"),
         ("compact", "compact-history"),
         ("large", ""),
         ("Settings", "settings"),
-        ("backup", "backup"),
-        ("dismiss", ""),
         ("connections", "connections"),
         ("manage-komoot", "manage-komoot"),
         ("close-service", ""),
         ("manage-ai", "manage-ai"),
+        ("ai-advanced", ""),
         ("models", "pricing"),
         ("cancel", ""),
         ("manage-nextgis", "manage-nextgis"),
@@ -77,7 +75,6 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
         ("update-description", ""),
         ("update-stops", "checks-only"),
         ("submit-update", "checked"),
-        ("result-done", ""),
         ("smallest", "smallest"),
     ] {
         handle
@@ -144,6 +141,7 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                                 failed: false,
                                 phase: "Updating routes".into(),
                                 verified: 3,
+                                review: None,
                             });
                         } else {
                             c.error = Some(
@@ -190,14 +188,24 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                             );
                         }
                     }
+                    "settings" => {
+                        assert!(w.find("save-backup").visible() && w.find("replace").visible());
+                    }
                     "new-folder" => assert_eq!(w.find("Name").focused(), Some(true)),
                     "checks-only" => {
-                        assert_eq!(w.find("submit-update").label(), Some("Check 9 routes"))
+                        assert_eq!(
+                            w.find("submit-update").label(),
+                            Some("Check 8 routes · Offline sample")
+                        )
                     }
                     "checked" => {
-                        assert_eq!(s.history[0].checked, 9);
+                        assert_eq!(s.history[0].checked, 8);
                         assert_eq!(s.history[0].updated, 0);
-                        assert_eq!(w.find("result-done").focused(), Some(true));
+                        assert!(w.try_find("sheet-heading").is_none());
+                        assert_eq!(
+                            w.find("result-status").label(),
+                            Some("Route check complete · 8 checked")
+                        );
                         assert!(w.find("result-history").visible());
                     }
                     "run-info" => {
@@ -205,14 +213,28 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                         assert_eq!(done.right(), px(968.));
                         assert_eq!(done.size.height, px(48.));
                     }
+                    "batch" => {
+                        assert!(w.try_find("map").is_none());
+                        assert_eq!(s.history[0].checked, 9);
+                        assert!(w.find("batch-inspect-0").visible());
+                    }
+                    "applied" => {
+                        let run = &s.history[0];
+                        assert_eq!((run.updated, run.changes.len()), (1, 1));
+                        assert_eq!(run.changes[0].id, "1000");
+                        assert_eq!(run.changes[0].field, "title");
+                        assert_eq!(run.changes[0].status, "applied");
+                        assert!(w.try_find("confirm-change").is_none());
+                    }
                     "review" | "pair" | "compact" => {
                         let bounds = w.find("map").bounds();
                         println!("{scene} map {bounds:?}");
                         if scene != "compact" {
-                            assert_eq!(bounds.size, size(px(1120.), px(412.)));
+                            assert_eq!(bounds.size, size(px(1120.), px(372.)));
                         }
                         if scene == "review" {
                             assert_eq!(w.find("queue").label(), Some("Selected · 1 of 8"));
+                            assert_eq!(w.find("review-title").checked(), Some(false));
                         }
                     }
                     "history" | "restored" | "reopened" | "compact-history" | "preferences" => {
@@ -228,11 +250,12 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                     }
                     "smallest" => {
                         let footer = w.find("footer").bounds();
-                        assert!(w.try_find("review").is_none() && w.find("update").visible());
-                        let actions = w.find("selection-actions");
-                        assert!(actions.visible() && actions.bounds().right() <= footer.right());
+                        assert!(w.find("update-all").visible());
+                        assert!(w.try_find("selection-actions").is_none());
                         assert!(w.find("status").bounds().bottom() <= footer.bottom());
-                        println!("Selected routes fit in {footer:?}");
+                        println!(
+                            "Completed selection cleared; all-active entry fits in {footer:?}"
+                        );
                     }
                     _ => println!("{scene} captured"),
                 }
@@ -314,10 +337,10 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
         handle
             .update(cx, |_, w, cx| {
                 w.render_frame(cx);
-                let finish = w.find("open-routes");
-                assert!(finish.visible() && finish.bounds().bottom() <= px(height));
-                assert!(w.find("manage-ai").visible());
-                capture(w, &format!("p4-setup-{width}"));
+                assert!(w.try_find("open-routes").is_none());
+                assert!(w.try_find("sheet-heading").is_none());
+                assert!(w.find("search").visible());
+                capture(w, &format!("p4-signed-in-{width}"));
             })
             .unwrap();
     }

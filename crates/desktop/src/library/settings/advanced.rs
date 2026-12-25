@@ -201,7 +201,7 @@ impl Library {
             .child(div().flex().items_center().justify_between().child(section("On this device")).child(self.backup_buttons(disabled, cx)))
             .child(compact_row(
                 "Library organization",
-                "Folders, tags, favorites and archived status stay in Routesmith.",
+                format!("Account {} · Only folders, smart folders, tags, favorites and Archive. No routes or logins.", s.account),
                 Button::new("open-library").inline_action().label("Show data folder").tooltip(path.clone()).on_click(move |_, _, cx| cx.reveal_path(std::path::Path::new(&path))),
             ).min_h(px(height)))
             .child(compact_row(

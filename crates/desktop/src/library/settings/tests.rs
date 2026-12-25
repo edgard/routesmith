@@ -215,6 +215,19 @@ fn connections_keep_each_confirmation_scoped(cx: &mut TestAppContext) {
         assert_eq!(w.find("ai").disabled(), Some(true));
         assert_eq!(w.find("credential-state").label(), Some("Offline sample"));
     });
+    p.check(cx, |w, _| {
+        assert!(w.try_find("provider-endpoint").is_none() && w.try_find("models").is_none())
+    });
+    for _ in 0..10 {
+        let mut found = false;
+        p.check(cx, |w, cx| {
+            found = w.find("ai-advanced").focused() == Some(true);
+            w.press(if found { "enter" } else { "tab" }, cx);
+        });
+        if found {
+            break;
+        }
+    }
     p.click("Edit provider", cx);
     p.check(cx, |w, _| {
         assert!(w.find("Service endpoint").visible());
@@ -222,6 +235,10 @@ fn connections_keep_each_confirmation_scoped(cx: &mut TestAppContext) {
     });
     p.click("Cancel", cx);
     p.click("Configure", cx);
+    p.check(cx, |w, cx| {
+        assert!(w.try_find("models").is_none());
+        w.click("ai-advanced", cx);
+    });
     p.click("Analyst and pricing", cx);
     p.check(cx, |w, _| {
         assert!(w.find("Title analyst").visible());

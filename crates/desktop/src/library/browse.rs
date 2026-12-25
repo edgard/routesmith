@@ -230,31 +230,20 @@ impl Library {
                     "Updates skip archived routes. To return it to All routes, select it in Archive and choose Return from Archive.",
                 ).mt_0().min_h(px(90.)));
                 note = "The route and its stops remain unchanged in Komoot.".into();
-            } else if let Some((field, heading, value)) = proposal {
-                let route_id = id.clone();
+            } else if let Some((_, heading, value)) = proposal {
                 copy = copy.child(style::detail_line(heading, value.clone()).mt_0().min_h(px(90.)));
                 if let Some(s) = suggestion.filter(|s| !s.reason.is_empty()) {
                     note.clone_from(&s.reason);
                 }
                 actions = Some(
-                    Button::new("detail-apply")
+                    Button::new("detail-review")
                         .main_action().px(px(24.))
-                        .label(format!("Apply {field}"))
-                        .disabled(view.read(cx).controller.read(cx).busy || s.history.iter().any(history::pending))
+                        .label("Review suggestions")
                         .on_click(move |_, w, cx| {
                             w.close_dialog(cx);
                             let _ = target.update(cx, |v, cx| {
                                 if v.selection.current(&source) {
-                                    v.preview_intent(
-                                        crate::controller::Intent::Edit {
-                                            id: route_id.clone(),
-                                            fields: vec![field.to_string()],
-                                            alternate: false,
-                                        },
-                                        &origin,
-                                        w,
-                                        cx,
-                                    );
+                                    v.review_from_map(&[i],origin.clone(),w,cx);
                                 }
                             });
                         }),
@@ -289,7 +278,7 @@ impl Library {
                 copy = copy.child(style::detail_line("Stops", stops.clone()));
             }
             let mut more = div().flex().flex_wrap().gap(px(8.));
-            if !archived && suggestion.is_some_and(|s| review::Review::has_more(route, s)) {
+            if !archived && proposal.is_none() && suggestion.is_some_and(|s| review::Review::has_more(route, s)) {
                 let target = owner.clone();
                 let source = data.clone();
                 let origin = trigger.clone();
@@ -342,7 +331,7 @@ impl Library {
             let source = data.clone();
             let back = Button::new("back").on_click(|_, w, cx| w.close_dialog(cx));
             let close = if primary {
-                back.secondary_action().min_w(px(80.)).label(if proposal.is_some() { "Keep current" } else { "Close" })
+                back.secondary_action().min_w(px(80.)).label("Done")
             } else {
                 back.main_action().min_w(px(96.)).when(compared, |b| b.icon(IconName::ArrowLeft)).label(if compared {"Back to results"} else {"Done"})
             };

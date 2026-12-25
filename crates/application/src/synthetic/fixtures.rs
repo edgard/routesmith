@@ -20,6 +20,23 @@ impl Desktop {
     pub fn open_fixture(name: &str) -> Result<Self, String> {
         let routes: Vec<Route> = match name {
             "standard" => return Self::open(),
+            "pairs" => {
+                let mut routes = super::inventory();
+                let mut copy = routes[1].clone();
+                copy.id = "980".into();
+                copy.title = "Earlier copy".into();
+                routes.push(copy);
+                routes
+            }
+            "organization" => (0..35).map(|i| route(i, 13)).collect(),
+            "review-1" | "review-100" | "review-421" | "review-1000" | "review-10000" => {
+                let size = name
+                    .strip_prefix("review-")
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap();
+                (0..size).map(review_route).collect()
+            }
             "overview" => (0..10_000).map(|i| route(i, 13)).collect(),
             "mixed" => (0..10_000)
                 .map(|i| route(i, if i % 10 == 0 { 1001 } else { 13 }))
@@ -64,6 +81,14 @@ impl Desktop {
             .iter()
             .map(|r| (r.id.clone(), Assignment::default()))
             .collect();
+        if name == "organization" {
+            for (i, a) in org.assignments.values_mut().enumerate() {
+                a.tags.insert("coffee".into());
+                if i % 2 == 0 {
+                    a.tags.insert("scenic".into());
+                }
+            }
+        }
         writer.write(ID, Record::Organization, &org)?;
         let mut journal = Journal::new(ID);
         journal.provider = Some(routes);
@@ -71,6 +96,24 @@ impl Desktop {
         drop(writer);
         Ok(app)
     }
+}
+
+// Each route has a unique personal name, one existing interior stop and a
+// distinct high point. All three are independently reproducible from the ID.
+fn review_route(i: usize) -> Route {
+    let mut r = route(i, 13);
+    r.id = (700_000 + i).to_string();
+    let track = &mut r.segments[0];
+    track[7].ele = Some(550.);
+    r.stops.push(routesmith_domain::Stop {
+        name: r.place.clone(),
+        lat: track[3].lat,
+        lon: track[3].lon,
+        highlight: None,
+    });
+    r.distance = track_km(track);
+    r.ascent = climb_m(track);
+    r
 }
 
 // The large fixture takes every fifth point

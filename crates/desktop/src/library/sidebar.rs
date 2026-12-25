@@ -175,7 +175,7 @@ impl Library {
             .on_click(move |_, window, cx| {
                 let _ = view.update(cx, |view, cx| {
                     view.exit_review();
-                    view.ops.updating = None;
+                    view.ops.left_update = view.ops.updating.is_some();
                     if view.page != Page::Library && view.query.base == id {
                         view.navigate(Page::Library, window, cx);
                         return;
@@ -248,7 +248,7 @@ impl Library {
                             }
                             let _ = view.update(cx, |v, cx| {
                                 v.exit_review();
-                                v.ops.updating = None;
+                                v.ops.left_update = v.ops.updating.is_some();
                                 v.navigate(page, window, cx);
                             });
                         })

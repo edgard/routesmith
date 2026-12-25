@@ -165,6 +165,7 @@ fn exercise() -> Result<()> {
         writer.write(&account, Record::Preferences, &prefs)?;
     }
     let app = Desktop {
+        review_session: uuid::Uuid::new_v4(),
         store,
         pending: Mutex::default(),
         current: Mutex::default(),

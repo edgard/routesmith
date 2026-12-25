@@ -28,10 +28,6 @@ impl Library {
         self.settings_section = Section::Connections;
         self.navigate(super::Page::Settings, w, cx);
     }
-    pub(super) fn update_settings(&mut self, w: &mut gpui_kit::Window, cx: &mut Context<Self>) {
-        self.settings_section = Section::Updates;
-        self.navigate(super::Page::Settings, w, cx);
-    }
     pub(super) fn form(&self, large: bool, width: f32, cx: &Context<Self>) -> impl IntoElement {
         let service = self.controller.read(cx);
         let mut page = div().flex_1().min_h_0().flex().flex_col();

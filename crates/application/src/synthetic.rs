@@ -175,6 +175,7 @@ pub fn suggestions(s: &Snapshot) -> BTreeMap<String, Suggestion> {
                     "Restored title"
                 };
                 Suggestion {
+                    ownership: None,
                     title: None,
                     alternate: None,
                     description: None,
@@ -186,7 +187,11 @@ pub fn suggestions(s: &Snapshot) -> BTreeMap<String, Suggestion> {
                     ),
                 }
             }
-            "1000" | "999" | "998" | "997" | "996" => {
+            id if matches!(id, "1000" | "999" | "998" | "997" | "996")
+                || id
+                    .parse::<usize>()
+                    .is_ok_and(|n| (700_000..710_000).contains(&n)) =>
+            {
                 let Some(draft) = sample_draft(r, s.preferences.imperial, &mut reserved) else {
                     continue;
                 };
@@ -281,6 +286,7 @@ pub(crate) fn sample_draft(
         return None;
     }
     Some(Suggestion {
+        ownership: None,
         title,
         alternate,
         description,

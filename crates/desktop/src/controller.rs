@@ -19,6 +19,12 @@ type Publication = (Arc<Desktop>, Option<Arc<LibraryIndex>>);
 enum Outcome {
     Snapshot,
     Notice(String),
+    AiCredential {
+        account: String,
+        endpoint: String,
+        present: bool,
+        message: String,
+    },
     Bulk(String),
     Export(String, Vec<routesmith_application::export::Outcome>),
     Local(LocalChange),
@@ -30,9 +36,56 @@ enum Outcome {
     Grant,
 }
 
+/// A foreground receipt references the reconciled snapshot, never the first History row.
+/// Recovery is derived separately from *all* outstanding runs, even after dismissal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RunDisposition {
+    Clean,
+    Unchanged,
+    Partial,
+    Stopped,
+    Failed,
+    Recovery,
+}
+
+struct RunKey {
+    account: String,
+    id: String,
+}
+
+pub(crate) struct RunResult<'a> {
+    pub(crate) run: &'a routesmith_application::Run,
+    pub(crate) disposition: RunDisposition,
+}
+
+impl<'a> RunResult<'a> {
+    fn new(run: &'a routesmith_application::Run) -> Self {
+        use RunDisposition::*;
+        let disposition = match run.status.as_str() {
+            "unresolved" | "paused" => Recovery,
+            "stopped" => Stopped,
+            "completed" | "unchanged"
+                if run.deferred > 0
+                    || !run.gaps.is_empty()
+                    || run.uncertain_request
+                    || run
+                        .changes
+                        .iter()
+                        .any(|c| matches!(c.status.as_str(), "skipped" | "failed")) =>
+            {
+                Partial
+            }
+            "unchanged" => Unchanged,
+            "completed" => Clean,
+            _ => Failed,
+        };
+        Self { run, disposition }
+    }
+}
+
 pub(crate) struct ExportReport {
     pub(crate) failed: std::collections::HashSet<String>,
-    pub(crate) details: String,
+    entries: Vec<routesmith_application::export::Outcome>,
     pub(crate) summary: String,
 }
 
@@ -40,11 +93,9 @@ impl ExportReport {
     pub(crate) fn new(results: Vec<routesmith_application::export::Outcome>) -> Self {
         let count = results.len();
         let mut failed = std::collections::HashSet::new();
-        let mut lines = Vec::with_capacity(count);
-        for entry in results {
-            lines.push(format!("Route {} · {entry}", entry.id));
+        for entry in &results {
             if entry.published.is_err() {
-                failed.insert(entry.id);
+                failed.insert(entry.id.clone());
             }
         }
         let summary = format!(
@@ -54,10 +105,27 @@ impl ExportReport {
         );
         Self {
             failed,
-            details: lines.join("\n"),
+            entries: results,
             summary,
         }
     }
+
+    pub(crate) fn details(&self) -> String {
+        self.entries
+            .iter()
+            .map(|entry| format!("Route {} · {entry}", entry.id))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// Ordinary local changes (including Archive) intersect selection with fresh matches.
+#[derive(Default)]
+pub(crate) enum SelectionEffect {
+    #[default]
+    Reconcile,
+    OrganizationReplaced,
+    ExportFinished,
 }
 
 pub(crate) struct LocalChange {
@@ -110,7 +178,8 @@ pub(crate) struct Controller {
     pub(crate) index: Option<Arc<LibraryIndex>>,
     pub(crate) busy: bool,
     pub(crate) notice: Option<String>,
-    pub(crate) bulk_complete: bool,
+    ai_credential: Option<(String, String, bool)>,
+    pub(crate) selection_effect: SelectionEffect,
     pub(crate) export_report: Option<ExportReport>,
     pub(crate) undo: Option<LocalChange>,
     pub(crate) restored_route: Option<String>,
@@ -118,7 +187,7 @@ pub(crate) struct Controller {
     pub(crate) progress: Option<Progress>,
     pub(crate) pending: Option<Confirmation>,
     pub(crate) choosing: Option<Confirmation>,
-    pub(crate) last_run: Option<String>,
+    last_run: Option<RunKey>,
     pub(crate) stop_requested: bool,
     pub(crate) revoking: bool,
     withdrawn_revision: Option<u64>,
@@ -191,7 +260,8 @@ impl Controller {
             index: None,
             busy: false,
             notice: None,
-            bulk_complete: false,
+            ai_credential: None,
+            selection_effect: SelectionEffect::Reconcile,
             export_report: None,
             undo: None,
             restored_route: None,
@@ -229,6 +299,26 @@ impl Controller {
         controller.retry(cx);
         controller.monitor(cx);
         controller
+    }
+
+    pub(crate) fn record_run(&mut self, id: String) {
+        self.last_run = self.snapshot().map(|s| RunKey {
+            account: s.account.clone(),
+            id,
+        });
+    }
+
+    pub(crate) fn run_result(&self) -> Option<RunResult<'_>> {
+        let snapshot = self.snapshot()?;
+        let key = self.last_run.as_ref()?;
+        if key.account != snapshot.account {
+            return None;
+        }
+        snapshot
+            .history
+            .iter()
+            .find(|r| r.id == key.id)
+            .map(RunResult::new)
     }
 
     pub(crate) fn snapshot(&self) -> Option<&Arc<Snapshot>> {
@@ -293,6 +383,7 @@ impl Controller {
             Edit::CreateAndAssign { ids, .. }
             | Edit::Move { ids, .. }
             | Edit::Tag { ids, .. }
+            | Edit::Tags { ids, .. }
             | Edit::Archive { ids, .. }
                 if !ids.is_empty() =>
             {
@@ -311,6 +402,7 @@ impl Controller {
                     Edit::Archive { value: false, .. } => {
                         format!("Returned {routes} from Archive.")
                     }
+                    Edit::Tags { .. } => format!("Updated tags for {routes}."),
                     Edit::Tag { add: false, .. } => format!("Removed a tag from {routes}."),
                     _ => format!("Tagged {routes}."),
                 };
@@ -384,6 +476,22 @@ impl Controller {
         }
     }
 
+    pub(crate) fn remember_ai(&mut self, present: bool) {
+        self.ai_credential = self
+            .snapshot()
+            .map(|s| (s.account.clone(), s.preferences.ai.clone(), present));
+    }
+
+    pub(crate) fn needs_ai_key(&self) -> bool {
+        self.snapshot().is_some_and(|s| {
+            self.ai_credential
+                .as_ref()
+                .is_some_and(|(account, endpoint, present)| {
+                    account == &s.account && (!present || endpoint != &s.preferences.ai)
+                })
+        })
+    }
+
     pub(crate) fn provider(
         &mut self,
         provider: &'static str,
@@ -395,19 +503,42 @@ impl Controller {
             return;
         };
         let current = scope(snapshot);
+        let endpoint = snapshot.preferences.ai.clone();
         self.command(cx, move |_| {
             let name = match provider {
                 "komoot" => "Komoot",
                 "ai" => "AI",
                 _ => "NextGIS",
             };
-            let present = desktop
-                .provider(&current, provider, change, key)
-                .map_err(|message| format!("{name} · {message}"))?;
+            let present = match desktop.provider(&current, provider, change, key) {
+                Ok(value) => value,
+                Err(message) if provider == "ai" => {
+                    return Ok((
+                        desktop,
+                        Outcome::AiCredential {
+                            account: current.account,
+                            endpoint,
+                            present: false,
+                            message: format!("AI · {message}"),
+                        },
+                    ));
+                }
+                Err(message) => return Err(format!("{name} · {message}")),
+            };
             let status = if present { "saved" } else { "not set" };
+            let message = format!("{name} credential {status}");
             Ok((
                 desktop,
-                Outcome::Notice(format!("{name} credential {status}")),
+                if provider == "ai" {
+                    Outcome::AiCredential {
+                        account: current.account,
+                        endpoint,
+                        present,
+                        message,
+                    }
+                } else {
+                    Outcome::Notice(message)
+                },
             ))
         });
     }
@@ -544,8 +675,7 @@ impl Controller {
         self.busy = true;
         self.generation += 1;
         self.notice = None;
-        self.bulk_complete = false;
-        self.export_report = None;
+        self.selection_effect = SelectionEffect::Reconcile;
         self.undo = None;
         self.restored_route = None;
         self.error = None;
@@ -609,6 +739,8 @@ impl Controller {
             let _ = this.update(cx, |this, cx| {
                 if generation == this.generation && matches!(outcome, Outcome::Session(_)) {
                     this.index = None;
+                    this.export_report = None;
+                    this.ai_credential = None;
                     this.withdrawn_revision = None;
                     this.awaiting_run = None;
                 }
@@ -669,6 +801,8 @@ impl Controller {
         });
         match result {
             Err(Failure::AccountChanged) => {
+                self.export_report = None;
+                self.ai_credential = None;
                 self.index = None;
                 self.desktop = None;
                 self.withdrawn_revision = None;

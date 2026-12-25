@@ -26,7 +26,98 @@ pub(super) fn summary(run: &Run) -> String {
     text
 }
 
+type Inventory = routesmith_application::Snapshot;
+
+fn active(s: &Inventory) -> impl Iterator<Item = &routesmith_domain::Route> {
+    s.inventory.routes.iter().filter(|r| {
+        !s.organization
+            .assignments
+            .get(&r.id)
+            .is_some_and(|a| a.archived)
+    })
+}
+
+pub(super) fn scope_diff(before: &Inventory, after: &Inventory) -> String {
+    let mut previous = active(before)
+        .map(|r| (&r.id, r))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let old = previous.len();
+    let mut added = Vec::new();
+    let mut changed = Vec::new();
+    let mut count = 0;
+    for r in active(after) {
+        count += 1;
+        match previous.remove(&r.id) {
+            None => added.push(format!("{} ({})", r.title, r.id)),
+            Some(prior) if prior != r => changed.push(format!("{} ({})", r.title, r.id)),
+            _ => {}
+        }
+    }
+    let removed = previous
+        .into_values()
+        .map(|r| format!("{} ({})", r.title, r.id))
+        .collect::<Vec<_>>();
+    let mut text =
+        format!("Active routes changed: {old} → {count}. Review the new scope before continuing.");
+    for (label, rows) in [("Added", added), ("Removed", removed), ("Changed", changed)] {
+        if !rows.is_empty() {
+            text.push_str(&format!("\n{label} ({}): {}", rows.len(), rows.join(", ")));
+        }
+    }
+    text
+}
+
 impl Library {
+    pub(super) fn update_key(&self, request: RouteUpdate, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.controller.read(cx).snapshot() else {
+            return;
+        };
+        let detail = format!(
+            "Save an API key for {}. Changing credentials pauses daily sync. Title suggestions share route facts and place names and may incur charges. No update starts here.",
+            s.preferences.ai
+        );
+        self.prompt(
+            Prompt {
+                title: "Set up AI",
+                action: "Save credential",
+                danger: false,
+            },
+            detail,
+            [("API key", String::new(), true)],
+            w,
+            cx,
+            move |v, [key], cx| {
+                if key.trim().is_empty() {
+                    return Err("Enter a key or cancel to keep your current settings.".into());
+                }
+                if crate::PREVIEW {
+                    return Err("Offline preview cannot store credentials.".into());
+                }
+                v.ops.after_key = Some(request.clone());
+                v.controller
+                    .update(cx, |c, cx| c.provider("ai", true, Some(key), cx));
+                Ok(())
+            },
+        );
+    }
+
+    pub(super) fn all_active_button(&self, cx: &Context<Self>) -> Button {
+        let state = self.controller.read(cx);
+        Button::new("update-all")
+            .main_action()
+            .label("Update all active routes")
+            .track_focus(&self.ops.update)
+            .disabled(
+                state.busy
+                    || state.revoking
+                    || state.needs_record()
+                    || state.snapshot().is_none_or(|s| {
+                        s.inventory.refreshed.is_none() || active(s).next().is_none()
+                    }),
+            )
+            .on_click(cx.listener(|v, _, w, cx| v.update_decision(true, None, w, cx)))
+    }
+
     pub(super) fn update_button(&self, cx: &Context<Self>) -> Button {
         let state = self.controller.read(cx);
         Button::new("update")
@@ -52,12 +143,40 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let all_active = retry.as_ref().is_some_and(|(r, _)| r.all_active);
+        self.update_decision(all_active, retry, window, cx);
+    }
+
+    fn update_decision(
+        &self,
+        all_active: bool,
+        retry: Option<(RouteUpdate, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let state = self.controller.read(cx);
         let Some(snapshot) = state.snapshot().cloned() else {
             return;
         };
-        let ids = self.selection.ids().clone();
+        if self
+            .results
+            .as_ref()
+            .is_none_or(|data| data.index.shelf(&self.query.base).archived)
+            || snapshot.inventory.refreshed.is_none()
+        {
+            return;
+        }
+        let origin = self.selection.ids().clone();
+        if all_active && !origin.is_empty() {
+            return;
+        }
+        let ids = if all_active {
+            Arc::new(active(&snapshot).map(|r| r.id.clone()).collect())
+        } else {
+            origin.clone()
+        };
         if let Some((request, message)) = &retry
+            && !all_active
             && (self.page != Page::Library
                 || ids.len() != request.ids.len()
                 || !ids.iter().all(|id| request.ids.contains(id)))
@@ -78,14 +197,18 @@ impl Library {
             return;
         };
         let active = data.index.shelf("all").count;
-        let scope = if n == active {
+        let scope = if all_active {
             "ALL ACTIVE ROUTES"
         } else if self.query.base != "all" || data.matches.rows.len() < active {
             "FILTERED SELECTION"
         } else {
             "SELECTED ROUTES"
         };
-        let selection = if n == 1 {
+        let selection = if all_active {
+            format!(
+                "All {n} active routes · Includes routes outside this filter · Archive excluded"
+            )
+        } else if n == 1 {
             let Some(r) = snapshot
                 .inventory
                 .routes
@@ -119,6 +242,7 @@ impl Library {
                 },
             ),
         };
+        let needs_key = state.needs_ai_key();
         let draft = cx.new(|_| choices);
         let owner = cx.weak_entity();
         window.focus(&self.ops.update, cx);
@@ -130,7 +254,7 @@ impl Library {
             let service = view.controller.read(cx);
             !service.busy
                 && !service.revoking
-                && view.selection.ids() == &ids
+                && Arc::ptr_eq(view.selection.ids(), &origin)
                 && service.snapshot().is_some_and(|s| Arc::ptr_eq(s, &opened))
         };
         window.open_dialog(cx, move |dialog, window, cx| {
@@ -174,6 +298,20 @@ impl Library {
                             window.refresh();
                         }),
                 );
+            }
+            let blocked = fields[0] && needs_key;
+            if blocked {
+                let owner=owner.clone();
+                let ids=ids.clone();
+                let current=current.clone();
+                let draft=draft.clone();
+                options=options.child(div().child("This AI destination needs a usable API key."))
+                    .child(Button::new("update-key").inline_action().label("Set up AI").on_click(move |_,w,cx| {
+                        let _=owner.update(cx,|v,cx|if current(v,cx){
+                            v.update_key(RouteUpdate{all_active,ids:ids.iter().cloned().collect(),fields,automatic},w,cx);
+                        });
+                    }))
+                    .child(Button::new("skip-titles").inline_action().label("Skip titles this time").on_click(move |_,w,cx| {draft.update(cx,|v,_|v.0[0]=false);w.refresh();}));
             }
             let check_only = !fields.contains(&true);
             let mode_padding = if spacious { 21. } else { 10. };
@@ -232,7 +370,7 @@ impl Library {
             } else if automatic {
                 ("Update", "Manual and restored fields stay protected.")
             } else {
-                ("Review", "Manual and restored fields stay protected.")
+                ("Find improvements", "Manual and restored fields stay protected.")
             };
             let explanation = format!(
                 "{detail} No routes will be deleted.{}",
@@ -295,22 +433,27 @@ impl Library {
                         .child(explanation),
                 );
             let (owner, current, draft) = (owner.clone(), current.clone(), draft.clone());
-            let submit = Button::new("submit-update")
-                .label(format!("{action} {routes}"))
+            let ids = ids.clone();
+            let submit = Button::new("submit-update").disabled(blocked)
+                .label(if !automatic && !check_only {action.to_owned()}else{format!("{action} {routes}")})
+                .accessibility_label(format!("{action} {routes} · {}", if snapshot.synthetic {"Offline sample"} else {"Komoot"}))
                 .main_action()
-                .min_w(text_units(172. + 10. * n.ilog10() as f32))
+                .min_w(text_units(196. + 10. * n.ilog10() as f32))
                 .on_click(move |_, window, cx| {
                     let _ = owner.update(cx, |view, cx| {
-                        if !current(view, cx) {
+                        if !current(view, cx) || blocked {
                             return;
                         }
                         let (fields, automatic) = *draft.read(cx);
                         let request = RouteUpdate {
-                            ids: view.selection.ids().iter().cloned().collect(),
+                            all_active,
+                            ids: ids.iter().cloned().collect(),
                             fields,
                             automatic: automatic && fields.contains(&true),
                         };
                         window.close_dialog(cx);
+                        view.ops.update_origin = view.controller.read(cx).snapshot().cloned();
+                        view.ops.maintenance_selection = (!all_active).then(||view.selection.ids().clone());
                         view.ops.updating = Some(request.clone());
                         view.controller
                             .update(cx, |c, cx| c.update_routes(request, cx));
@@ -338,14 +481,8 @@ impl Library {
         window.focus(&initial, cx);
     }
 
-    pub(super) fn update_result(
-        &self,
-        run: &Run,
-        check_only: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let heading = match run.status.as_str() {
+    pub(super) fn update_heading(run: &Run, check_only: bool) -> String {
+        match run.status.as_str() {
             "stopped" => "Update stopped".to_owned(),
             "failed" => "Update incomplete".to_owned(),
             _ if run.updated > 0 => format!(
@@ -359,7 +496,17 @@ impl Library {
             _ if run.source == "Analysis" && run.proposed > 0 => "Suggestions ready".to_owned(),
             _ if run.proposed > 0 => "No automatic edits available".to_owned(),
             _ => "No edits needed".to_owned(),
-        };
+        }
+    }
+
+    pub(super) fn update_result(
+        &self,
+        run: &Run,
+        check_only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let heading = Self::update_heading(run, check_only);
         let details = if run.status == "failed" {
             run.message.clone()
         } else if run.updated > 0 {
@@ -434,7 +581,7 @@ impl Library {
                 let target = target.clone();
                 sheet_footer()
                     .child(
-                        Button::new("result-history")
+                        Button::new("details-history")
                             .secondary_action()
                             .label("View history")
                             .on_click(cx.listener(move |v, _, w, cx| {

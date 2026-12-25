@@ -256,6 +256,7 @@ fn selected_updates_reject_empty_archived_unknown_and_changed_targets_before_wor
     let before = snapshot(&app);
     let s = scope(&before);
     let mut request = crate::RouteUpdate {
+        all_active: false,
         ids: Default::default(),
         fields: [true; 3],
         automatic: true,
@@ -294,9 +295,65 @@ fn selected_updates_reject_empty_archived_unknown_and_changed_targets_before_wor
 }
 
 #[test]
+fn all_active_update_is_closed_over_displayed_inventory() -> Test {
+    for scenario in ["addition", "replacement", "revision", "removal"] {
+        let (app, provider) = setup();
+        let before = snapshot(&app);
+        let mut request = crate::RouteUpdate {
+            all_active: true,
+            ids: before
+                .inventory
+                .routes
+                .iter()
+                .filter(|r| {
+                    !before
+                        .organization
+                        .assignments
+                        .get(&r.id)
+                        .is_some_and(|a| a.archived)
+                })
+                .map(|r| r.id.clone())
+                .collect(),
+            fields: [true; 3],
+            automatic: true,
+        };
+        let first = request.ids.pop_first().unwrap();
+        assert!(
+            app.update_routes(&scope(&before), &request, |_| {})
+                .is_err()
+        );
+        request.ids.insert(first.clone());
+        let mut rows = provider.readback()?;
+        let i = rows.iter().position(|r| r.id == first).unwrap();
+        match scenario {
+            "revision" => rows[i].revision = "new".into(),
+            "removal" => {
+                rows.remove(i);
+            }
+            "replacement" => rows[i].id = "12000".into(),
+            _ => {
+                let mut route = rows[i].clone();
+                route.id = "12000".into();
+                rows.push(route);
+            }
+        }
+        provider.save(&rows);
+        let run = app.update_routes(&scope(&before), &request, |_| {})?;
+        assert_eq!(run.message, crate::UPDATE_CHANGED, "{scenario}");
+        assert_eq!(
+            (run.checked, run.requests, run.updated, run.deleted),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(provider.requests(), "");
+    }
+    Ok(())
+}
+
+#[test]
 fn update_accepts_missing_elevation_evidence_once_and_rejects_later_changes() -> Test {
     let (app, provider) = setup();
     let request = crate::RouteUpdate {
+        all_active: false,
         ids: ["1000".into()].into(),
         fields: [false, true, false],
         automatic: false,
@@ -339,6 +396,7 @@ fn update_excludes_new_arrivals_and_unselected_routes_even_with_deletion_permiss
     routes.push(new);
     provider.save(&routes);
     let request = crate::RouteUpdate {
+        all_active: false,
         ids: ["1000".into()].into(),
         fields: [false, true, false],
         automatic: true,
@@ -386,6 +444,7 @@ fn plans_enforce_the_confirmed_operation_and_selected_ids() {
         ..Default::default()
     };
     let mut request = crate::RouteUpdate {
+        all_active: false,
         ids: ["997".into()].into(),
         fields: [true; 3],
         automatic: true,

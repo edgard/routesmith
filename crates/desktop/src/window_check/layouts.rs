@@ -34,10 +34,11 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                     ("update", "update"),
                     ("cancel-update", ""),
                     ("clear-selection", ""),
-                    ("review", "review"),
+                    ("review", ""),
+                    ("batch-inspect-0", "review"),
                     ("back-map", ""),
-                    ("duplicates", ""),
-                    ("full-compare", "duplicates"),
+                    ("batch-back", ""),
+                    ("duplicates", "duplicates"),
                     ("back-map", ""),
                     ("Settings", ""),
                     ("update-preferences", "preferences"),
@@ -254,6 +255,11 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                                     w.find("route-1000").bounds().top()
                                         == w.find("route-999").bounds().top(),
                                     scene == "grid"
+                                );
+                            } else if scene == "duplicates" {
+                                assert!(
+                                    w.find("pair-summary").visible()
+                                        && w.find("comparison-details").visible()
                                 );
                             } else if nav {
                                 assert_eq!(w.find("heading").label(), Some(id));

@@ -89,7 +89,7 @@ impl Library {
         let compact = height < 800. || text_scale(cx) > 1.;
         let pad = px(if compact { 20. } else { 32. });
         let intro=div().flex().flex_col().gap(px(if compact {10.}else{16.}))
-            .child(caption("SETUP   /   1 OF 2").text_color(rgb(SLATE)))
+            .child(caption("KOMOOT   /   SIGN IN").text_color(rgb(SLATE)))
             .child(div().font_weight(FontWeight::EXTRA_BOLD).text_size(text_units(26.))
                 .child("Connect your Komoot account"))
             .child(div().text_color(rgb(SLATE)).child(if crate::PREVIEW {
@@ -116,7 +116,7 @@ impl Library {
         } else {
             intro.children([
                 ("Your library stays personal","Folders, tags, favorites and Archive stay on this device. Other apps and their scheduled jobs can still change Komoot."),
-                ("You control every connection","Next, choose optional AI and map services. Only Komoot is required. Daily sync and deletion stay off."),
+                ("You control every connection","Only Komoot is required. Choose optional services in Settings → Connections. Daily sync and deletion stay off."),
             ].into_iter().map(|(title,detail)|div().border_t_1().border_color(rgb(RULE)).pt(px(14.))
                 .child(div().font_weight(FontWeight::BOLD).child(title))
                 .child(div().mt(px(6.)).text_size(text_units(14.)).text_color(rgb(SLATE)).child(detail))))
@@ -274,7 +274,7 @@ impl Library {
                     .child(section("Connected services"))
                     .child(div().flex().items_center().gap(px(12.))
                         .child(Button::new("setup-services").inline_action().label("Service setup")
-                            .disabled(busy).on_click(cx.listener(|v, _, w, cx| v.ready_notice(w, cx))))
+                            .disabled(busy).on_click(cx.listener(|v, _, w, cx| v.service_setup(w, cx))))
                         .child(action("advanced", "Advanced", "Advanced preferences"))),
             )
             .child(row(
@@ -345,6 +345,8 @@ impl Library {
         cx: &mut Context<Self>,
     ) {
         use super::settings::controls::compact_row as row;
+        let advanced = cx.new(|_| false);
+        let advanced_focus = cx.focus_handle().tab_stop(true);
         let owner = cx.entity();
         let scroll = gpui_kit::ScrollHandle::new();
         let close = cx.focus_handle();
@@ -359,6 +361,18 @@ impl Library {
                 let body = super::prompt::keyboard_scroll(div().id("connection-body").max_h((w.viewport_size().height - px(280.)).max(px(180.))).overflow_y_scroll(), &scroll);
                 let footer = sheet_footer().child(Button::new("close-service").secondary_action().track_focus(&close).label("Close").on_click(|_, w, cx| w.close_dialog(cx)));
                 let disabled = busy || crate::PREVIEW;
+                let show_advanced=*advanced.read(cx);
+                let toggle=advanced.clone();
+                let enter_advanced=advanced.clone();
+                let focused=advanced_focus.clone();
+                let dialog=dialog.when(id=="manage-ai",|dialog|dialog.on_ok(move |_,w,cx|{
+                    if focused.is_focused(w) {
+                        enter_advanced.update(cx,|value,_|*value = !show_advanced);
+                        w.refresh();
+                        return false;
+                    }
+                    true
+                }));
                 let credential = |service: &'static str, name: &'static str| {
                     let check = Button::new("check-credential")
                         .inline_action()
@@ -455,12 +469,16 @@ impl Library {
                                     div().mt(px(8.)).child(Button::new("get-key").inline_action()
                                         .label(label).disabled(disabled)
                                         .on_click(move |_, _, cx| cx.open_url(url))))))
-.when(id=="manage-ai",|el|el.child(row("Endpoint and model",format!("{} · {}", prefs.ai, prefs.model),
- Button::new("provider-endpoint").inline_action().label("Edit provider").disabled(busy).on_click(cx.listener(|v,_,w,cx|{
- let prefs=&v.controller.read(cx).snapshot().unwrap().preferences;
- v.prompt(Prompt{title:"AI provider",action:"Save settings",danger:false},"Use an HTTPS address without secrets. Each endpoint needs its own API key. Route facts and place names can reveal where you ride. Changes may pause daily sync. Requests can incur charges.",
- [("Service endpoint",prefs.ai.clone(),false),("Model",prefs.model.clone(),false)],w,cx,|v,[ai,model],cx|v.save_section(cx,|p|{p.ai=ai;p.model=model;}))
- })))).child(row("Optional overrides","Title analyst and custom token rates.",v.pricing_button(busy,cx))))
+                            .when(id=="manage-ai",|el|el.child(row("Endpoint and models",format!("{} · {}",prefs.ai,prefs.ai_models()),
+                                Button::new("ai-advanced").track_focus(&advanced_focus).inline_action().label(if show_advanced {"Hide advanced"}else{"Advanced"})
+                                    .on_click(move |_,w,cx|{toggle.update(cx,|value,_|*value = !show_advanced);w.refresh();})))
+                                .when(show_advanced,|el|el.child(row("AI provider","Each endpoint needs its own key.",
+                                    Button::new("provider-endpoint").inline_action().label("Edit provider").disabled(busy).on_click(cx.listener(|v,_,w,cx|{
+                                        let prefs=&v.controller.read(cx).snapshot().unwrap().preferences;
+                                        v.prompt(Prompt{title:"AI provider",action:"Save settings",danger:false},"Use an HTTPS address without secrets. Each endpoint needs its own API key. Route facts and place names can reveal where you ride. Changes may pause daily sync. Requests can incur charges.",
+                                            [("Service endpoint",prefs.ai.clone(),false),("Model",prefs.model.clone(),false)],w,cx,|v,[ai,model],cx|v.save_section(cx,|p|{p.ai=ai;p.model=model;}))
+                                    }))))
+                                    .child(row("Optional overrides","Title analyst and custom token rates.",v.pricing_button(busy,cx)))))
  .when(id=="manage-nextgis",|el|el.child(row("Optional service","Your personal link stays in the operating system’s secure storage.",div())))
 .child(credential(service, name)).child(row(
                                 "Remove credential",
@@ -531,7 +549,7 @@ impl Library {
         )
     }
 
-    pub(super) fn ready_notice(&self, w: &mut Window, cx: &mut Context<Self>) {
+    fn service_setup(&self, w: &mut Window, cx: &mut Context<Self>) {
         use super::settings::controls::compact_row as row;
         let controller = self.controller.clone();
         let Some(s) = controller.read(cx).snapshot() else {
@@ -539,7 +557,7 @@ impl Library {
         };
         let account = s.account.clone();
         self.notice(
-            "SETUP   /   2 OF 2",
+            "SETTINGS   /   CONNECTIONS",
             "Choose your services",
             move |cx| {
                 let state = controller.read(cx);

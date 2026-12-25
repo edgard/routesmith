@@ -10,6 +10,14 @@ impl Library {
                     .iter()
                     .any(|c| c.id == route.id && c.status == "applied" && c.restorable)
         })?;
+        // The current receipt already links here. Keep this route-specific shortcut
+        // for when another operation supersedes it.
+        if service
+            .run_result()
+            .is_some_and(|result| result.run.id == run.id)
+        {
+            return None;
+        }
         let mut applied = run
             .changes
             .iter()
@@ -208,53 +216,10 @@ impl Library {
         let Some(s) = data.index.snapshot.suggestions.get(&r.id) else {
             return;
         };
-        let draft = self
-            .review
-            .drafts
-            .entry(r.id.clone())
-            .or_insert_with(|| Draft {
-                revision: r.revision.clone(),
-                suggestion: s.clone(),
-                choices: Choices::available(r, s),
-            });
-        edit(&mut draft.choices);
+        self.review.change(r, s, edit);
+        self.review.advance = None;
+        self.review.prepared = None;
         cx.notify();
-    }
-
-    fn apply_review(
-        &mut self,
-        data: &Results,
-        i: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let r = data.index.row(i).route;
-        if !self.selection.current(data)
-            || self.review.route.as_ref() != Some(&r.id)
-            || !self.review.editing()
-            || self.controller.read(cx).busy
-        {
-            return;
-        }
-        let Some(s) = data.index.snapshot.suggestions.get(&r.id) else {
-            return;
-        };
-        let choices = self.review.choices(r, s);
-        let fields = choices.fields();
-        if fields.is_empty() {
-            return;
-        }
-        let trigger = self.review.origin.as_ref().unwrap().apply.clone();
-        self.preview_intent(
-            Intent::Edit {
-                id: r.id.clone(),
-                fields,
-                alternate: choices.selected[0] && choices.alternate,
-            },
-            &trigger,
-            window,
-            cx,
-        );
     }
 
     pub(in crate::library) fn review_info(
@@ -283,9 +248,7 @@ impl Library {
         } else {
             &s.title
         };
-        let alternatives = s.alternate.as_deref().is_some_and(|name| {
-            !name.trim().is_empty() && name.trim() != r.title.trim() && s.alternate != s.title
-        });
+        let alternatives = self.review.can_compare_titles(r, s);
         let stop = s.stop.as_deref().unwrap_or_default();
         let before = [
             row.title,
@@ -296,7 +259,14 @@ impl Library {
             },
         ];
         let details = [
-            title.clone().unwrap_or_default(),
+            if Choices::personal(r, s) {
+                format!(
+                    "{} · Replaces your title",
+                    title.as_deref().unwrap_or_default()
+                )
+            } else {
+                title.clone().unwrap_or_default()
+            },
             s.description.clone().unwrap_or_default(),
             format!("Add {stop} · Keep existing stops"),
         ];
@@ -335,7 +305,14 @@ impl Library {
                         div().w(gpui_kit::rems(9.)).flex_none().child(
                             Checkbox::new(id)
                                 .label(label)
-                                .accessibility_label(label)
+                                .accessibility_label(if n == 0 && Choices::personal(r, s) {
+                                    "Replace my personal title"
+                                } else {
+                                    label
+                                })
+                                .disabled(
+                                    self.review.masked[n] || self.review.excluded.contains(&r.id),
+                                )
                                 .checked(choices.selected[n])
                                 .on_change(cx.listener(move |v, value: &bool, _, cx| {
                                     v.set_choice(&snapshot, i, |d| d.selected[n] = *value, cx);
@@ -375,8 +352,28 @@ impl Library {
         let title_label = format!("{} · Route {}", row.title, r.id);
         let finished = pos + 1 == self.review.len();
         let defer_copy = total == 0 && pair.as_ref().is_some_and(|p| p.copy == r.id);
-        let for_apply = data.clone();
-        let for_skip = data.clone();
+        let (approval, issue, ready) = self.detail_approval();
+        let edited_id = r.id.clone();
+        let excluded = self.review.excluded.contains(&edited_id);
+        let title_only = self.review.title_only;
+        let save_label = if title_only {
+            "Save title only".into()
+        } else {
+            format!(
+                "{} · {ready} edit{}",
+                if finished {
+                    "Save changes"
+                } else {
+                    "Save & next"
+                },
+                if ready == 1 { "" } else { "s" }
+            )
+        };
+        let destination = if snapshot.synthetic {
+            "Offline sample"
+        } else {
+            "Komoot"
+        };
         let busy = self.controller.read(cx).busy;
         let blocked = snapshot
             .history
@@ -418,8 +415,8 @@ impl Library {
                                             .child(row.title.to_owned()),
                                     )
                                     .child(div().text_color(rgb(SLATE)).truncate().child(format!(
-                                        "{} · {} · Route {} · Account {}",
-                                        row.subtitle, r.visibility, r.id, snapshot.account
+                                        "{destination} · Account {} · Route {} · {} · {}",
+                                        snapshot.account, r.id, row.subtitle, r.visibility
                                     ))),
                             )
                             .child(stat("Distance", row.distance.to_owned()))
@@ -427,7 +424,7 @@ impl Library {
                             .child(stat("Stops", r.stops.len().to_string())),
                     )
                     .when_some(
-                        s.protection.as_ref().filter(|_| self.review.scope.as_ref().is_none_or(|u| u.fields[0])),
+                        s.protection.as_ref().filter(|_| self.review.titles_in_scope()),
                         |el, reason| el.child(div().p(px(12.)).rounded_md().bg(rgb(TINT)).child(format!("Protected title · {reason}"))),
                     )
                     .when(total > 0, |el| {
@@ -448,19 +445,22 @@ impl Library {
                                         .child(status),
                                 )
                     .when(alternatives, |el| {
-                        let data = data.clone();
                         el.child(div().flex_1()).child(
                             Button::new("review-alternate")
                                 .inline_action()
-                                .label("Compare titles")
-                                .on_click(cx.listener(move |v, _, w, cx| {
-                                    v.choose_title(data.clone(), i, w, cx);
+                                .label(if title_only {"Done"}else{"Compare titles"})
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    v.review.title_only = !title_only;
+                                    v.review.prepared = None;
+                                    cx.notify();
                                 })),
                         )
                     })
                         )
                     })
+                    .when(title_only && alternatives,|el|el.child(self.title_choices(data,i,cx)))
                     .children(fields)
+                    .when(!issue.is_empty(),|el|el.child(div().text_color(rgb(SLATE)).child(issue)))
                     .when_some(self.review.analysis_id.as_ref().and_then(|id| snapshot.history.iter().find(|run| &run.id == id)), |el, run| {
                         el.when_some(run.gaps.get(&r.id), |el, reasons| {
                             let text = reasons.join("\n");
@@ -491,7 +491,7 @@ impl Library {
                                 .label("Compare copies")
                                 .on_click(cx.listener(move |v, _, w, cx| {
                                     w.focus(&trigger, cx);
-                                    v.quick_comparison(pair.clone(), w, cx);
+                                    v.open_pair(pair.clone(), w, cx);
                                 })),
                         )
                     })
@@ -503,7 +503,7 @@ impl Library {
                         } else if finished {
                             el.child(if total > 0 { "Only selected edits will be saved." } else { "No edits selected." })
                         } else {
-                            el.child("Next keeps your draft.")
+                            el.child(if cfg!(target_os="macos"){"← → Browse · ⌘ Enter Save"}else{"← → Browse · Ctrl Enter Save"})
                         }
                     }))
                     .when(pos > 0, |el| {
@@ -519,10 +519,12 @@ impl Library {
                         el.child(
                             Button::new("review-skip")
                                 .map(|b| if single { b.secondary_action() } else { b.inline_action() })
-                                .disabled(count == 0)
-                                .label("Clear")
-                                .on_click(cx.listener(move |v, _, _, cx| {
-                                    v.set_choice(&for_skip, i, |d| d.selected.fill(false), cx);
+                                .label(if excluded {"Include"}else{"Skip"})
+                                .on_click(cx.listener(move |v, _, w, cx| {
+                                    if excluded {v.review.excluded.remove(&edited_id);} else {v.review.excluded.insert(edited_id.clone());}
+                                    v.review.prepared=None;
+                                    if !excluded {v.queue_entry(pos+1,w,cx);}
+                                    cx.notify();
                                 })),
                         )
                     })
@@ -541,12 +543,15 @@ impl Library {
                     ))
                     .when(total>0,|el|el
                         .child(
-                            Button::new("review-apply")
+                            Button::new(if title_only {"choose-title"}else{"review-apply"})
                                 .track_focus(&handles.apply)
                                 .main_action()
-                                .label(format!("Apply {count} edit{}", if count == 1 { "" } else { "s" }))
-                                .unavailable(count == 0 || busy || blocked)
-                                .on_click(cx.listener(move |v, _, w, cx| v.apply_review(&for_apply, i, w, cx))),
+                                .accessibility_label(format!("{save_label} · Route {} · {destination}",r.id))
+                                .label(save_label)
+                                .unavailable(approval.is_none() || busy || blocked)
+                                .on_click(cx.listener(move |v, event:&gpui_kit::ClickEvent, w, cx| {
+                                    if event.click_count()==1 && let Some(key)=&approval {v.save_detail(key,w,cx)}
+                                })),
                         )
                     ),
             )
@@ -554,82 +559,39 @@ impl Library {
 }
 
 impl Library {
-    fn choose_title(&self, data: Rc<Results>, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+    fn title_choices(
+        &self,
+        data: &Rc<Results>,
+        i: usize,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let r = data.index.row(i).route;
-        let s = &data.index.snapshot.suggestions[&r.id];
-        let Some((first, other)) = s.title.clone().zip(s.alternate.clone()) else {
-            return;
-        };
-        let choice = cx.new(|_| self.review.choices(r, s).alternate);
-        let value = choice.clone();
-        let reason = s.reason.clone();
-        let previous = r.title.clone();
-        let cancel = cx.focus_handle();
-        let initial = cancel.clone();
-        self.notice(
-            format!("ACCOUNT {}   /   TITLE", data.index.snapshot.account),
-            "Which name fits?",
-            move |ctx| {
-                div()
-                    .child(format!(
-                        "Replace “{previous}” with one of these titles. Other edits stay unapplied."
-                    ))
-                    .child(style::detail_line("Suggested title", reason.clone()))
-                    .children([first.clone(), other.clone()].into_iter().enumerate().map(
-                        |(n, name)| {
-                            let choice = choice.clone();
-                            div().mt(px(12.)).child(
-                                gpui_kit::component::radio::Radio::new(if n == 0 {
-                                    "title-first"
-                                } else {
-                                    "title-alternate"
-                                })
-                                .label(name)
-                                .checked(*choice.read(ctx) == (n == 1))
-                                .on_change(move |_, w, cx| {
-                                    choice.update(cx, |v, _| *v = n == 1);
-                                    w.refresh();
-                                }),
-                            )
-                        },
-                    ))
-            },
-            move |cx| {
-                let data = data.clone();
-                let value = value.clone();
-                sheet_footer()
-                    .child(style::dismiss("Cancel").track_focus(&cancel))
-                    .child(
-                        Button::new("choose-title")
-                            .main_action()
-                            .label("Apply title only")
-                            .on_click(cx.listener(move |v, _, w, cx| {
-                                let alternate = *value.read(cx);
-                                w.close_dialog(cx);
-                                let id = data.index.row(i).route.id.clone();
-                                if v.selection.current(&data)
-                                    && v.review.route.as_ref() == Some(&id)
-                                    && let Some(origin) = &v.review.origin
-                                {
-                                    let trigger = origin.apply.clone();
-                                    v.preview_intent(
-                                        Intent::Edit {
-                                            id,
-                                            fields: vec!["title".into()],
-                                            alternate,
-                                        },
-                                        &trigger,
-                                        w,
-                                        cx,
-                                    );
-                                }
-                            })),
-                    )
-            },
-            w,
-            cx,
-        );
-        w.focus(&initial, cx);
+        let q = &data.index.snapshot.suggestions[&r.id];
+        let alternate = self.review.choices(r, q).alternate;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child("Choose a name, then select Title. Other edits stay in your draft.")
+            .children(
+                [&q.title, &q.alternate]
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(n, name)| {
+                        let data = data.clone();
+                        gpui_kit::component::radio::Radio::new(if n == 0 {
+                            "title-first"
+                        } else {
+                            "title-alternate"
+                        })
+                        .label(name.clone())
+                        .checked(alternate == (n == 1))
+                        .on_change(cx.listener(move |v, _, _, cx| {
+                            v.set_choice(&data, i, |d| d.alternate = n == 1, cx)
+                        }))
+                    }),
+            )
     }
     pub(in crate::library) fn queue_entry(
         &mut self,
@@ -641,65 +603,9 @@ impl Library {
             return;
         }
         if at >= self.review.len() {
-            self.finish_review(w, cx);
+            self.back_from_review(w, cx);
             return;
         }
         self.show_entry(at, w, cx);
-    }
-    fn finish_review(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let pairs = self
-            .review
-            .pairs
-            .iter()
-            .filter(|pair| {
-                self.review
-                    .scope
-                    .as_ref()
-                    .is_none_or(|scope| scope.ids.contains(&pair.copy))
-            })
-            .count();
-        let enabled = self.controller.read(cx).deletion_enabled();
-        self.back_from_review(w, cx);
-        if pairs == 0 {
-            return;
-        }
-        self.notice(
-            "REVIEW QUEUE   /   END OF QUEUE",
-            "Review complete",
-            move |_| {
-                div().child("You can compare the routes again in Duplicates.").child(style::detail_line(
-                    "Automatic deletion",
-                    if enabled {
-                        "A permitted daily run can still delete older copies. Turn off automatic deletion to keep them."
-                    } else {
-                        "Automatic deletion is off. Both routes stay in your library."
-                    },
-                ))
-            },
-            |cx| {
-                sheet_footer()
-                    .child(
-                        Button::new("end-preferences")
-                            .secondary_action()
-                            .label("Update preferences")
-                            .on_click(cx.listener(|v, _, w, cx| {
-                                w.close_dialog(cx);
-                                v.update_settings(w, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("end-library")
-                            .main_action().icon(IconName::ArrowLeft)
-                            .label("Back to library")
-                            .on_click(cx.listener(|v, _, w, cx| {
-                                w.close_dialog(cx);
-                                v.map.open = false;
-                                v.navigate(Page::Library, w, cx);
-                            })),
-                    )
-            },
-            w,
-            cx,
-        );
     }
 }

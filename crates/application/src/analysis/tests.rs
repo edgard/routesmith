@@ -100,6 +100,22 @@ fn idle_expiry_rejects_an_open_approval_without_analysis() {
             false,
         )
         .unwrap();
+    let r = s.inventory.routes.iter().find(|r| r.id == "1000").unwrap();
+    let q = &s.suggestions["1000"];
+    let batch = app
+        .prepare_review(
+            scope(&s),
+            None,
+            vec![crate::ReviewChoice {
+                id: r.id.clone(),
+                revision: r.revision.clone(),
+                proposal: q.clone(),
+                fields: [true, true, false],
+                alternate: false,
+                personal: Some((r.title.clone(), q.title.clone().unwrap())),
+            }],
+        )
+        .unwrap();
     let mut cached: Cached = app
         .store
         .read(&s.account, Record::Evidence)
@@ -131,6 +147,8 @@ fn idle_expiry_rejects_an_open_approval_without_analysis() {
     assert!(after["1000"].description.is_some());
     assert!(next.unwrap() > now);
     assert!(app.confirm(&scope(&s), &plan.token, None).is_err());
+    let preview = app.publish_review(batch).unwrap();
+    assert!(app.confirm(&scope(&s), &preview.token, None).is_err());
     let current = snapshot();
     assert_eq!(current.inventory.routes, s.inventory.routes);
     assert_eq!(current.history.len(), s.history.len());
@@ -409,6 +427,7 @@ fn selected_evidence_only_requests_enabled_fields_and_reserves_unselected_names(
     other.title = "New proposal".into();
     s.inventory.routes.push(other);
     let request = crate::RouteUpdate {
+        all_active: false,
         ids: [s.inventory.routes[0].id.clone()].into(),
         fields: [true, false, false],
         automatic: false,

@@ -291,6 +291,7 @@ impl Library {
         &mut self,
         rail: f32,
         large: bool,
+        has_result: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -312,6 +313,10 @@ impl Library {
             (height * 0.41)
                 .clamp(280., 412.)
                 .min(height - table_chrome - row_min)
+        } - if has_result {
+            super::operations::RESULT_HEIGHT
+        } else {
+            0.
         };
         let pad = if large { 40. } else { 24. };
         let data = self.results.as_ref().unwrap().clone();

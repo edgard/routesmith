@@ -45,6 +45,7 @@ use std::{rc::Rc, sync::Arc};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Library,
+    Duplicates,
     History,
     Settings,
 }
@@ -149,10 +150,27 @@ impl Library {
             {
                 cx.notify();
             } else {
-                if controller.read(cx).bulk_complete {
-                    view.selection.clear();
-                } else if let Some(report) = &controller.read(cx).export_report {
-                    view.selection.retain_failed(&report.failed);
+                use crate::controller::SelectionEffect;
+                let state = controller.read(cx);
+                match state.selection_effect {
+                    SelectionEffect::OrganizationReplaced => view.selection.clear(),
+                    SelectionEffect::ExportFinished => {
+                        if let Some(report) = &state.export_report
+                            && view
+                                .ops
+                                .export_selection
+                                .take()
+                                .is_some_and(|origin| Arc::ptr_eq(&origin, view.selection.ids()))
+                        {
+                            view.selection.retain_failed(&report.failed);
+                        }
+                    }
+                    SelectionEffect::Reconcile => {}
+                }
+                if let Some(result) = state.run_result()
+                    && let Some(s) = state.snapshot()
+                {
+                    view.review.rebase_verified(s, result.run);
                 }
                 view.update_results(false, cx);
                 if controller.read(cx).undo.as_ref().is_some_and(|change| {
@@ -304,6 +322,10 @@ impl Library {
     ) {
         if self.page != Page::Library || window.has_active_dialog(cx) || window.has_active_sheet(cx)
         {
+            return;
+        }
+        if self.review.in_batch() {
+            self.batch_keys(event, window, cx);
             return;
         }
         if self.map.open {
@@ -497,6 +519,7 @@ impl Library {
                     } else {
                         match self.page {
                             Page::Library => "OFFLINE PREVIEW / LIBRARY",
+                            Page::Duplicates => "OFFLINE PREVIEW / DUPLICATES",
                             Page::History => "OFFLINE PREVIEW / ACTIVITY",
                             Page::Settings => "OFFLINE PREVIEW / PREFERENCES",
                         }
@@ -595,10 +618,7 @@ impl Library {
         let offline = self.ops.refresh_error.is_some() && !service.needs_record();
         let failed = service.error.is_some() || offline;
         let selected = !self.selection.ids().is_empty();
-        let undo = service
-            .undo
-            .as_ref()
-            .filter(|_| !selected && !failed && !service.busy);
+        let undo = service.undo.as_ref().filter(|_| !failed && !service.busy);
         let status = match (&service.error, service.busy, self.results.is_some()) {
             (_, true, false) => "Opening library".to_string(),
             (_, true, true) if self.ops.updating.is_some() && selected => {
@@ -616,7 +636,25 @@ impl Library {
                 }
             }
             (Some(message), false, _) => message.clone(),
-            _ if selected => self.selection.summary(self.results.as_ref().unwrap()),
+            _ if selected
+                && matches!(
+                    service.selection_effect,
+                    crate::controller::SelectionEffect::ExportFinished
+                ) =>
+            {
+                format!(
+                    "{} · {} selected",
+                    service.notice.as_deref().unwrap_or_default(),
+                    self.selection.ids().len()
+                )
+            }
+            _ if selected => {
+                let totals = self.selection.summary(self.results.as_ref().unwrap());
+                match undo.and_then(|change| change.bulk_message.as_ref()) {
+                    Some(message) => format!("{message} · {totals}"),
+                    None => totals,
+                }
+            }
             _ if undo.is_some() => undo
                 .and_then(|change| change.bulk_message.clone())
                 .unwrap_or_else(|| "Removed 1 favorite.".into()),
@@ -680,11 +718,18 @@ impl Library {
                 div()
                     .id("status")
                     .test_support()
-                    .role(if selected {
-                        gpui_kit::Role::Label
-                    } else {
-                        gpui_kit::Role::Status
-                    })
+                    .role(
+                        if selected
+                            && !matches!(
+                                service.selection_effect,
+                                crate::controller::SelectionEffect::ExportFinished
+                            )
+                        {
+                            gpui_kit::Role::Label
+                        } else {
+                            gpui_kit::Role::Status
+                        },
+                    )
                     .aria_label(status.clone())
                     .flex_1()
                     .min_w_0()
@@ -692,6 +737,22 @@ impl Library {
                     .overflow_y_scroll()
                     .child(status),
             )
+            .when(service.export_report.is_some(), |bar| {
+                bar.child(
+                    Button::new("export-details")
+                        .track_focus(&self.ops.report)
+                        .inline_action()
+                        .map(|b| {
+                            if selected || inner < 760. {
+                                b.icon(IconName::ArrowDown).tooltip("GPX details")
+                            } else {
+                                b.label("GPX details")
+                            }
+                        })
+                        .accessibility_label("GPX details")
+                        .on_click(cx.listener(|v, _, w, cx| v.export_details(w, cx))),
+                )
+            })
             .when(undo.is_some(), |bar| {
                 bar.child(
                     Button::new("undo-local")
@@ -720,7 +781,16 @@ impl Library {
                             }
                         })),
                 )
-                .child(self.selection_actions(inner >= 930. && !failed, cx))
+                .child(self.selection_actions(
+                    inner
+                        >= if undo.is_some() || service.export_report.is_some() {
+                            1030.
+                        } else {
+                            930.
+                        }
+                        && !failed,
+                    cx,
+                ))
             })
             .when(
                 failed && !(offline && selected && self.query.base != "archive"),
@@ -863,6 +933,10 @@ impl Render for Library {
             84.
         };
         let (title, summary) = match (&self.results, self.page) {
+            (_, Page::Duplicates) => (
+                "Duplicates".into(),
+                "Compare exact matches before deciding which copies to keep.".into(),
+            ),
             (_, Page::History) => (
                 "History".into(),
                 "Review changes to your Komoot routes and restore earlier values.".into(),
@@ -890,8 +964,20 @@ impl Render for Library {
         if !on_map && self.controller.read(cx).tiles.online_active() {
             self.controller.update(cx, |c, cx| c.tiles.stop_online(cx));
         }
-        let body = if on_map {
-            self.map_body(rail, large, window, cx).into_any_element()
+        self.prepare_batch(cx);
+        let mut line = self.result_line(cx);
+        let body = if self.review.in_batch() {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(self.batch_body(cx))
+                .children(line.take())
+                .into_any_element()
+        } else if on_map {
+            self.map_body(rail, large, line.is_some(), window, cx)
+                .into_any_element()
         } else {
             let results = div()
                 .flex_1()
@@ -910,13 +996,18 @@ impl Render for Library {
                                 el.child(self.collection_bar(form, inner, cx))
                             })
                             .child(self.list(inner, cx))
+                    } else if self.page == Page::Duplicates {
+                        column.child(self.duplicate_state(cx))
                     } else if self.page == Page::History {
                         column.child(self.history(cx))
                     } else {
                         column.child(self.form(large, inner, cx))
                     }
                 })
-                .child(self.footer(foot, inner / scale, cx));
+                .children(line.take())
+                .when(self.page != Page::Duplicates, |d| {
+                    d.child(self.footer(foot, inner / scale, cx))
+                });
             div()
                 .flex_1()
                 .min_w_0()
@@ -964,6 +1055,8 @@ impl Render for Library {
             .track_focus(&self.root)
             .key_context("Library")
             .on_action(cx.listener(Self::focus_search))
+            .capture_key_down(cx.listener(Self::review_down))
+            .capture_key_up(cx.listener(Self::review_up))
             .on_key_down(cx.listener(Self::scroll_keys))
             .when(
                 rail > 0. && !(self.page == Page::Library && self.map.open && self.map.expanded),
@@ -978,11 +1071,17 @@ impl Render for Library {
                     .flex_col()
                     .relative()
                     .child(body)
+                    .children(line)
                     .children(self.operation_status(on_map, rail == 0., cx)),
             );
         #[cfg(feature = "window-check")]
-        let content =
-            content.when_some(self.marker, |el, value| el.child(benchmark::marker(value)));
+        let content = content.when_some(self.marker, |el, value| {
+            // The ready marker must share the exact render that enables Save.
+            let ready = (201..=232).contains(&value)
+                && self.review.in_batch()
+                && self.review_probe().1.is_some();
+            el.child(benchmark::marker(if ready { value + 1000 } else { value }))
+        });
         #[cfg(target_os = "linux")]
         if matches!(
             window.window_decorations(),

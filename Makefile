@@ -20,7 +20,7 @@ check:
 	cargo fmt --all -- --check
 	cargo check --locked --workspace
 	cargo check --locked $(DRIVER)
-	python3 -B $(BENCH)/test_report.py
+	python3 -B -m unittest discover -s $(BENCH) -p 'test_*.py'
 
 test:
 	cargo test --locked --release -p routesmith-native --lib
@@ -28,7 +28,7 @@ test:
 	cargo test --locked --release -p routesmith-application --lib
 	cargo test --locked --release -p routesmith-domain -p routesmith-adapters -p routesmith-application --features synthetic --lib
 	cargo test --locked --release -p routesmith-application --features synthetic --test desktop --test workflows --test mutations --test upgrade --test fixtures
-	python3 -B $(BENCH)/test_report.py
+	python3 -B -m unittest discover -s $(BENCH) -p 'test_*.py'
 
 preview:
 	cargo run --locked --release $(PREVIEW)

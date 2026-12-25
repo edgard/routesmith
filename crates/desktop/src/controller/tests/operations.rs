@@ -43,11 +43,56 @@ fn submit(controller: &Entity<Controller>, cx: &mut TestAppContext, id: u64) -> 
         state.confirm(id, cx);
         assert!(!state.busy);
         assert_eq!(
-            state.last_run.as_ref(),
+            state.run_result().map(|r| &r.run.id),
             result.history.first().map(|r| &r.id)
         );
     });
     result
+}
+
+#[gpui_kit::test]
+fn receipts_follow_the_exact_run_and_account_not_the_selection(cx: &mut TestAppContext) {
+    use RunDisposition::*;
+    use routesmith_application::Run;
+    let controller = ready(cx);
+    controller.update(cx, |c, _| {
+        let mut snapshot = c.desktop.as_ref().unwrap().snapshot().unwrap().unwrap();
+        let cases = [
+            ("completed", 0, Clean),
+            ("unchanged", 0, Unchanged),
+            ("completed", 1, Partial),
+            ("stopped", 0, Stopped),
+            ("failed", 0, Failed),
+            ("unresolved", 0, Recovery),
+            ("paused", 0, Recovery),
+        ];
+        for (i, (status, deferred, _)) in cases.iter().enumerate() {
+            snapshot.history.insert(
+                0,
+                Run {
+                    id: i.to_string(),
+                    status: (*status).into(),
+                    deferred: *deferred,
+                    ..Default::default()
+                },
+            );
+        }
+        c.index = Some(Arc::new(LibraryIndex::new(Arc::new(snapshot))));
+        for (i, (_, _, expected)) in cases.iter().enumerate() {
+            c.reconcile_outcome(Outcome::Run(i.to_string()), None);
+            let receipt = c.run_result().unwrap();
+            assert_eq!(receipt.run.id, i.to_string());
+            assert_eq!(receipt.disposition, *expected);
+            assert!(matches!(c.selection_effect, SelectionEffect::Reconcile));
+        }
+        c.last_run.as_mut().unwrap().account = "other account".into();
+        assert!(c.run_result().is_none());
+        c.busy = true;
+        assert!(!c.publish(c.generation - 1, Err(Failure::AccountChanged)));
+        assert!(c.snapshot().is_some());
+        assert!(c.publish(c.generation, Err(Failure::AccountChanged)));
+        assert!(c.run_result().is_none());
+    });
 }
 
 #[gpui_kit::test]
@@ -326,6 +371,9 @@ fn only_stop_the_displayed_job_and_retry_after_two_completions(cx: &mut TestAppC
                     assert!(state.desktop.as_ref().unwrap().stop(account, job).is_err());
                 }
             });
+            cx.dispatcher
+                .advance_clock(std::time::Duration::from_millis(201));
+            cx.run_until_parked();
             p.check(cx, |window, cx| {
                 assert!(window.try_find("change-dialog").is_none());
                 assert!(
@@ -379,7 +427,12 @@ fn only_stop_the_displayed_job_and_retry_after_two_completions(cx: &mut TestAppC
     assert_eq!(complete.history.len(), 2);
     let run = &complete.history[0];
     assert_eq!((run.checked, run.archived, run.proposed), (9, 2, 8));
-    cx.read(|cx| assert_eq!(controller.read(cx).last_run.as_ref(), Some(&run.id)));
+    cx.read(|cx| {
+        assert_eq!(
+            controller.read(cx).run_result().map(|r| &r.run.id),
+            Some(&run.id)
+        )
+    });
 }
 
 #[gpui_kit::test]
@@ -502,6 +555,7 @@ fn update_binds_the_selected_ids_and_ignores_duplicate_permission(cx: &mut TestA
     controller.update(cx, |v, cx| {
         v.update_routes(
             routesmith_application::RouteUpdate {
+                all_active: false,
                 ids: ["1000".into()].into(),
                 fields: [false, true, false],
                 automatic: true,
@@ -549,6 +603,62 @@ fn switch_disconnect_and_reconnect_never_transfer_state(cx: &mut TestAppContext)
     let back = current(&c, cx);
     assert_eq!(back.account, initial.account);
     assert!(!back.schedule.enabled && !back.policy.enabled);
+}
+
+#[gpui_kit::test]
+fn multi_tag_write_is_atomic_and_rejects_stale_membership(cx: &mut TestAppContext) {
+    let c = ready(cx);
+    let app = cx.read(|cx| c.read(cx).desktop.clone().unwrap());
+    let before = current(&c, cx);
+    let edit = Edit::Tags {
+        ids: vec!["1000".into(), LAKESIDE.into()],
+        changes: [("scenic".into(), true), ("coffee".into(), false)].into(),
+    };
+    app.edit(
+        &scope(&before),
+        Edit::Favorite {
+            id: LAKESIDE.into(),
+            value: true,
+        },
+    )
+    .unwrap();
+    let changed = app.snapshot().unwrap().unwrap();
+    assert!(app.edit_with_undo(&scope(&before), edit.clone()).is_err());
+    assert!(
+        app.edit_with_undo(
+            &scope(&changed),
+            Edit::Tags {
+                ids: vec!["1000".into()],
+                changes: [("scenic".into(), false), ("missing".into(), false)].into()
+            }
+        )
+        .is_err()
+    );
+    let db = std::fs::read_dir(&before.data)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with(".organization.sqlite"))
+        .unwrap();
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.execute_batch("CREATE TRIGGER reject_tags BEFORE UPDATE ON records BEGIN SELECT RAISE(ABORT, 'fixture tag failure'); END;").unwrap();
+    let fresh = app.snapshot().unwrap().unwrap();
+    assert_eq!(fresh.organization, changed.organization);
+    assert!(app.edit_with_undo(&scope(&fresh), edit.clone()).is_err());
+    assert_eq!(
+        app.reopen().snapshot().unwrap().unwrap().organization,
+        changed.organization
+    );
+    conn.execute_batch("DROP TRIGGER reject_tags").unwrap();
+    let receipt = app
+        .edit_with_undo(&scope(&app.snapshot().unwrap().unwrap()), edit)
+        .unwrap();
+    let saved = app.snapshot().unwrap().unwrap();
+    assert_ne!(saved.organization, changed.organization);
+    app.undo_edit(&scope(&saved), receipt).unwrap();
+    assert_eq!(
+        app.snapshot().unwrap().unwrap().organization,
+        changed.organization
+    );
 }
 
 #[gpui_kit::test]

@@ -7,16 +7,34 @@ use gpui_kit::component::dialog::DialogId;
 #[cfg(test)]
 mod tests;
 
+mod feedback;
+
+pub(super) const RESULT_HEIGHT: f32 = 40.;
+
 pub(super) struct Operations {
+    receipt: Option<feedback::Receipt>,
+    attention: std::collections::BTreeSet<String>,
+    progress_delay: Option<feedback::ProgressDelay>,
     pub(super) connecting: bool,
     refreshing: bool,
     dismissed_issue: Option<String>,
     pub(super) refresh_error: Option<String>,
     submitted: Option<Intent>,
-    dialog: Option<(u64, DialogId, Intent)>,
+    pub(super) dialog: Option<(u64, DialogId, Intent)>,
     pub(super) updating: Option<routesmith_application::RouteUpdate>,
+    pub(super) update_origin: Option<Arc<routesmith_application::Snapshot>>,
+    pub(super) maintenance_selection: Option<Arc<std::collections::HashSet<String>>>,
+    pub(super) left_update: bool,
+    pub(super) after_key: Option<routesmith_application::RouteUpdate>,
     pub(super) update: FocusHandle,
     pub(super) export: FocusHandle,
+    pub(super) report: FocusHandle,
+    pub(super) export_selection: Option<Arc<std::collections::HashSet<String>>>,
+    pub(super) export_cancel: Option<FocusHandle>,
+    // No shipping backend has verified visual AND accessible export semantics.
+    #[cfg(test)]
+    pub(super) verified_picker: bool,
+    picker_approval: Option<u64>,
     review: FocusHandle,
     pub(super) duplicates: FocusHandle,
     pub(super) restore: FocusHandle,
@@ -30,6 +48,9 @@ impl Operations {
     pub(super) fn new(cx: &App) -> Self {
         let button = || cx.focus_handle().tab_stop(true);
         Self {
+            receipt: None,
+            attention: Default::default(),
+            progress_delay: None,
             connecting: false,
             refreshing: false,
             dismissed_issue: None,
@@ -37,8 +58,18 @@ impl Operations {
             submitted: None,
             dialog: None,
             updating: None,
+            update_origin: None,
+            maintenance_selection: None,
+            left_update: false,
+            after_key: None,
             update: button(),
             export: button(),
+            report: button(),
+            export_selection: None,
+            export_cancel: None,
+            #[cfg(test)]
+            verified_picker: false,
+            picker_approval: None,
             review: button(),
             duplicates: button(),
             restore: button(),
@@ -63,6 +94,13 @@ impl Library {
         }
         if !self.selection.ids().is_empty() {
             return vec![self.update_button(cx)];
+        }
+        if self
+            .results
+            .as_ref()
+            .is_some_and(|d| d.index.shelf("all").count > 0)
+        {
+            buttons.push(self.all_active_button(cx));
         }
         // Before analysis the exact copy is already available in Duplicates.
         // Show it in the combined review queue once there are proposals.
@@ -91,6 +129,7 @@ impl Library {
     }
 
     pub(super) fn operation_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_progress_delay(cx);
         let service = self.controller.read(cx);
         if self.ops.dismissed_issue.is_some()
             && service.error.is_none()
@@ -103,9 +142,26 @@ impl Library {
         let mut failed_preview = None;
         if let Some((id, dialog, _)) = &self.ops.dialog {
             let (id, dialog) = (*id, *dialog);
-            if service.pending.as_ref().is_some_and(|p| p.id == id) {
+            if let Some(plan) = service.pending.as_ref().filter(|p| p.id == id) {
+                if matches!(plan.intent, Intent::Export(..))
+                    && self.ops.picker_approval.take() == Some(id)
+                    && !plan.name_conflict
+                    && self
+                        .ops
+                        .export_selection
+                        .as_ref()
+                        .is_some_and(|origin| Arc::ptr_eq(origin, self.selection.ids()))
+                {
+                    self.ops.submitted = Some(plan.intent.clone());
+                    self.ops.dialog = None;
+                    self.controller.update(cx, |c, cx| c.confirm(id, cx));
+                    window.close_dialog_by_id(dialog, cx);
+                    return;
+                }
                 window.refresh();
-            } else if !service.preparing(id) {
+            } else if !service.preparing(id)
+                && !service.choosing.as_ref().is_some_and(|p| p.id == id)
+            {
                 failed_preview = self.ops.dialog.take().map(|(_, _, intent)| intent);
                 window.close_dialog_by_id(dialog, cx);
             }
@@ -116,10 +172,31 @@ impl Library {
         }
         let submitted = self.ops.submitted.take();
         let snapshot = service.snapshot().cloned();
-        let last = service.last_run.clone();
-        let error = service.error.clone();
+        let receipt = service.run_result();
+        let last = receipt.as_ref().map(|r| r.run.id.clone());
+        if let Some(result) = &receipt
+            && matches!(
+                result.disposition,
+                crate::controller::RunDisposition::Failed
+                    | crate::controller::RunDisposition::Stopped
+                    | crate::controller::RunDisposition::Partial
+            )
+        {
+            self.ops.attention.insert(result.run.id.clone());
+        }
+        let error = service.error.clone().or_else(|| {
+            receipt
+                .filter(|r| r.disposition == crate::controller::RunDisposition::Failed)
+                .map(|r| r.run.message.clone())
+        });
         let needs_record = service.needs_record();
-        if let Some(run) = &service.last_run {
+        // Completing a Library job must not replace the History entry the
+        // rider opened while waiting. The receipt still links to the new run.
+        if let Some(run) = &last
+            && (self.page != Page::History
+                || matches!(submitted, Some(Intent::Restore { .. }))
+                || self.ops.history_id.is_none())
+        {
             self.ops.history_id = Some(run.clone());
             if self.page == Page::History && self.ops.restore.is_focused(window) {
                 window.focus(&self.ops.history_focus, cx);
@@ -132,14 +209,51 @@ impl Library {
                 .clone()
                 .filter(|_| snapshot.is_some() && !needs_record);
         }
+        if let Some(request) = self.ops.after_key.take() {
+            if self.page == Page::Library && !window.has_active_dialog(cx) && snapshot.is_some() {
+                self.open_update(
+                    Some((
+                        request,
+                        error.unwrap_or_else(|| {
+                            "Review the current provider and scope before starting.".into()
+                        }),
+                    )),
+                    window,
+                    cx,
+                );
+            }
+            return;
+        }
         let request = self.ops.updating.take();
+        let origin = self.ops.update_origin.take();
+        let left = std::mem::take(&mut self.ops.left_update);
+        if let Some(selected) = self.ops.maintenance_selection.take()
+            && let Some(data) = &self.results
+            && let Some(run) = snapshot
+                .as_ref()
+                .and_then(|s| s.history.iter().find(|r| Some(&r.id) == last.as_ref()))
+        {
+            let approved = match (&request, &submitted) {
+                (Some(u), _) if !u.all_active && (u.automatic || !u.fields.contains(&true)) => {
+                    u.ids.clone()
+                }
+                (_, Some(Intent::Edit { id, .. })) => [id.clone()].into(),
+                (_, Some(Intent::Batch(ids))) => ids.clone(),
+                _ => Default::default(),
+            };
+            if !approved.is_empty() {
+                self.selection.finish_run(data, &selected, &approved, run);
+                if self.selection.ids().is_empty()
+                    && self.ops.update.is_focused(window)
+                    && !window.has_active_dialog(cx)
+                {
+                    window.focus(&self.ops.update, cx);
+                }
+            }
+        }
         if let Some(s) = snapshot.as_ref().filter(|_| !window.has_active_dialog(cx)) {
             let run = s.history.iter().find(|r| Some(&r.id) == last.as_ref());
-            let failure = error.or_else(|| {
-                run.filter(|r| r.status == "failed")
-                    .map(|r| r.message.clone())
-            });
-            if let Some(message) = failure {
+            if let Some(message) = error {
                 if needs_record {
                     self.record_issue(message, window, cx);
                     return;
@@ -152,6 +266,9 @@ impl Library {
                     return;
                 }
                 if let Some(request) = request {
+                    if left {
+                        return;
+                    }
                     if let Some(run) = run.filter(|r| r.updated > 0 || !r.changes.is_empty()) {
                         self.update_result(run, false, window, cx);
                     } else if request.fields[0]
@@ -163,6 +280,15 @@ impl Library {
                         if message == routesmith_application::UPDATE_CHANGED {
                             self.ops.refresh_error = None;
                         }
+                        let message = if request.all_active
+                            && message == routesmith_application::UPDATE_CHANGED
+                            && let Some(before) =
+                                origin.filter(|before| before.account == s.account)
+                        {
+                            update::scope_diff(&before, s)
+                        } else {
+                            message
+                        };
                         self.open_update(Some((request, message)), window, cx);
                     }
                     return;
@@ -178,8 +304,25 @@ impl Library {
                     );
                     return;
                 }
+                if match &submitted {
+                    Some(Intent::Edit { id, .. }) => {
+                        self.page != Page::Library
+                            || !self.review.editing()
+                            || self.review.route.as_ref() != Some(id)
+                    }
+                    Some(Intent::Batch(_)) => self.page != Page::Library || !self.review.in_batch(),
+                    _ => false,
+                } {
+                    // Do not interrupt a new task with a previous Review's dialog.
+                    // Keep the failure reachable from the account's status line.
+                    if let Some(run) = run {
+                        self.ops.receipt = Some(feedback::Receipt::update(run, false));
+                    }
+                    return;
+                }
                 let title = match submitted.as_ref().or(failed_preview.as_ref()) {
                     Some(Intent::Edit { .. }) => Some("Check the route in Komoot"),
+                    Some(Intent::Batch(_)) => Some("Check the current routes in Komoot"),
                     Some(Intent::Remove { .. }) => Some("Check both copies again"),
                     Some(Intent::Restore { .. }) => Some("Review the restore again"),
                     _ => None,
@@ -210,43 +353,38 @@ impl Library {
                     );
                     return;
                 }
-            } else if matches!(submitted, Some(Intent::Export(..)))
-                && let Some(result) = &self.controller.read(cx).export_report
-            {
-                let report = result.details.clone();
-                let summary = result.summary.clone();
-                // The selection toolbar disappears after a successful export.
-                window.focus(&self.search.focus_handle(cx), cx);
-                self.notice(
-                    "LIBRARY   /   GPX FILES",
-                    summary,
-                    move |_| {
-                        div().pb(px(12.)).child(
-                            div()
-                                .id("export-report")
-                                .test_support()
-                                .role(gpui_kit::Role::Label)
-                                .aria_label(report.clone())
-                                .child(report.clone()),
-                        )
-                    },
-                    |_| sheet_footer().child(style::dismiss("Done")),
-                    window,
-                    cx,
-                );
+            } else if matches!(submitted, Some(Intent::Export(..))) {
+                if self.selection.ids().is_empty() && self.ops.export.is_focused(window) {
+                    window.focus(&self.search.focus_handle(cx), cx);
+                }
                 return;
             } else if connecting {
-                self.ready_notice(window, cx);
+                window.focus(&self.search.focus_handle(cx), cx);
                 return;
             }
         }
         if let Some(intent) = submitted
             && let Some(s) = &snapshot
             && let Some(run) = s.history.iter().find(|r| Some(&r.id) == last.as_ref())
-            && run.status == "completed"
-            && !window.has_active_dialog(cx)
         {
-            self.verified_result(intent, run, window, cx);
+            if matches!(intent, Intent::Batch(_)) {
+                self.ops.receipt = Some(feedback::Receipt::update(run, false));
+            } else if run.status == "completed" {
+                if let Intent::Edit { id, fields, .. } = &intent
+                    && !fields.is_empty()
+                    && run.changes.len() == fields.len()
+                    && fields
+                        .iter()
+                        .all(|field| run.changes.iter().any(|c| &c.field == field))
+                    && run
+                        .changes
+                        .iter()
+                        .all(|c| &c.id == id && c.status == "applied")
+                {
+                    self.advance_verified(id, window, cx);
+                }
+                self.ops.receipt = feedback::Receipt::verified(intent, run, s.synthetic);
+            }
             return;
         }
         if let Some(request) = request
@@ -256,11 +394,14 @@ impl Library {
             if matches!(run.status.as_str(), "completed" | "unchanged") {
                 self.ops.refresh_error = None;
             }
-            if window.has_active_dialog(cx) || history::pending(run) {
+            if history::pending(run) {
                 return;
             }
             let check_only = !request.fields.contains(&true);
-            if !check_only
+            self.ops.receipt = Some(feedback::Receipt::update(run, check_only));
+            if !left
+                && !window.has_active_dialog(cx)
+                && !check_only
                 && !request.automatic
                 && run.status == "completed"
                 && self.page == Page::Library
@@ -272,8 +413,53 @@ impl Library {
                 }
                 self.review.scope_update(None, &s);
             }
-            self.update_result(run, check_only, window, cx);
         }
+    }
+
+    pub(super) fn submit_review(
+        &mut self,
+        s: &Arc<routesmith_application::Snapshot>,
+        plan: routesmith_application::ReviewPlan,
+        intent: Intent,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ops.refresh_error.is_some() {
+            return;
+        }
+        if self
+            .controller
+            .clone()
+            .update(cx, |c, cx| c.save_review(s, plan, cx))
+        {
+            self.track_review_submission(intent);
+        }
+    }
+
+    pub(super) fn track_review_submission(&mut self, intent: Intent) {
+        self.ops.maintenance_selection = Some(self.selection.ids().clone());
+        self.ops.submitted = Some(intent);
+    }
+
+    pub(super) fn close_export_review(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, dialog, _)) = self.ops.dialog.take() {
+            w.close_dialog_by_id(dialog, cx);
+        }
+        self.ops.export_selection = None;
+        self.ops.export_cancel = None;
+    }
+
+    pub(super) fn export_details(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(result) = &self.controller.read(cx).export_report else {
+            return;
+        };
+        let report = result.details();
+        let summary = result.summary.clone();
+        let skipped = !result.failed.is_empty();
+        w.focus(&self.ops.report, cx);
+        self.notice("LIBRARY   /   GPX FILES", summary, move |_| {
+            div().pb(px(12.)).when(skipped, |d|d.child("Check the skipped tracks and destination, then preview a new export to retry."))
+                .child(div().id("export-report").test_support().role(gpui_kit::Role::Label).aria_label(report.clone()).child(report.clone()))
+        }, |_| sheet_footer().child(style::dismiss("Close")), w,cx);
     }
 
     pub(super) fn preview_intent(
@@ -306,6 +492,15 @@ impl Library {
         window.focus(trigger, cx);
         let cancel_focus = cx.focus_handle();
         let initial = cancel_focus.clone();
+        #[cfg(not(test))]
+        let verified_picker = false;
+        #[cfg(test)]
+        let verified_picker = self.ops.verified_picker;
+        if matches!(intent, Intent::ChooseFolder(_)) {
+            self.ops.picker_approval = None;
+            self.ops.export_selection = Some(self.selection.ids().clone());
+            self.ops.export_cancel = Some(initial.clone());
+        }
         let details_focus = cx.focus_handle().tab_stop(true);
         let confirm_focus = cx.focus_handle().tab_stop(true);
         let scroll = gpui_kit::ScrollHandle::new();
@@ -338,8 +533,9 @@ impl Library {
                 let request = p.intent.clone();
                 let owner = owner.clone();
                 let (action, danger) = match p.intent {
+                    Intent::Batch(_) => unreachable!("Batch review is already the preview"),
                     Intent::Edit { .. } => ("Apply changes", false),
-                    Intent::Remove { .. } => ("Delete permanently", true),
+                    Intent::Remove { .. } => ("Delete older copy", true),
                     Intent::Restore { ref fields, .. } => (
                         match fields.as_slice() {
                             [field] if field == "title" => "Restore titles",
@@ -354,13 +550,18 @@ impl Library {
                     Intent::ChooseFolder(_) => ("Choose folder", false),
                     Intent::Export(..) => (if p.name_conflict { "Keep both" } else { "Export GPX" }, false),
                 };
+                let action = match &p.intent {
+                    Intent::Export(ids,_) if !p.name_conflict => format!("Export {} GPX file{}",ids.len(),if ids.len()==1 {""}else{"s"}),
+                    _ => action.to_owned(),
+                };
                 let activate = move |window: &mut Window, cx: &mut App| {
-                    if !submit.read(cx).pending.as_ref().is_some_and(|p| p.id == id) {
+                    if !submit.read(cx).pending.as_ref().is_some_and(|p| p.id == id && p.intent == request) {
                         return;
                     }
                     if let Intent::ChooseFolder(ids) | Intent::Export(ids, _) = &request {
                         let valid = owner.update(cx, |v, _| {
-                            ids.len() == v.selection.ids().len()
+                            v.ops.export_selection.as_ref().is_some_and(|origin|Arc::ptr_eq(origin,v.selection.ids()))
+                                && ids.len() == v.selection.ids().len()
                                 && ids.iter().all(|id| v.selection.ids().contains(id))
                         }).unwrap_or(false);
                         if !valid {
@@ -373,17 +574,19 @@ impl Library {
                         }
                         if matches!(request, Intent::ChooseFolder(_)) {
                             let choosing = submit.update(cx, |c, _| c.choose_folder(id));
-                            window.close_dialog(cx);
                             if choosing {
                                 let _ = owner.update(cx, |v, cx| {
-                                    v.ops.dialog = None;
+                                    v.ops.picker_approval = verified_picker.then_some(id);
                                     v.pick_export(ids.clone(), id, window, cx);
                                 });
                             }
                             return;
                         }
                     }
-                    let _ = owner.update(cx, |v, _| v.ops.submitted = Some(request.clone()));
+                    let _ = owner.update(cx, |v, _| {
+                        if matches!(request,Intent::Edit {..}) {v.ops.maintenance_selection=Some(v.selection.ids().clone());}
+                        v.ops.submitted = Some(request.clone());
+                    });
                     submit.update(cx, |c, cx| c.confirm(id, cx));
                     window.close_dialog(cx);
                 };
@@ -442,6 +645,7 @@ impl Library {
                             "Restore previous values only. Later edits and conflicting titles are skipped. Deleted routes cannot be recovered.",
                         ))
                     })
+                    .when(matches!(p.intent, Intent::ChooseFolder(_)), |el| el.child(if verified_picker { "Export GPX in the picker writes files immediately unless a name conflicts." } else { "Choose a destination first. You’ll confirm before any files are written." }))
                     .when(matches!(p.intent, Intent::Export(..)), |el| {
                         el.child(
                             div()
@@ -468,7 +672,11 @@ impl Library {
                         }
                     })
                     .child(p.message.clone());
-                details = details.role(gpui_kit::Role::Label).aria_label(p.message.clone()).child(message);
+                let (message,label) = if let Intent::Export(_,folder) = &p.intent {
+                    let destination = format!("Destination: {}",folder.display());
+                    (div().child(destination.clone()).child(message), format!("{destination}\n{}",p.message))
+                } else { (div().child(message),p.message.clone()) };
+                details = details.role(gpui_kit::Role::Label).aria_label(label).child(message);
             } else {
                 details = details.child("Preparing preview");
             }
@@ -476,7 +684,7 @@ impl Library {
                 || "LIBRARY".to_owned(),
                 |p| {
                     let area = match p.intent {
-                        Intent::Edit { .. } => "REVIEW",
+                        Intent::Edit { .. } | Intent::Batch(_) => "REVIEW",
                         Intent::Remove { .. } => "DUPLICATES",
                         Intent::Restore { .. } => "HISTORY",
                         Intent::Grant => "DAILY SYNC",
@@ -538,14 +746,29 @@ impl Library {
         let beside_menu = drawer && !on_map;
         let compact = beside_menu && text_scale(cx) > 1.;
         let withdraw = running.is_some() && service.deletion_enabled();
-        let text = if let Some(p) = running {
+        let current = self.ops.progress_delay.as_ref().filter(|delay| {
+            running.is_some_and(|p| delay.job.0 == p.account && delay.job.1 == p.job)
+        });
+        let details = current.is_some_and(|delay| delay.details);
+        let expanded = details || current.is_some_and(|delay| delay.expanded);
+        let text = if running.is_some() && service.stop_requested {
+            "Stop requested".into()
+        } else if running.is_some() && !expanded {
+            "Working…".into()
+        } else if let Some(p) = running {
             let phase = match p.phase.as_str() {
                 "Discovery" => "Checking library",
                 "Analysis" if self.ops.updating.is_some() => "Preparing suggestions",
                 other => other,
             };
             let separator = if compact { "\n" } else { " · " };
-            if p.total == 0 {
+            if let Some(c) = &p.review {
+                format!(
+                    "{phase}{separator}{} of {} verified",
+                    c.verified,
+                    history::counted(p.total as u64, "route")
+                )
+            } else if p.total == 0 {
                 phase.to_owned()
             } else if p.phase == "Analysis" && p.total == 1 {
                 format!("{phase}{separator}1 route")
@@ -574,7 +797,7 @@ impl Library {
         let issue = running
             .is_none()
             .then(|| unfinished.map_or_else(|| text.clone(), |run| run.id.clone()));
-        if issue.is_some() && self.ops.dismissed_issue == issue {
+        if unfinished.is_none() && issue.is_some() && self.ops.dismissed_issue == issue {
             return None;
         }
 
@@ -602,24 +825,34 @@ impl Library {
             .when_some(running, |bar, p| {
                 let account = p.account.clone();
                 let job = p.job.clone();
-                bar.when(self.page != Page::History, |b| {
+                let target = (account.clone(), job.clone());
+                let label = if details {
+                    "Hide progress"
+                } else {
+                    "View progress"
+                };
+                bar.when(current.is_some(), |b| {
                     b.child(
-                        Button::new("progress-history")
+                        Button::new("view-progress")
                             .inline_action()
                             .on_pine(cx)
                             .map(|b| {
-                                if compact && (withdraw || service.stop_requested) {
+                                if compact || withdraw {
                                     b.icon(IconName::Clock)
                                         .size(px(32.))
-                                        .accessibility_label("View history")
-                                        .tooltip("View history")
+                                        .accessibility_label(label)
+                                        .tooltip(label)
                                 } else {
-                                    b.label("View history")
+                                    b.label(label)
                                 }
                             })
-                            .on_click(cx.listener(|v, _, w, cx| {
-                                v.exit_review();
-                                v.navigate(Page::History, w, cx);
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                if let Some(delay) = &mut v.ops.progress_delay
+                                    && delay.job == target
+                                {
+                                    delay.details = !details;
+                                    cx.notify();
+                                }
                             })),
                     )
                 })
@@ -706,7 +939,7 @@ impl Library {
                                 .min_w_0()
                                 .child(text),
                         )
-                        .when_some(issue, |row, key| {
+                        .when_some(issue.filter(|_| unfinished.is_none()), |row, key| {
                             row.child(
                                 Button::new("dismiss-activity")
                                     .on_pine(cx)
@@ -721,7 +954,12 @@ impl Library {
                             )
                         }),
                 )
-                .when_some(running.filter(|p| p.total > 0), |card, p| {
+                .when_some(running.filter(|_|details),|card,p|{
+                    let counts=p.review.as_ref().map_or_else(|| format!("{} verified",p.verified),|c|format!("{} approved routes · {} verified · {} skipped · {} failed · {} unresolved · {} in flight · {} waiting",p.total,c.verified,c.skipped,c.failed,c.unresolved,c.in_flight,c.waiting));
+                    let info=format!("Account {} · {}\n{counts}. You can browse while other changes wait for this job. Stop prevents new submissions; sent changes still need verification.",p.account,p.phase);
+                    card.child(div().id("progress-details").test_support().role(gpui_kit::Role::Label).aria_label(info.clone()).max_h(px(180.)).overflow_y_scroll().child(info))
+                })
+                .when_some(running.filter(|p| expanded && p.total > 0), |card, p| {
                     let fraction = p.completed.min(p.total) as f32 / p.total as f32;
                     card.child(
                         div()
@@ -801,7 +1039,7 @@ impl Library {
                 }
                 (
                     "REVIEW   /   VERIFIED",
-                    "Changes verified in Komoot".to_string(),
+                    feedback::Receipt::edit_title(self.controller.read(cx).snapshot().is_some_and(|s|s.synthetic)).to_string(),
                     format!("{} · Saved {fields}. Previous values are available in History.", applied[0].title),
                     "Track and visibility verified".to_string(),
                 )
@@ -887,7 +1125,7 @@ impl Library {
                         )
                     })
                     .child(
-                        Button::new("result-history")
+                        Button::new("details-history")
                             .secondary_action()
                             .label("View history")
                             .on_click(cx.listener(move |v, _, w, cx| {
@@ -1030,6 +1268,8 @@ impl Library {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.controller.update(cx, |c, _| c.remember_ai(false));
+        let with_title = request.clone();
         request.fields[0] = false;
         let title = if message.starts_with("Set up an AI key for this destination") {
             "Choose an AI provider"
@@ -1061,17 +1301,16 @@ impl Library {
                             }
                         })))
             },
-            |cx| {
+            move |cx| {
+                let request=with_title.clone();
                 sheet_footer()
                     .child(style::dismiss("Back to library"))
                     .child(
                         Button::new("setup-ai")
                             .main_action()
                             .label("Set up AI")
-                            .on_click(cx.listener(|v, _, w, cx| {
-                                w.close_dialog(cx);
-                                v.connection_settings(w, cx);
-                                v.manage_connection("manage-ai", "AI provider", w, cx);
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                v.update_key(request.clone(),w,cx);
                             })),
                     )
             },

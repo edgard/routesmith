@@ -489,10 +489,9 @@ fn wide_selection_shortcuts_keep_archive_explicit(cx: &mut TestAppContext) {
     });
     p.click("Tag", cx);
     p.check(cx, |w, cx| {
-        assert!(w.find_by_label("Add tag Scenic").visible());
-        assert!(w.try_find_by_label("Remove tag Scenic").is_none());
-        assert!(w.find_by_label("Remove tag Café stop").visible());
-        assert!(w.try_find_by_label("Add tag Café stop").is_none());
+        assert!(w.find_by_label("Scenic · None").visible());
+        assert!(w.find_by_label("Café stop · All").visible());
+        assert_eq!(w.find("apply-tags").disabled(), Some(true));
         w.press("escape", cx);
     });
     p.click("Move", cx);
@@ -822,12 +821,210 @@ fn creating_from_selection_assigns_and_undoes_in_one_step(cx: &mut TestAppContex
         }
         assert_eq!(after.assignments["1000"], before.assignments["1000"]);
         p.check(cx, |w, cx| {
-            assert!(p.view.read(cx).selection.ids().is_empty());
+            assert_eq!(
+                p.view.read(cx).selection.ids().as_ref(),
+                &["997".to_owned()].into()
+            );
+            assert!(w.find("clear-selection").visible());
             assert!(w.find("undo-local").visible());
         });
         p.click("Undo", cx);
         assert_eq!(org(cx), before);
     }
+}
+
+#[gpui_kit::test]
+fn selection_lifetime_across_inspection_and_late_drafts(cx: &mut TestAppContext) {
+    for grid in [false, true] {
+        let p = Preview::open(1440., 940., cx);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        if grid {
+            p.click("Grid", cx);
+        }
+        p.click("Select Lakeside gravel", cx);
+        let origin = cx.read(|cx| p.view.read(cx).selection.ids().clone());
+        let check = |cx: &mut TestAppContext| {
+            p.check(cx, |w, cx| {
+                let v = p.view.read(cx);
+                assert_eq!(v.selection.ids().as_ref(), &["997".to_owned()].into());
+                assert!(std::sync::Arc::ptr_eq(&origin, v.selection.ids()));
+                let totals = v.selection.summary(v.results.as_ref().unwrap());
+                assert!(
+                    totals.contains("1 selected")
+                        && w.find("status").label().unwrap().contains(&totals)
+                );
+            })
+        };
+        for id in [
+            "favorite-997",
+            "refresh",
+            "update",
+            "cancel-update",
+            "update",
+            "submit-update",
+            "batch-back",
+        ] {
+            p.check(cx, |w, cx| w.click(id, cx));
+            if !matches!(id, "update" | "submit-update") {
+                check(cx);
+            }
+        }
+        p.click("Tag", cx);
+        p.check(cx, |w, cx| w.click("tag-choice-scenic", cx));
+        p.view.update(cx, |v, _| {
+            let data = v.results.as_ref().unwrap();
+            v.selection.select_all(data, false);
+            v.selection.toggle(data, "997");
+        });
+        p.click("Apply tags", cx);
+        p.check(cx, |w, cx| {
+            assert!(w.find("tag-error").visible());
+            assert!(
+                !p.view
+                    .read(cx)
+                    .controller
+                    .read(cx)
+                    .snapshot()
+                    .unwrap()
+                    .organization
+                    .assignments["997"]
+                    .tags
+                    .contains("scenic")
+            );
+            w.press("escape", cx);
+        });
+        p.check(cx, |w, cx| w.click("clear-selection", cx));
+        p.check(cx, |_, cx| {
+            assert!(p.view.read(cx).selection.ids().is_empty())
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn organize_thirty_five_without_reselection(cx: &mut TestAppContext) {
+    let p = Preview::with_fixture(1440., 940., "organization", cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let snapshot = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            p.view
+                .read(cx)
+                .controller
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .clone()
+        })
+    };
+    let before = snapshot(cx);
+    p.click("Select all matching routes", cx);
+    let ids = cx.read(|cx| p.view.read(cx).selection.ids().clone());
+    assert_eq!(ids.len(), 35);
+    let check = |cx: &mut TestAppContext| {
+        p.check(cx, |w, cx| {
+            let v = p.view.read(cx);
+            assert!(std::sync::Arc::ptr_eq(&ids, v.selection.ids()));
+            assert!(
+                w.find("status")
+                    .label()
+                    .unwrap()
+                    .contains(&v.selection.summary(v.results.as_ref().unwrap()))
+            );
+            assert!(w.find("clear-selection").visible());
+        })
+    };
+    p.click("Tag", cx);
+    p.check(cx, |w, cx| {
+        assert!(
+            w.find("tag-choice-scenic")
+                .label()
+                .unwrap()
+                .contains("Some")
+        );
+        w.click("tag-choice-effort", cx);
+    });
+    p.click("Apply tags", cx);
+    for id in ids.iter() {
+        let mut expected = before.organization.assignments[id].clone();
+        expected.tags.insert("effort".into());
+        assert_eq!(snapshot(cx).organization.assignments[id], expected);
+    }
+    check(cx);
+    p.click("Undo", cx);
+    assert_eq!(before.organization, snapshot(cx).organization);
+    check(cx);
+    p.click("Tag", cx);
+    for id in [
+        "tag-choice-scenic",
+        "tag-choice-effort",
+        "tag-choice-coffee",
+        "apply-tags",
+    ] {
+        let mut reached = false;
+        for _ in 0..12 {
+            p.check(cx, |w, cx| {
+                reached = w.find(id).focused() == Some(true);
+                w.press(if reached { "space" } else { "tab" }, cx);
+            });
+            if reached {
+                break;
+            }
+        }
+        assert!(reached, "{id}");
+    }
+    check(cx);
+    p.click("Move", cx);
+    p.click("Move to Kraków", cx);
+    check(cx);
+    let saved = snapshot(cx);
+    for id in ids.iter() {
+        let a = &saved.organization.assignments[id];
+        assert_eq!(a.tags, ["effort".to_owned(), "scenic".to_owned()].into());
+        assert_eq!(a.folder.as_deref(), Some("city"));
+    }
+}
+
+#[gpui_kit::test]
+fn keyboard_tag_then_move_without_reselection(cx: &mut TestAppContext) {
+    let p = Preview::with_fixture(1440., 940., "organization", cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    p.click("Select all matching routes", cx);
+    let ids = cx.read(|cx| p.view.read(cx).selection.ids().clone());
+    assert_eq!(ids.len(), 35);
+    for id in [
+        "tag-selection",
+        "tag-choice-effort",
+        "apply-tags",
+        "move-selection",
+    ] {
+        let mut reached = false;
+        for tabs in 0..96 {
+            p.check(cx, |w, cx| {
+                reached = w.find(id).focused() == Some(true);
+                w.press(if reached { "space" } else { "tab" }, cx);
+            });
+            if reached {
+                eprintln!("{id}: {tabs} navigation tabs");
+                break;
+            }
+        }
+        assert!(reached, "{id}");
+    }
+    p.check(cx, |w, _| {
+        assert!(w.try_find_by_label("Move to Kraków").is_some())
+    });
+    for k in ["down", "down", "enter"] {
+        p.check(cx, |w, cx| w.press(k, cx));
+    }
+    p.check(cx, |_, cx| {
+        let v = p.view.read(cx);
+        assert!(std::sync::Arc::ptr_eq(&ids, v.selection.ids()));
+        let s = v.controller.read(cx).snapshot().unwrap();
+        for id in ids.iter() {
+            let a = &s.organization.assignments[id];
+            assert!(a.tags.contains("effort"));
+            assert_eq!(a.folder.as_deref(), Some("city"));
+        }
+    });
 }
 
 #[gpui_kit::test]
@@ -886,6 +1083,62 @@ fn smart_folder_uses_the_search_visible_when_saved(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn gpx_picker_authority_conflicts_and_late_files(cx: &mut TestAppContext) {
+    for (verified, conflict) in [(false, false), (true, false), (true, true)] {
+        let p = Preview::open(1440., 940., cx);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        p.view.update(cx, |v, _| v.ops.verified_picker = verified);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("River meadows.gpx");
+        if conflict {
+            std::fs::write(&file, "keep").unwrap();
+        }
+        p.click("Select River meadows", cx);
+        p.click("Export GPX", cx);
+        let dialog = cx.read(|cx| p.view.read(cx).ops.dialog.as_ref().unwrap().1);
+        p.click("Choose folder", cx);
+        cx.simulate_path_prompt_response(|_| Some(vec![dir.path().into()]));
+        cx.run_until_parked();
+        if !verified || conflict {
+            p.check(cx, |w, cx| {
+                assert!(p.view.read(cx).ops.dialog.as_ref().unwrap().1 == dialog);
+                assert_eq!(
+                    w.find("confirm-change").label(),
+                    Some(if conflict {
+                        "Keep both"
+                    } else {
+                        "Export 1 GPX file"
+                    })
+                );
+                assert_eq!(file.exists(), conflict);
+                if !conflict {
+                    std::fs::write(&file, "keep").unwrap();
+                }
+                w.click("confirm-change", cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep");
+            assert!(dir.path().join("River meadows (2).gpx").exists());
+        } else {
+            assert!(file.exists());
+        }
+        p.check(cx, |w, cx| {
+            assert!(w.try_find("change-dialog").is_none());
+            assert!(w.find("export-details").visible());
+            assert!(p.view.read(cx).selection.ids().is_empty());
+        });
+        p.update(cx, |_, cx| {
+            p.view
+                .read(cx)
+                .controller
+                .clone()
+                .update(cx, crate::controller::Controller::disconnect)
+        });
+        cx.read(|cx| assert!(p.view.read(cx).controller.read(cx).export_report.is_none()));
+    }
+}
+
+#[gpui_kit::test]
 fn file_actions_report_success_and_reject_a_changed_selection(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let p = Preview::open(1440., 940., cx);
@@ -905,7 +1158,10 @@ fn file_actions_report_success_and_reject_a_changed_selection(cx: &mut TestAppCo
     p.click("Export GPX", cx);
     p.click("Choose folder", cx);
     assert!(cx.did_prompt_for_paths());
-    p.click("Select River meadows", cx);
+    p.check(cx, |w, _| assert!(w.find("change-dialog").visible()));
+    p.view.update(cx, |v, _| {
+        v.selection.toggle(v.results.as_ref().unwrap(), "1000");
+    });
     cx.simulate_path_prompt_response(|_| Some(vec![dir.path().to_owned()]));
     cx.run_until_parked();
     p.check(cx, |w, _| {
@@ -926,7 +1182,15 @@ fn file_actions_report_success_and_reject_a_changed_selection(cx: &mut TestAppCo
     });
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     p.click("Settings", cx);
-    p.click("Back up or restore", cx);
+    p.click("Save backup", cx);
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    p.click("Preview restore", cx);
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    p.check(cx, |w, _| assert!(w.try_find("change-dialog").is_none()));
     p.click("Save backup", cx);
     assert!(cx.did_prompt_for_new_path());
     let path = dir.path().join("Routesmith.json");
@@ -935,6 +1199,48 @@ fn file_actions_report_success_and_reject_a_changed_selection(cx: &mut TestAppCo
     assert!(path.exists());
     p.check(cx, |w, _| {
         assert_eq!(w.find("status").label(), Some("Library backup saved."))
+    });
+    let before = cx.read(|cx| {
+        p.view
+            .read(cx)
+            .controller
+            .read(cx)
+            .snapshot()
+            .unwrap()
+            .clone()
+    });
+    p.click("Preview restore", cx);
+    cx.simulate_path_prompt_response(|_| Some(vec![path.clone()]));
+    cx.run_until_parked();
+    p.check(cx, |w, cx| {
+        let impact = w.find("change-details");
+        let text = impact.label().unwrap();
+        assert!(text.contains(&before.account) && text.contains("Replace local organization"));
+        assert_eq!(
+            w.find("confirm-change").label(),
+            Some("Replace organization")
+        );
+        assert_eq!(w.find("cancel-change").focused(), Some(true));
+        w.press("escape", cx);
+    });
+    let foreign = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace(&before.account, "990009");
+    std::fs::write(&path, foreign).unwrap();
+    p.click("Preview restore", cx);
+    cx.simulate_path_prompt_response(|_| Some(vec![path]));
+    cx.run_until_parked();
+    p.check(cx, |w, cx| {
+        let state = p.view.read(cx).controller.read(cx);
+        assert!(
+            state
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("different Komoot account")
+        );
+        assert_eq!(state.snapshot().unwrap().version, before.version);
+        assert!(w.try_find("confirm-change").is_none());
     });
 }
 
@@ -1033,7 +1339,20 @@ fn saved_search_export_keeps_tracks_and_exposes_the_report(cx: &mut TestAppConte
     keyboard_confirm("Choose folder", cx);
     cx.simulate_path_prompt_response(|_| Some(vec![folder.path().to_owned()]));
     cx.run_until_parked();
+    p.check(cx, |w, _| {
+        assert!(
+            w.find("change-details")
+                .label()
+                .unwrap()
+                .contains(&folder.path().display().to_string())
+        )
+    });
     keyboard_confirm("Keep both", cx);
+    p.check(cx, |w, cx| {
+        assert!(w.try_find("sheet-heading").is_none());
+        assert!(w.find("export-details").visible());
+        w.click("export-details", cx);
+    });
     p.check(cx, |w, cx| {
         let report = w.find("export-report");
         let text = report.label().unwrap();
@@ -1092,7 +1411,17 @@ fn saved_search_export_keeps_tracks_and_exposes_the_report(cx: &mut TestAppConte
     p.check(cx, |w, cx| w.press("escape", cx));
     p.check(cx, |w, _| {
         assert!(w.try_find("export-report").is_none());
-        assert_eq!(w.find("search").focused(), Some(true));
+        assert_eq!(w.find("export-details").focused(), Some(true));
+    });
+    p.check(cx, |w, cx| w.click("refresh", cx));
+    p.click("GPX details", cx);
+    p.check(cx, |w, _| {
+        assert!(
+            w.find("export-report")
+                .label()
+                .unwrap()
+                .contains("River meadows (2).gpx")
+        )
     });
 }
 
@@ -1232,7 +1561,8 @@ fn near_home_opens_directly_after_an_automatic_settings_save(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn first_login_offers_optional_services_and_returns_to_the_library(cx: &mut TestAppContext) {
+fn first_login_opens_library_and_services_are_opt_in(cx: &mut TestAppContext) {
+    use gpui_kit::Focusable;
     let p = Preview::open(1440., 940., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     p.update(cx, |_, cx| {
@@ -1251,10 +1581,21 @@ fn first_login_offers_optional_services_and_returns_to_the_library(cx: &mut Test
         w.input("fixture", cx);
         w.press("enter", cx);
     });
+    p.check(cx, |w, cx| {
+        let v = p.view.read(cx);
+        let s = v.controller.read(cx).snapshot().unwrap();
+        assert!(s.history.is_empty() && !s.schedule.enabled && !s.policy.enabled);
+        assert!(s.preferences.geocoder.is_empty() && !s.preferences.nextgis);
+        assert!(w.try_find("open-routes").is_none() && w.try_find("sheet-heading").is_none());
+        assert!(w.find("search").visible() && v.search.focus_handle(cx).is_focused(w));
+    });
+    p.click("Settings", cx);
+    p.check(cx, |w, cx| w.click("connections", cx));
+    p.check(cx, |w, cx| w.click("setup-services", cx));
     for id in ["manage-ai", "manage-nextgis", "advanced"] {
         p.check(cx, |w, cx| {
             assert!(w.find("open-routes").visible());
-            w.click(id, cx);
+            w.within("notice-content").click(id, cx);
         });
         p.check(cx, |w, cx| {
             w.click(
@@ -1267,7 +1608,9 @@ fn first_login_offers_optional_services_and_returns_to_the_library(cx: &mut Test
             )
         });
     }
-    p.check(cx, |w, cx| w.click("street-map-setting", cx));
+    p.check(cx, |w, cx| {
+        w.within("notice-content").click("street-map-setting", cx)
+    });
     p.check(cx, |w, cx| {
         assert!(
             p.view

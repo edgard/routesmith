@@ -28,6 +28,54 @@ fn favorite(s: &Snapshot) -> bool {
 }
 
 #[gpui_kit::test]
+fn keyboard_interaction_budget_from_ready_controls(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let activate = |id: &'static str, cx: &mut TestAppContext| {
+        for tabs in 0..96 {
+            let mut focused = false;
+            p.check(cx, |w, cx| {
+                focused = w.find(id).focused() == Some(true);
+                w.press(if focused { "space" } else { "tab" }, cx);
+            });
+            if focused {
+                eprintln!("{id}: {tabs} navigation tabs, one activation");
+                return;
+            }
+        }
+        panic!("keyboard could not reach {id}");
+    };
+    p.check(cx, |w, _| assert!(w.try_find("sheet-heading").is_none()));
+    let before = snapshot(&p, cx);
+    activate("refresh", cx);
+    assert!(!Arc::ptr_eq(&before, &snapshot(&p, cx)));
+    activate("favorite-997", cx);
+    assert_ne!(favorite(&before), favorite(&snapshot(&p, cx)));
+    activate("duplicates", cx);
+    p.check(cx, |w, cx| {
+        assert!(w.find("pair-summary").visible() && w.find("comparison-details").visible());
+        w.press("escape", cx);
+    });
+    activate("update-all", cx);
+    activate("submit-update", cx);
+    p.check(cx, |w, cx| {
+        assert_eq!(w.find("batch-rows").focused(), Some(true));
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-enter"
+            } else {
+                "ctrl-enter"
+            },
+            cx,
+        );
+    });
+    let s = snapshot(&p, cx);
+    assert_eq!(s.history.len(), 2);
+    assert_eq!((s.history[0].updated, s.history[0].changes.len()), (5, 10));
+    p.check(cx, |w, _| assert!(w.try_find("sheet-heading").is_none()));
+}
+
+#[gpui_kit::test]
 fn nine_step_offline_workflow(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
@@ -45,6 +93,7 @@ fn nine_step_offline_workflow(cx: &mut TestAppContext) {
     for id in ["select-all", "update", "submit-update"] {
         click(&p, id, cx);
     }
+    click(&p, "batch-inspect-0", cx);
     let analyzed = snapshot(&p, cx);
     assert_eq!(analyzed.history[0].source, "Analysis");
     p.check(cx, |w, cx| {
@@ -54,26 +103,23 @@ fn nine_step_offline_workflow(cx: &mut TestAppContext) {
             Some("River meadows · Route 1000")
         );
     });
-    for id in ["review-description", "review-stop", "review-apply"] {
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("review-title").checked(), Some(false))
+    });
+    for id in ["review-title", "review-description", "review-stop"] {
         click(&p, id, cx);
     }
     p.check(cx, |w, cx| {
-        let c = p.view.read(cx).controller.read(cx);
         assert_eq!(
-            c.pending.as_ref().unwrap().intent,
-            Intent::Edit {
-                id: "1000".into(),
-                fields: vec!["title".into()],
-                alternate: false,
-            }
+            w.find("review-apply").label(),
+            Some("Save & next · 1 edit · Route 1000 · Offline sample")
         );
-        assert!(
-            w.find("change-details")
-                .label()
-                .unwrap()
-                .contains("River meadows")
-        );
-        w.click("confirm-change", cx);
+        w.click("review-apply", cx);
+    });
+    p.check(cx, |w, cx| {
+        assert!(w.try_find("confirm-change").is_none());
+        assert_eq!(p.view.read(cx).review.route.as_deref(), Some("999"));
+        assert_eq!(w.find("queue").focused(), Some(true));
     });
     let edited = snapshot(&p, cx);
     let run = &edited.history[0];
@@ -149,7 +195,15 @@ fn nine_step_offline_workflow(cx: &mut TestAppContext) {
         assert_eq!(w.find("cancel-change").focused(), Some(true));
         w.click("confirm-change", cx);
     });
-    click(&p, "result-done", cx);
+    p.check(cx, |w, _| {
+        assert!(w.try_find("sheet-heading").is_none());
+        assert!(
+            w.find("result-status")
+                .label()
+                .unwrap()
+                .contains("restored")
+        );
+    });
     let restored = snapshot(&p, cx);
     assert_eq!(restored.history.len(), 3);
     let restore = &restored.history[0];
@@ -237,7 +291,10 @@ fn update_prompts_once_and_never_uses_daily_deletion_permission(cx: &mut TestApp
     assert!(before.policy.enabled && before.history.is_empty());
     click(&p, "update", cx);
     p.check(cx, |w, _| {
-        assert_eq!(w.find("submit-update").label(), Some("Review 9 routes"));
+        assert_eq!(
+            w.find("submit-update").label(),
+            Some("Find improvements 9 routes · Offline sample")
+        );
         assert_eq!(w.find("cancel-update").focused(), Some(true));
     });
     for id in [
@@ -251,7 +308,10 @@ fn update_prompts_once_and_never_uses_daily_deletion_permission(cx: &mut TestApp
     p.check(cx, |w, _| {
         assert_eq!(w.find("update-review").disabled(), Some(true));
         assert_eq!(w.find("update-auto").disabled(), Some(true));
-        assert_eq!(w.find("submit-update").label(), Some("Check 9 routes"));
+        assert_eq!(
+            w.find("submit-update").label(),
+            Some("Check 9 routes · Offline sample")
+        );
     });
     click(&p, "submit-update", cx);
     let after = snapshot(&p, cx);
@@ -268,13 +328,13 @@ fn update_prompts_once_and_never_uses_daily_deletion_permission(cx: &mut TestApp
     );
     p.check(cx, |w, _| {
         assert_eq!(
-            w.find("sheet-heading").label(),
-            Some("Route check complete")
+            w.find("result-status").label(),
+            Some("Route check complete · 9 checked")
         )
     });
     assert_eq!(after.inventory.routes, before.inventory.routes);
     assert_eq!(after.preferences, before.preferences);
-    for id in ["result-done", "update", "update-auto", "submit-update"] {
+    for id in ["update-all", "update-auto", "submit-update"] {
         click(&p, id, cx);
     }
     let done = snapshot(&p, cx);
@@ -359,6 +419,15 @@ fn an_interrupted_run_opens_in_history_and_check_status_only_reads_back(cx: &mut
                 .clone()
                 .update(cx, Controller::reopen)
         });
+        p.check(cx, |w, _| {
+            assert!(w.try_find("dismiss-activity").is_none());
+            assert!(
+                w.find("activity")
+                    .label()
+                    .unwrap()
+                    .contains("needs verification")
+            );
+        });
         click(&p, "open-run", cx);
         p.check(cx, |w, cx| {
             assert_eq!(w.find("run-id").label(), Some(run.id.as_str()));
@@ -413,7 +482,7 @@ fn compact_history_and_library_actions_fit_the_smallest_window(cx: &mut TestAppC
         for id in ["select-all", "update", "submit-update"] {
             click(&p, id, cx);
         }
-        click(&p, "back-map", cx);
+        click(&p, "batch-back", cx);
         click(&p, "clear-selection", cx);
         p.check(cx, |w, _| {
             assert!(w.find("review").bounds().right() <= w.find("footer").bounds().right())
@@ -446,6 +515,66 @@ fn compact_history_and_library_actions_fit_the_smallest_window(cx: &mut TestAppC
             assert_eq!(w.find("footer").bounds().bottom(), px(height));
         });
     }
+}
+
+#[gpui_kit::test]
+fn inline_receipt_preserves_focus_and_keyboard_details(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestQueryExt;
+    let p = Preview::open(1024., 720., cx);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        set_text_scale(1.5, cx);
+    });
+    for id in [
+        "select-all",
+        "update",
+        "update-title",
+        "update-description",
+        "update-stops",
+        "submit-update",
+    ] {
+        click(&p, id, cx);
+    }
+    let assert_result = |w: &Window| {
+        assert!(w.try_find("sheet-heading").is_none());
+        assert_eq!(
+            w.find_all_by_role(gpui_kit::Role::Status)
+                .iter()
+                .filter(|n| n.label() == Some("Route check complete · 9 checked"))
+                .count(),
+            1
+        );
+        assert!(w.find("result-history").bounds().right() <= px(1024.));
+        assert!(w.find("result-details").bounds().bottom() <= px(720.));
+    };
+    p.check(cx, |w, cx| {
+        assert_result(w);
+        assert!(p.view.read(cx).ops.update.is_focused(w));
+    });
+    cx.dispatcher
+        .advance_clock(std::time::Duration::from_secs(60));
+    p.check(cx, |w, _| assert_result(w));
+    for _ in 0..50 {
+        let mut reached = false;
+        p.check(cx, |w, cx| {
+            reached = w.find("result-details").focused() == Some(true);
+            w.press(if reached { "enter" } else { "tab" }, cx);
+        });
+        if reached {
+            break;
+        }
+    }
+    p.check(cx, |w, cx| {
+        assert_eq!(
+            w.find("sheet-heading").label(),
+            Some("Route check complete")
+        );
+        w.press("escape", cx);
+    });
+    p.check(cx, |w, _| {
+        assert_result(w);
+        assert_eq!(w.find("result-details").focused(), Some(true));
+    });
 }
 
 #[gpui_kit::test]
@@ -498,7 +627,7 @@ fn one_route_review_never_inherits_cached_fields_or_other_routes(cx: &mut TestAp
         "select-all",
         "update",
         "submit-update",
-        "back-map",
+        "batch-back",
         "clear-selection",
         "select-1000",
         "update",
@@ -508,6 +637,7 @@ fn one_route_review_never_inherits_cached_fields_or_other_routes(cx: &mut TestAp
     ] {
         click(&p, id, cx);
     }
+    click(&p, "batch-inspect-0", cx);
     p.check(cx, |w, cx| {
         assert_eq!(w.find("queue").label(), Some("Selected · 1 of 1"));
         assert!(w.try_find("review-next").is_none());
@@ -516,6 +646,7 @@ fn one_route_review_never_inherits_cached_fields_or_other_routes(cx: &mut TestAp
             gpui_kit::px(48.)
         );
         assert!(w.try_find("review-title").is_none() && w.try_find("review-stop").is_none());
+        assert!(w.try_find("review-alternate").is_none());
         assert_eq!(w.find("review-description").checked(), Some(true));
         assert_eq!(p.view.read(cx).review.len(), 1);
     });
@@ -524,16 +655,103 @@ fn one_route_review_never_inherits_cached_fields_or_other_routes(cx: &mut TestAp
         (checked.history[0].checked, checked.history[0].updated),
         (1, 0)
     );
-    for id in ["review-apply", "confirm-change"] {
-        click(&p, id, cx);
-    }
+    click(&p, "review-apply", cx);
     p.check(cx, |w, _| {
-        assert_eq!(w.find("result-next").label(), Some("Back to library"))
+        assert!(w.try_find("sheet-heading").is_none());
+        assert_eq!(
+            w.find("result-status").label(),
+            Some("Changes verified in offline sample · 1 description")
+        )
     });
     let done = snapshot(&p, cx);
     assert_eq!(done.history[0].changes.len(), 1);
     let change = &done.history[0].changes[0];
     assert_eq!((&*change.id, &*change.field), ("1000", "description"));
+}
+
+#[gpui_kit::test]
+fn all_active_is_deliberate_preserves_filters_and_never_selects(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    p.click("No folder, 2", cx);
+    click(&p, "Grid", cx);
+    let visible = cx.read(|cx| p.view.read(cx).ids().map(str::to_owned).collect::<Vec<_>>());
+    assert_eq!(visible.len(), 2);
+    click(&p, "update-all", cx);
+    p.check(cx, |w, _| {
+        let scope = w.find("update-scope");
+        let label = scope.label().unwrap();
+        assert!(
+            label.contains("All 9 active routes")
+                && label.contains("outside this filter")
+                && label.contains("Archive excluded")
+        );
+    });
+    click(&p, "cancel-update", cx);
+    assert!(snapshot(&p, cx).history.is_empty());
+    for id in ["update-all", "submit-update"] {
+        click(&p, id, cx);
+    }
+    let after = snapshot(&p, cx);
+    assert_eq!((after.history[0].checked, after.history[0].updated), (9, 0));
+    click(&p, "batch-back", cx);
+    p.check(cx, |w, cx| {
+        let v = p.view.read(cx);
+        assert!(v.grid && v.selection.ids().is_empty());
+        assert_eq!(v.ids().collect::<Vec<_>>(), visible);
+        w.click("select-all", cx);
+    });
+    p.check(cx, |w, _| assert!(w.try_find("update-all").is_none()));
+    click(&p, "shelf-archive", cx);
+    p.check(cx, |w, _| {
+        assert!(w.try_find("update-all").is_none() && w.try_find("update").is_none())
+    });
+}
+
+#[test]
+fn drift_explains_additions_and_equal_count_changes_by_id() {
+    let app = routesmith_application::Desktop::open_fixture("standard").unwrap();
+    app.connect(None, String::new(), String::new()).unwrap();
+    let s = app.snapshot().unwrap().unwrap();
+    app.refresh(
+        &routesmith_application::Scope {
+            account: s.account,
+            version: s.version,
+        },
+        |_| {},
+    )
+    .unwrap();
+    let make = |count| {
+        let mut s = app.snapshot().unwrap().unwrap();
+        let route = s.inventory.routes.remove(0);
+        s.inventory.routes = (0..count)
+            .map(|i| {
+                let mut r = route.clone();
+                r.id = (2000 + i).to_string();
+                r
+            })
+            .collect();
+        s
+    };
+    let before = make(248);
+    let mut after = make(251);
+    let diff = update::scope_diff(&before, &after);
+    assert!(diff.contains("248 → 251") && diff.contains("Added (3)") && diff.contains("2250"));
+    after.inventory.routes.truncate(248);
+    after.inventory.routes[0].id = "3000".into();
+    after.inventory.routes[1].revision = "second".into();
+    let diff = update::scope_diff(&before, &after);
+    for expected in [
+        "248 → 248",
+        "Added (1)",
+        "Removed (1)",
+        "Changed (1)",
+        "3000",
+        "2000",
+        "2001",
+    ] {
+        assert!(diff.contains(expected));
+    }
 }
 
 #[gpui_kit::test]
@@ -562,7 +780,10 @@ fn filtered_select_all_uses_saved_defaults_without_expanding_the_scope(cx: &mut 
     let selected = cx.read(|cx| p.view.read(cx).selection.ids().clone());
     assert_eq!(selected.len(), 2);
     p.check(cx, |w, _| {
-        assert_eq!(w.find("submit-update").label(), Some("Update 2 routes"));
+        assert_eq!(
+            w.find("submit-update").label(),
+            Some("Update 2 routes · Offline sample")
+        );
         assert_eq!(w.find("update-title").checked(), Some(false));
     });
     click(&p, "update-stops", cx);
@@ -606,6 +827,181 @@ fn changed_selection_cannot_confirm_the_open_update(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn successive_results_replace_the_receipt_not_recovery_or_attention(cx: &mut TestAppContext) {
+    let p = Preview::open(1024., 720., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+    let mut s = snapshot(&p, cx);
+    for (id, status) in [
+        ("partial", "completed"),
+        ("halted", "stopped"),
+        ("clean", "unchanged"),
+        ("pending", "unresolved"),
+    ] {
+        let run = routesmith_application::Run {
+            id: id.into(),
+            source: "Review".into(),
+            status: status.into(),
+            checked: 3,
+            deferred: usize::from(id == "partial"),
+            message: "Check this saved field".into(),
+            ..Default::default()
+        };
+        p.view.update(cx, |v, _| {
+            v.ops.receipt = Some(feedback::Receipt::update(&run, false))
+        });
+        let mut next = cx
+            .read(|cx| controller.read(cx).review_source().unwrap())
+            .snapshot()
+            .unwrap()
+            .unwrap();
+        next.history = s.history.clone();
+        next.history.insert(0, run);
+        s = Arc::new(next);
+        controller.update(cx, |c, cx| {
+            c.index = Some(Arc::new(crate::model::LibraryIndex::new(s.clone())));
+            c.record_run(id.into());
+            cx.notify();
+        });
+        p.check(cx, |w, _| {
+            assert_eq!(w.try_find("result-status").is_some(), id != "pending");
+            assert!(w.try_find("sheet-heading").is_none());
+            if matches!(id, "clean" | "pending") {
+                assert_eq!(
+                    w.find("attention-results").label(),
+                    Some("Needs attention · 2")
+                );
+            }
+        });
+    }
+    click(&p, "attention-results", cx);
+    p.check(cx, |w, _| {
+        assert!(w.find("attention-run-0").visible());
+        assert!(w.find("attention-run-1").visible());
+    });
+    click(&p, "clear-attention", cx);
+    p.check(cx, |w, _| {
+        assert!(w.try_find("attention-results").is_none());
+        assert!(w.find("open-run").visible());
+        assert!(w.try_find("dismiss-activity").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn progress_cannot_outlive_a_short_job(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    let p = Preview::open(1024., 720., cx);
+    let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+    for ms in [199, 200, 201] {
+        controller.update(cx, |c, cx| {
+            c.busy = true;
+            c.progress = Some(routesmith_application::Progress {
+                account: c.snapshot().unwrap().account.clone(),
+                job: format!("job-{ms}"),
+                sequence: 1,
+                completed: 1,
+                total: 4,
+                finished: false,
+                failed: false,
+                phase: "Discovery".into(),
+                verified: 0,
+                review: None,
+            });
+            cx.notify();
+        });
+        p.check(cx, |w, _| {
+            assert!(w.find("stop").visible());
+            assert!(w.try_find("activity-progress").is_none());
+        });
+        cx.dispatcher.advance_clock(Duration::from_millis(ms));
+        if ms != 200 {
+            cx.run_until_parked();
+            p.check(cx, |w, _| {
+                assert_eq!(w.try_find("activity-progress").is_some(), ms > 200)
+            });
+        }
+        controller.update(cx, |c, cx| {
+            c.busy = false;
+            c.progress = None;
+            cx.notify();
+        });
+        cx.dispatcher.advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        p.check(cx, |w, _| assert!(w.try_find("activity-card").is_none()));
+    }
+}
+
+#[gpui_kit::test]
+fn progress_follows_the_job_not_the_workspace(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+    let account = snapshot(&p, cx).account.clone();
+    controller.update(cx, |c, cx| {
+        c.busy = true;
+        c.progress = Some(routesmith_application::Progress {
+            account: account.clone(),
+            job: "review-A".into(),
+            sequence: 1,
+            completed: 3,
+            total: 10,
+            verified: 2,
+            review: Some(routesmith_application::ReviewProgress {
+                verified: 2,
+                waiting: 7,
+                in_flight: 1,
+                ..Default::default()
+            }),
+            finished: false,
+            failed: false,
+            phase: "Saving".into(),
+        });
+        cx.notify();
+    });
+    click(&p, "view-progress", cx);
+    for id in ["History", "Settings", "shelf-all"] {
+        click(&p, id, cx);
+        p.check(cx, |w, cx| {
+            let details = w.find("progress-details");
+            let info = details.label().unwrap();
+            assert!(info.contains(&account) && info.contains("2 verified"));
+            assert!(w.find("stop").visible());
+            assert_eq!(
+                controller.read(cx).progress.as_ref().unwrap().job,
+                "review-A"
+            );
+        });
+    }
+    click(&p, "view-progress", cx);
+    p.check(cx, |w, cx| {
+        w.press("/", cx);
+        w.input("River", cx);
+    });
+    p.check(cx, |w, _| {
+        assert!(w.find("route-1000").visible());
+        assert!(w.try_find("route-999").is_none());
+    });
+    click(&p, "view-progress", cx);
+    controller.update(cx, |c, cx| {
+        c.progress.as_mut().unwrap().job = "review-B".into();
+        cx.notify();
+    });
+    p.check(cx, |w, _| {
+        assert!(w.try_find("progress-details").is_none());
+        assert_eq!(w.find("activity").label(), Some("Working…"));
+    });
+    controller.update(cx, |c, cx| {
+        c.busy = false;
+        c.progress = None;
+        cx.notify();
+    });
+    p.check(cx, |w, _| {
+        assert!(w.try_find("activity-card").is_none());
+        assert!(w.try_find("route-999").is_none());
+    });
+}
+
+#[gpui_kit::test]
 fn progress_floats_without_moving_content_or_taking_focus(cx: &mut TestAppContext) {
     for (width, height, scale) in [(1440., 940., 1.), (860., 560., 1.5)] {
         let p = Preview::open(width, height, cx);
@@ -628,9 +1024,17 @@ fn progress_floats_without_moving_content_or_taking_focus(cx: &mut TestAppContex
                 failed: false,
                 phase: "Updating routes".into(),
                 verified: 1,
+                review: None,
             });
             cx.notify();
         });
+        p.check(cx, |w, _| {
+            assert!(w.find("stop").visible());
+            assert!(w.try_find("activity-progress").is_none());
+        });
+        cx.dispatcher
+            .advance_clock(std::time::Duration::from_millis(200));
+        cx.run_until_parked();
         p.check(cx, |w, _| {
             let cover = w.find("cover").bounds();
             assert_eq!(Some(cover), before);
@@ -689,16 +1093,23 @@ fn update_rechecks_komoot_after_failed_refresh_without_a_separate_retry(cx: &mut
         assert!(w.try_find("retry").is_none());
         assert_eq!(w.find("status").label(), Some("Offline · 1 selected"));
     });
-    for id in ["update", "update-title", "update-stops", "submit-update"] {
+    for id in [
+        "update",
+        "update-title",
+        "update-stops",
+        "submit-update",
+        "batch-inspect-0",
+    ] {
         click(&p, id, cx);
     }
     p.check(cx, |w, cx| {
         assert!(p.view.read(cx).ops.refresh_error.is_none());
-        assert_eq!(w.find("review-apply").label(), Some("Apply 1 edit"));
+        assert_eq!(
+            w.find("review-apply").label(),
+            Some("Save changes · 1 edit · Route 1000 · Offline sample")
+        );
     });
-    for id in ["review-apply", "confirm-change"] {
-        click(&p, id, cx);
-    }
+    click(&p, "review-apply", cx);
     let done = snapshot(&p, cx);
     assert_eq!(done.history.len(), 2);
     assert_eq!(done.history[0].updated, 1);
@@ -711,6 +1122,7 @@ fn changed_route_reopens_choices_without_replaying_update(cx: &mut TestAppContex
     cx.update(|cx| cx.set_reduce_motion(true));
     click(&p, "select-1000", cx);
     let request = routesmith_application::RouteUpdate {
+        all_active: false,
         ids: ["1000".into()].into(),
         fields: [false, true, false],
         automatic: true,
@@ -732,7 +1144,10 @@ fn changed_route_reopens_choices_without_replaying_update(cx: &mut TestAppContex
         assert_eq!(w.find("update-title").checked(), Some(false));
         assert_eq!(w.find("update-description").checked(), Some(true));
         assert_eq!(w.find("update-stops").checked(), Some(false));
-        assert_eq!(w.find("submit-update").label(), Some("Update 1 route"));
+        assert_eq!(
+            w.find("submit-update").label(),
+            Some("Update 1 route · Offline sample")
+        );
     });
     assert!(snapshot(&p, cx).history.is_empty());
     click(&p, "submit-update", cx);
@@ -740,7 +1155,10 @@ fn changed_route_reopens_choices_without_replaying_update(cx: &mut TestAppContex
     assert_eq!(done.history.len(), 1);
     assert_eq!(done.history[0].updated, 1);
     p.check(cx, |w, _| {
-        assert_eq!(w.find("sheet-heading").label(), Some("Updated 1 route"))
+        assert_eq!(
+            w.find("result-status").label(),
+            Some("Updated 1 route · 1 checked")
+        )
     });
 }
 
@@ -760,8 +1178,8 @@ fn automatic_update_explains_a_previous_restore(cx: &mut TestAppContext) {
         "show-changes",
         "restore",
         "confirm-change",
-        "result-done",
         "back-library",
+        "select-1000",
         "update",
         "update-auto",
         "submit-update",
@@ -782,6 +1200,7 @@ fn automatic_update_explains_a_previous_restore(cx: &mut TestAppContext) {
             .contains("A restore paused description and stop edits")
     );
     assert!(run.message.contains("Review before applying"));
+    click(&p, "result-details", cx);
     p.check(cx, |w, _| {
         assert_eq!(
             w.find("sheet-heading").label(),
@@ -838,7 +1257,7 @@ fn deferred_update_explains_what_was_left_unchanged(cx: &mut TestAppContext) {
         );
         assert!(w.try_find("review-apply").is_none());
         assert!(w.find("result-done").bounds().bottom() <= w.viewport_size().height);
-        w.click("result-history", cx);
+        w.click("details-history", cx);
     });
     p.check(cx, |w, cx| {
         assert!(
@@ -860,6 +1279,48 @@ fn deferred_update_explains_what_was_left_unchanged(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn known_missing_key_can_cancel_or_check_once_without_changing_defaults(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let c = cx.read(|cx| p.view.read(cx).controller.clone());
+    c.update(cx, |v, _| v.remember_ai(true));
+    c.update(cx, |v, cx| {
+        v.save_preferences(|prefs| prefs.ai = "https://example.org/v1".into(), cx)
+    });
+    cx.run_until_parked();
+    cx.read(|cx| assert!(c.read(cx).needs_ai_key()));
+    let before = snapshot(&p, cx);
+    click(&p, "update-all", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("submit-update").disabled(), Some(true))
+    });
+    click(&p, "update-key", cx);
+    p.check(cx, |w, cx| w.press("escape", cx));
+    assert!(snapshot(&p, cx).history.is_empty());
+    for id in [
+        "update-all",
+        "skip-titles",
+        "update-description",
+        "update-stops",
+        "submit-update",
+    ] {
+        click(&p, id, cx);
+    }
+    let after = snapshot(&p, cx);
+    assert_eq!(after.history.len(), 1);
+    assert_eq!(
+        (
+            after.history[0].checked,
+            after.history[0].updated,
+            after.history[0].requests
+        ),
+        (9, 0, 0)
+    );
+    assert_eq!(before.preferences, after.preferences);
+    assert!(!after.policy.enabled && !after.schedule.enabled);
+}
+
+#[gpui_kit::test]
 fn unavailable_ai_can_return_to_the_same_selection_without_retrying(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
@@ -871,6 +1332,7 @@ fn unavailable_ai_can_return_to_the_same_selection_without_retrying(cx: &mut Tes
                 "Set up an AI key for this destination in Connections before analyzing titles."
                     .into(),
                 routesmith_application::RouteUpdate {
+                    all_active: false,
                     ids: ["1000".into()].into(),
                     fields: [true, true, false],
                     automatic: false,
@@ -885,10 +1347,14 @@ fn unavailable_ai_can_return_to_the_same_selection_without_retrying(cx: &mut Tes
         assert_eq!(w.find("update-title").checked(), Some(false));
         assert_eq!(w.find("update-description").checked(), Some(true));
         assert_eq!(w.find("update-stops").checked(), Some(false));
-        assert_eq!(w.find("submit-update").label(), Some("Review 1 route"));
+        assert_eq!(
+            w.find("submit-update").label(),
+            Some("Find improvements 1 route · Offline sample")
+        );
     });
     assert_eq!(snapshot(&p, cx).version, initial.version);
     click(&p, "submit-update", cx);
+    click(&p, "batch-inspect-0", cx);
     let done = snapshot(&p, cx);
     assert_eq!(done.preferences, initial.preferences);
     assert_eq!(

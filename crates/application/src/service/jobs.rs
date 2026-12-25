@@ -29,6 +29,7 @@ impl<'a> Job<'a> {
                 finished: false,
                 failed: false,
                 verified: 0,
+                review: None,
                 phase: String::new(),
             }),
         };
@@ -72,13 +73,16 @@ impl<'a> Job<'a> {
         usage: &Run,
     ) -> Result<Run> {
         self.update("Saving", 0, 0);
-        let run = mutations::execute_with_events(
+        let run = mutations::execute_reporting(
             &self.app.store,
             writer,
             s,
             plan,
             || self.stopped(),
-            |phase, done, total| self.update(phase, done, total),
+            |phase, done, total, counts| {
+                self.state.borrow_mut().review = counts;
+                self.update(phase, done, total);
+            },
             usage,
         )?;
         analysis::observe(&self.app.store, writer, &s.account)?;
@@ -93,6 +97,7 @@ pub fn scheduled_auto(
     prefs: &Preferences,
 ) -> Result<schedule::Outcome> {
     let app = Desktop {
+        review_session: uuid::Uuid::new_v4(),
         store: store.clone(),
         pending: Mutex::default(),
         current: Mutex::default(),
@@ -228,7 +233,17 @@ impl Desktop {
                         .is_some_and(|a| a.archived)
             })
             .count();
-        if active != request.ids.len() {
+        if active != request.ids.len()
+            || (request.all_active
+                && s.inventory.routes.iter().any(|r| {
+                    !request.ids.contains(&r.id)
+                        && !s
+                            .organization
+                            .assignments
+                            .get(&r.id)
+                            .is_some_and(|a| a.archived)
+                }))
+        {
             return Err(STALE.into());
         }
         let source = if request.automatic {
@@ -368,7 +383,15 @@ impl Job<'_> {
         }
         let changed = request.is_some_and(|update| {
             // Validate the full selected set before fetching any paid evidence.
-            let selected = |r: &&Route| update.ids.contains(&r.id);
+            let selected = |r: &&Route| {
+                update.ids.contains(&r.id)
+                    || (update.all_active
+                        && !launch
+                            .organization
+                            .assignments
+                            .get(&r.id)
+                            .is_some_and(|a| a.archived))
+            };
             let mut before = launch
                 .inventory
                 .routes
@@ -409,6 +432,27 @@ impl Job<'_> {
         let fresh = self.app.snapshot()?.ok_or(STALE)?;
         if fresh.account != launch.account || fresh.preferences != *prefs {
             return Err(STALE.into());
+        }
+        if let Some(update) = request {
+            let active = fresh
+                .inventory
+                .routes
+                .iter()
+                .filter(|r| {
+                    !fresh
+                        .organization
+                        .assignments
+                        .get(&r.id)
+                        .is_some_and(|a| a.archived)
+                })
+                .map(|r| &r.id)
+                .collect::<std::collections::BTreeSet<_>>();
+            if fresh.inventory.refreshed.is_none()
+                || (update.all_active && active.len() != update.ids.len())
+                || !update.ids.iter().all(|id| active.contains(id))
+            {
+                return Err(UPDATE_CHANGED.into());
+            }
         }
         let active = fresh
             .inventory

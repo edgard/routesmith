@@ -12,6 +12,8 @@ pub mod maintenance;
 pub mod mutations;
 #[cfg(all(test, feature = "synthetic"))]
 mod recovery;
+#[cfg(all(test, feature = "synthetic"))]
+mod review_probe;
 pub mod schedule;
 #[cfg(feature = "synthetic")]
 mod synthetic;

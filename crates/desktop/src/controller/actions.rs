@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
+    Batch(std::collections::BTreeSet<String>),
     Edit {
         id: String,
         fields: Vec<String>,
@@ -82,6 +83,7 @@ impl Confirmation {
                 "Preview GPX files",
                 desktop.prepare_export(request, ids.clone())?,
             ),
+            Intent::Batch(..) => return Err("Review the current edits again.".into()),
             Intent::Export(..) => return Err("Preview the GPX files again.".into()),
         };
         Ok(Self {
@@ -181,7 +183,6 @@ impl Controller {
         }
         let desktop = self.desktop.clone()?;
         let snapshot = self.snapshot()?.clone();
-        let id = self.generation + 1;
         let frozen = if let Intent::Export(ids, _) = &intent {
             Some(self.choosing.take_if(|p| {
                 matches!(&p.intent,Intent::ChooseFolder(original) if original==ids)
@@ -191,12 +192,15 @@ impl Controller {
         } else {
             None
         };
+        // Both stages belong to the same dialog. The command generation still
+        // advances independently and rejects stale worker publications.
+        let id = frozen.as_ref().map_or(self.generation + 1, |p| p.id);
         self.command(cx, move |_| {
             let preview = if let (Some(mut plan), Intent::Export(_, folder)) = (frozen, &intent) {
                 plan.name_conflict = plan
                     .export_names
                     .iter()
-                    .any(|name| folder.join(name).exists());
+                    .any(|name| folder.join(name).try_exists().unwrap_or(true));
                 plan.title = if plan.name_conflict {
                     "A file already has this name"
                 } else {
@@ -260,7 +264,10 @@ impl Controller {
     }
 
     pub(crate) fn cancel(&mut self, id: u64, cx: &mut Context<Self>) {
-        if self.preparing(id) || self.pending.as_ref().is_some_and(|p| p.id == id) {
+        if self.preparing(id)
+            || self.pending.as_ref().is_some_and(|p| p.id == id)
+            || self.choosing.as_ref().is_some_and(|p| p.id == id)
+        {
             self.invalidate();
             cx.notify();
         }
@@ -276,6 +283,39 @@ impl Controller {
         if let (Some(pending), Some(desktop)) = (self.pending.take(), self.desktop.clone()) {
             self.workers.cancel(desktop, pending);
         }
+    }
+
+    pub(crate) fn review_source(&self) -> Option<Arc<Desktop>> {
+        if self.busy
+            || self.revoking
+            || self.awaiting_run.is_some()
+            || self.pending.is_some()
+            || self.choosing.is_some()
+        {
+            return None;
+        }
+        self.desktop.clone()
+    }
+
+    pub(crate) fn save_review(
+        &mut self,
+        snapshot: &Arc<Snapshot>,
+        plan: routesmith_application::ReviewPlan,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(desktop) = self.review_source() else {
+            return false;
+        };
+        if !self.snapshot().is_some_and(|s| Arc::ptr_eq(s, snapshot)) || plan.summary().edits == 0 {
+            return false;
+        }
+        let request = scope(snapshot);
+        self.command(cx, move |progress| {
+            let preview = desktop.publish_review(plan)?;
+            let id = desktop.confirm_with_progress(&request, &preview.token, None, progress)?;
+            Ok((desktop, Outcome::Run(id)))
+        });
+        true
     }
 
     pub(crate) fn update_routes(
@@ -328,7 +368,6 @@ impl Controller {
         let preparing = self.preparing.take();
         match outcome {
             Outcome::Local(change) if self.error.is_none() => {
-                self.bulk_complete = change.bulk_message.is_some();
                 self.undo = Some(change);
             }
             Outcome::Undone(id) if self.error.is_none() => {
@@ -341,11 +380,29 @@ impl Controller {
             {
                 let report = super::ExportReport::new(results);
                 self.notice = Some(report.summary.clone());
+                self.selection_effect = super::SelectionEffect::ExportFinished;
                 self.export_report = Some(report);
             }
             Outcome::Bulk(message) if self.error.is_none() => {
                 self.notice = Some(message);
-                self.bulk_complete = true;
+                self.selection_effect = super::SelectionEffect::OrganizationReplaced;
+            }
+            Outcome::AiCredential {
+                account,
+                endpoint,
+                present,
+                message,
+            } if self.error.is_none()
+                && self
+                    .snapshot()
+                    .is_some_and(|s| s.account == account && s.preferences.ai == endpoint) =>
+            {
+                self.remember_ai(present);
+                if message.starts_with("AI · ") {
+                    self.error = Some(message);
+                } else {
+                    self.notice = Some(message);
+                }
             }
             Outcome::Notice(message) if self.error.is_none() => self.notice = Some(message),
             Outcome::Session(issue) if self.error.is_none() => self.error = issue,
@@ -372,7 +429,8 @@ impl Controller {
                 .snapshot()
                 .is_some_and(|s| s.history.iter().any(|r| &r.id == id))
             {
-                self.last_run = self.awaiting_run.take();
+                self.record_run(id.clone());
+                self.awaiting_run = None;
             } else {
                 self.error = Some(
                     "The run has not appeared in History. Check status before continuing.".into(),
@@ -395,6 +453,8 @@ impl Controller {
         let Some(desktop) = self.desktop.clone() else {
             return;
         };
+        self.export_report = None;
+        self.ai_credential = None;
         self.sandbox.get_or_insert_with(|| desktop.clone());
         self.submit(cx, move |_| Ok(Arc::new(desktop.reopen())));
     }

@@ -5,12 +5,12 @@ use gpui_kit::{
     component::menu::{DropdownMenu, PopupMenuItem},
 };
 use routesmith_domain::library::{Edit, Kind};
+mod tags;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Menu {
     Collections,
     Selection,
-    Tag,
     Move,
 }
 
@@ -19,6 +19,7 @@ pub(super) struct CollectionForm {
     title: &'static str,
     kind: Kind,
     assign: Vec<String>,
+    origin: Arc<std::collections::HashSet<String>>,
     error: Option<String>,
     trigger: FocusHandle,
 }
@@ -31,66 +32,25 @@ enum FileAction {
 
 impl Library {
     pub(super) fn backup_buttons(&self, busy: bool, cx: &Context<Self>) -> impl IntoElement {
-        Button::new("backup")
-            .inline_action()
-            .label("Back up or restore")
-            .disabled(busy)
-            .on_click(cx.listener(|v, _, w, cx| {
-                let Some(s) = v.controller.read(cx).snapshot().cloned() else { return };
-                let count = s.inventory.routes.len();
-                let archived = s
-                    .inventory
-                    .routes
-                    .iter()
-                    .filter(|r| s.organization.assignments.get(&r.id).is_some_and(|a| a.archived))
-                    .count();
-                let heading = format!("LIBRARY   /   DATA   /   ACCOUNT {}", s.account);
-                let before = s.clone();
-                let controller = v.controller.clone();
-                v.notice(
-                    heading,
-                    "Library backup",
-                    move |cx| {
-                        let unavailable = controller.read(cx).snapshot().is_none_or(|s| !Arc::ptr_eq(s, &before));
-                        div()
-                            .child("Save a private file for this account, or preview a backup before replacing local organization.")
-                            .child(style::detail_line(
-                                format!("{count} routes · {archived} archived"),
-                                "Includes folders, smart folders, tags, favorites and archived status.",
-                            ))
-                            .child(style::detail_line(
-                                "Excluded from the file",
-                                "Routes, GPX, home area, logins, settings, permissions and History stay out of backups.",
-                            ))
-                            .child(style::detail_line("Restore a backup", "Check the account and matched routes."))
-                            .child(
-                                Button::new("replace")
-                                    .inline_action()
-                                    .label("Preview restore")
-                                    .disabled(unavailable)
-                                    .on_click(cx.listener(|v, _, w, cx| {
-                                        w.close_dialog(cx);
-                                        v.pick_file(FileAction::Replace, w, cx)
-                                    })),
-                            )
-                    },
-                    move |cx| {
-                        sheet_footer()
-                            .child(style::dismiss("Close"))
-                            .child(Button::new("save-backup").main_action().label("Save backup").on_click(cx.listener({
-                                let s = s.clone();
-                                move |v, _, w, cx| {
-                                    w.close_dialog(cx);
-                                    if v.controller.read(cx).snapshot().is_some_and(|a| Arc::ptr_eq(a, &s)) {
-                                        v.pick_file(FileAction::Backup, w, cx)
-                                    }
-                                }
-                            })))
-                    },
-                    w,
-                    cx,
-                );
-            }))
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                Button::new("save-backup")
+                    .inline_action()
+                    .label("Save backup")
+                    .disabled(busy)
+                    .on_click(cx.listener(|v, _, w, cx| v.pick_file(FileAction::Backup, w, cx))),
+            )
+            .child(
+                Button::new("replace")
+                    .inline_action()
+                    .label("Preview restore")
+                    .disabled(busy)
+                    .track_focus(&self.trigger)
+                    .on_click(cx.listener(|v, _, w, cx| v.pick_file(FileAction::Replace, w, cx))),
+            )
     }
 
     pub(super) fn pick_export(
@@ -142,8 +102,12 @@ impl Library {
                 }
             };
             let _ = owner.update_in(cx, |v, window, cx| {
-                if let FileAction::Export(_,id) = &action && !matches!(&path,Ok(Ok(paths)) if paths.len()==1) {
-                    v.controller.update(cx,|c,_| c.abandon_folder(*id));
+                if let FileAction::Export(_,id) = &action {
+                    if !v.ops.dialog.as_ref().is_some_and(|(active,_,_)|active==id) { return; }
+                    if !matches!(&path,Ok(Ok(paths)) if paths.len()==1) {
+                        v.controller.update(cx,|c,_| c.abandon_folder(*id));
+                        v.close_export_review(window,cx);
+                    }
                 }
                 let Ok(Ok(mut paths)) = path else {
                     v.notice("LIBRARY   /   FILES", "Couldn’t open the file picker",
@@ -156,9 +120,9 @@ impl Library {
                 }
                 let state = v.controller.read(cx);
                 let changed = matches!(&action, FileAction::Export(ids,id)
-                    if state.choosing.as_ref().is_none_or(|p|p.id!=*id) || ids.len() != v.selection.ids().len() || !ids.iter().all(|id| v.selection.ids().contains(id)));
+                    if v.ops.export_selection.as_ref().is_none_or(|origin| !Arc::ptr_eq(origin,v.selection.ids())) || state.choosing.as_ref().is_none_or(|p|p.id!=*id) || ids.len() != v.selection.ids().len() || !ids.iter().all(|id| v.selection.ids().contains(id)));
                 if changed || state.busy || state.revoking || state.snapshot().is_none_or(|s| !Arc::ptr_eq(s, &snapshot)) {
-                    if let FileAction::Export(_,id)=action {v.controller.update(cx,|c,_| c.abandon_folder(id));}
+                    if let FileAction::Export(_,id)=action {v.controller.update(cx,|c,_| c.abandon_folder(id));v.close_export_review(window,cx);}
                     v.notice("LIBRARY   /   FILES", "The library or selection changed",
                         |_| div().child("No files or routes were changed. Check the current selection and try again."),
                         |_| sheet_footer().child(style::dismiss("Close")), window, cx);
@@ -171,7 +135,18 @@ impl Library {
                         return;
                     }
                     FileAction::Replace => Intent::Replace(path),
-                    FileAction::Export(ids, _) => Intent::Export(ids, path),
+                    FileAction::Export(ids, id) => {
+                        let request = Intent::Export(ids,path);
+                        if v.controller.update(cx,|c,cx|c.prepare(request.clone(),cx)) == Some(id) {
+                            if let Some((_,_,intent)) = &mut v.ops.dialog { *intent = request; }
+                            if let Some(cancel) = &v.ops.export_cancel { window.focus(cancel,cx); }
+                            window.refresh();
+                        } else {
+                            v.controller.update(cx, |c,_| c.abandon_folder(id));
+                            v.close_export_review(window,cx);
+                        }
+                        return;
+                    },
                 };
                 v.preview_intent(intent, &v.trigger.clone(), window, cx);
             });
@@ -213,6 +188,7 @@ impl Library {
         self.collection = Some(CollectionForm {
             input,
             title,
+            origin: self.selection.ids().clone(),
             assign: if assign {
                 self.selected_ids()
             } else {
@@ -246,12 +222,7 @@ impl Library {
         };
         let result = if form.assign.is_empty() {
             self.save_collection(edit, cx)
-        } else if form.assign.len() != self.selection.ids().len()
-            || !form
-                .assign
-                .iter()
-                .all(|id| self.selection.ids().contains(id))
-        {
+        } else if !Arc::ptr_eq(&form.origin, self.selection.ids()) {
             Err("Selection changed. Cancel and choose the routes again.".into())
         } else {
             filters::validate_collection(&state.snapshot().unwrap().organization, edit).map(|_| {
@@ -455,40 +426,46 @@ impl Library {
             .index
             .shelf(&self.query.base)
             .archived;
-        bar.child(self.organize(Menu::Tag, true, cx))
-            .child(self.organize(Menu::Move, true, cx))
-            .child(
-                Button::new("archive-selection")
-                    .command()
-                    .px(px(13.))
-                    .icon(IconName::Archive)
-                    .label(if archived {
-                        "Return from Archive"
-                    } else {
-                        "Archive"
-                    })
-                    .disabled(state.busy)
-                    .on_click(
-                        cx.listener(|v, _, w, cx| v.archive_selection(v.selected_ids(), w, cx)),
-                    ),
-            )
-            .child(
-                Button::new("export-selection")
-                    .track_focus(&self.ops.export)
-                    .command()
-                    .px(px(13.))
-                    .icon(IconName::ArrowDown)
-                    .label("Export GPX")
-                    .disabled(state.busy)
-                    .on_click(cx.listener(|v, _, w, cx| {
-                        v.preview_intent(
-                            Intent::ChooseFolder(v.selected_ids()),
-                            &v.ops.export.clone(),
-                            w,
-                            cx,
-                        )
-                    })),
-            )
+        bar.child(
+            Button::new("tag-selection")
+                .command()
+                .px(px(13.))
+                .icon(IconName::Tag)
+                .label("Tag")
+                .disabled(state.busy || state.revoking)
+                .on_click(cx.listener(|v, _, w, cx| v.tag_picker(w, cx))),
+        )
+        .child(self.organize(Menu::Move, true, cx))
+        .child(
+            Button::new("archive-selection")
+                .command()
+                .px(px(13.))
+                .icon(IconName::Archive)
+                .label(if archived {
+                    "Return from Archive"
+                } else {
+                    "Archive"
+                })
+                .disabled(state.busy)
+                .on_click(cx.listener(|v, _, w, cx| v.archive_selection(v.selected_ids(), w, cx))),
+        )
+        .child(
+            Button::new("export-selection")
+                .track_focus(&self.ops.export)
+                .command()
+                .px(px(13.))
+                .icon(IconName::ArrowDown)
+                .label("Export GPX")
+                .disabled(state.busy)
+                .on_click(cx.listener(|v, _, w, cx| {
+                    v.preview_intent(
+                        Intent::ChooseFolder(v.selected_ids()),
+                        &v.ops.export.clone(),
+                        w,
+                        cx,
+                    )
+                })),
+        )
     }
 
     pub(super) fn organize(
@@ -502,12 +479,11 @@ impl Library {
         let (id, label, icon) = match group {
             Menu::Collections => ("organize", "Organize", IconName::FolderPlus),
             Menu::Selection => ("selection-menu", "Actions", IconName::FolderPlus),
-            Menu::Tag => ("tag-selection", "Tag", IconName::Tag),
             Menu::Move => ("move-selection", "Move", IconName::Folder),
         };
         Button::new(id)
             .command()
-            .when(matches!(group, Menu::Tag | Menu::Move), |b| b.px(px(13.)))
+            .when(group == Menu::Move, |b| b.px(px(13.)))
             .icon(icon)
             .accessibility_label(if group == Menu::Selection { "Selection actions" } else { label })
             .tooltip(label)
@@ -519,7 +495,7 @@ impl Library {
                 let Some(s) = v.controller.read(cx).snapshot() else { return menu };
                 let assign = group != Menu::Collections;
                 for (title, kind) in [("New folder", Kind::Folder), ("New tag", Kind::Tag)] {
-                    if (group == Menu::Tag && kind != Kind::Tag) || (group == Menu::Move && kind != Kind::Folder) {
+                    if group == Menu::Move && kind != Kind::Folder {
                         continue;
                     }
                     let owner = owner.clone();
@@ -615,7 +591,7 @@ impl Library {
                     let selected = v.selection.ids().clone();
                     PopupMenuItem::new(label).on_click(move |_, w, cx| {
                         let _ = owner.update(cx, |v, cx| {
-                            if v.selection.ids() != &selected || v.controller.read(cx).snapshot().is_none_or(|s| !Arc::ptr_eq(s, &snapshot)) {
+                            if !Arc::ptr_eq(v.selection.ids(), &selected) || v.controller.read(cx).snapshot().is_none_or(|s| !Arc::ptr_eq(s, &snapshot)) {
                                 return;
                             }
                             match make(v.selected_ids()) {
@@ -631,7 +607,7 @@ impl Library {
                         Box::new(move |ids| Edit::Archive { ids, value: archive }),
                     ));
                 }
-                if group != Menu::Tag {
+                {
                     let destinations = std::iter::once((None, "No folder")).chain(
                         s.organization.collections.iter().filter(|c| c.kind == Kind::Folder)
                             .map(|c| (Some(&c.id), c.name.as_str()))
@@ -649,23 +625,11 @@ impl Library {
                         }
                     }
                 }
-                if group != Menu::Move {
-                    for tag in s.organization.collections.iter().filter(|c| c.kind == Kind::Tag) {
-                        for add in [true, false] {
-                            let snapshot = s.clone();
-                            let key = tag.id.clone();
-                            let changes = move |id: &String| snapshot.organization.assignments.get(id).is_some_and(|a| a.tags.contains(&key)) != add;
-                            if ids.iter().any(&changes) {
-                                let verb = if add { "Add" } else { "Remove" };
-                                let id = tag.id.clone();
-                                menu = menu.item(add_action(format!("{verb} tag {}", tag.name),
-                                    Box::new(move |mut ids| {
-                                        ids.retain(&changes);
-                                        Edit::Tag { ids, tag: id.clone(), add }
-                                    })));
-                            }
-                        }
-                    }
+                if group == Menu::Selection {
+                    let owner = owner.clone();
+                    menu = menu.item(PopupMenuItem::new("Tag").on_click(move |_,w,cx| {
+                        let _ = owner.update(cx, |v,cx| v.tag_picker(w,cx));
+                    }));
                 }
                 if group != Menu::Selection {
                     return menu;
@@ -675,7 +639,7 @@ impl Library {
                 let selected = v.selection.ids().clone();
                 menu.item(PopupMenuItem::new(format!("Export {} GPX", ids.len())).on_click(move |_, w, cx| {
                     let _ = owner.update(cx, |v, cx| {
-                        if v.selection.ids() == &selected && v.controller.read(cx).snapshot().is_some_and(|s| Arc::ptr_eq(s, &snapshot)) {
+                        if Arc::ptr_eq(v.selection.ids(), &selected) && v.controller.read(cx).snapshot().is_some_and(|s| Arc::ptr_eq(s, &snapshot)) {
                             v.preview_intent(Intent::ChooseFolder(ids.clone()), &v.trigger.clone(), w, cx)
                         }
                     });

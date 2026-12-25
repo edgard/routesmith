@@ -246,17 +246,51 @@ pub fn execute_with_events(
     store: &Store,
     writer: &Writer<'_>,
     s: &Snapshot,
-    mut plan: Plan,
+    plan: Plan,
     canceled: impl Fn() -> bool,
     progress: impl Fn(&str, usize, usize),
+    usage: &Run,
+) -> Result<Run> {
+    execute_reporting(
+        store,
+        writer,
+        s,
+        plan,
+        canceled,
+        |phase, done, total, _| progress(phase, done, total),
+        usage,
+    )
+}
+
+pub(crate) fn execute_reporting(
+    store: &Store,
+    writer: &Writer<'_>,
+    s: &Snapshot,
+    mut plan: Plan,
+    canceled: impl Fn() -> bool,
+    send: impl Fn(&str, usize, usize, Option<crate::ReviewProgress>),
     usage: &Run,
 ) -> Result<Run> {
     let live = ensure_fresh(store, s)?;
     if binding(s, &live)? != plan.binding {
         return Err(STALE.into());
     }
+    let total = plan.ids.len();
+    let mut counts = (plan.run.source == "Review").then(|| crate::ReviewProgress {
+        waiting: total,
+        ..Default::default()
+    });
+    let progress = |phase: &str, done: usize, counts: &Option<crate::ReviewProgress>| {
+        send(phase, done, total, counts.clone())
+    };
+    progress("Checking inventory", 0, &counts);
     let mut dispatcher = Dispatcher::open(store, s)?;
-    let mut verified = dispatcher.reader().routes(&s.inventory.routes, &[])?;
+    let mut interrupted = canceled();
+    let mut verified = if interrupted {
+        s.inventory.routes.clone()
+    } else {
+        dispatcher.reader().routes(&s.inventory.routes, &[])?
+    };
     if verified != s.inventory.routes {
         return Err(STALE.into());
     }
@@ -269,6 +303,10 @@ pub fn execute_with_events(
     // Validate the entire candidate set before even the first deletion. A
     // missing provider or an invalid split cannot cause a partial launch.
     for id in &plan.ids {
+        if interrupted || canceled() {
+            interrupted = true;
+            break;
+        }
         request(
             dispatcher.reader(),
             &mut plan.journal,
@@ -277,9 +315,22 @@ pub fn execute_with_events(
             Check::Preflight,
         )?;
     }
+    if interrupted || canceled() {
+        let pending = std::mem::take(&mut plan.ids);
+        stop(&mut plan, s, &pending)?;
+        plan.run.message = "Stopped before dispatch. No changes were sent.".into();
+        return history::publish(
+            store,
+            writer,
+            s,
+            &mut plan.journal,
+            plan.run,
+            &verified,
+            &plan.skipped,
+        );
+    }
     check_group(&plan.journal, &plan.ids)?;
     let mut pending = std::mem::take(&mut plan.ids);
-    let total = pending.len();
     let mut confirmed = 0;
     let mut reasons = vec![];
     let mut opening = plan.run.clone();
@@ -296,7 +347,7 @@ pub fn execute_with_events(
         &verified,
         &plan.skipped,
     )?;
-    progress("Preflight", 0, total);
+    progress("Preflight", 0, &counts);
     while !pending.is_empty() {
         if canceled() {
             stop(&mut plan, s, &pending)?;
@@ -313,6 +364,10 @@ pub fn execute_with_events(
                 .preflight(&s.account, id, &fresh, &s.organization)
                 .is_ok()
         }) else {
+            if let Some(c) = &mut counts {
+                c.skipped += pending.len();
+                c.waiting -= pending.len();
+            }
             for id in pending.drain(..) {
                 let reason = plan
                     .journal
@@ -322,6 +377,9 @@ pub fn execute_with_events(
                     reasons.push(reason);
                 }
                 plan.journal.ops.get_mut(&id).ok_or(STALE)?.state = State::Skipped;
+            }
+            if counts.is_some() {
+                progress("Blocked changes", confirmed, &counts);
             }
             if plan.run.parent.is_some() {
                 plan.journal.end_remaining(&s.account, &plan.run.id)?;
@@ -337,7 +395,7 @@ pub fn execute_with_events(
                 "Saving"
             },
             confirmed,
-            total,
+            &counts,
         );
         let req = request(
             dispatcher.reader(),
@@ -408,13 +466,22 @@ pub fn execute_with_events(
                     None,
                 )?;
                 plan.journal.persist(writer)?;
+                if let Some(c) = &mut counts {
+                    c.failed += 1;
+                    c.waiting -= 1;
+                    progress("Submission failed", confirmed, &counts);
+                }
                 reasons.push(reason);
                 continue;
             }
         };
+        if let Some(c) = &mut counts {
+            c.in_flight = 1;
+            c.waiting -= 1;
+        }
         dispatcher.checkpoint(&mut plan.journal, writer)?;
         if deletion {
-            progress("Removal sent", confirmed, total);
+            progress("Removal sent", confirmed, &counts);
         }
         let receipt = ticket.wait();
         if receipt == Receipt::Rejected {
@@ -432,6 +499,9 @@ pub fn execute_with_events(
         // Cancellation after handoff never skips verification. A failed
         // readback leaves the actual result unknown and the old cache intact.
         let op = &plan.journal.ops[&id];
+        if counts.is_some() {
+            progress("Checking saved route", confirmed, &counts);
+        }
         let readback: Vec<_> = affected(op).collect();
         let observed = dispatcher
             .reader()
@@ -452,9 +522,22 @@ pub fn execute_with_events(
             .journal
             .observe_with_metadata(&s.account, &id, event, rows, digest)?;
         if status == State::Applied {
-            progress("Committing checkpoint", confirmed, total);
+            progress("Committing checkpoint", confirmed, &counts);
         }
         plan.journal.persist(writer)?;
+        if let Some(c) = &mut counts {
+            c.in_flight = 0;
+            match status {
+                State::Applied => c.verified += 1,
+                State::Pending => c.unresolved += 1,
+                State::Unapplied => c.failed += 1,
+                State::Skipped => c.skipped += 1,
+                State::Prepared => return Err(STALE.into()),
+            }
+            if status != State::Applied {
+                progress("Needs attention", confirmed, &counts);
+            }
+        }
         if status == State::Pending {
             if plan.run.parent.is_some() {
                 plan.journal.pause(&s.account, &plan.run.id)?;
@@ -470,9 +553,9 @@ pub fn execute_with_events(
         if status == State::Applied {
             confirmed += 1;
             verified = observed;
-            progress("Verification", confirmed, total);
+            progress("Verification", confirmed, &counts);
             if deletion {
-                progress("Removal verified", confirmed, total);
+                progress("Removal verified", confirmed, &counts);
             }
         }
         if !stable && !pending.is_empty() {

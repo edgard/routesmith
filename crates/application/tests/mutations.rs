@@ -528,7 +528,13 @@ fn resume_skips_changed_tours_and_only_restores_the_confirmed_archived_field() -
 
 // Model a stop arriving during the durable write just before transport handoff.
 fn stopped_at_checkpoint(store: &Store, s: &Snapshot) -> bool {
-    let journal: serde_json::Value = store.read(&s.account, Record::Journal).unwrap().unwrap();
+    // A preflight Stop poll can precede the very first journal checkpoint.
+    let Some(journal) = store
+        .read::<serde_json::Value>(&s.account, Record::Journal)
+        .unwrap()
+    else {
+        return false;
+    };
     journal["ops"]
         .as_object()
         .unwrap()

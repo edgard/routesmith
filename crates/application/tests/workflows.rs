@@ -197,6 +197,76 @@ fn auto_observation_failure_keeps_verified_changes_and_restore_in_one_run() -> T
 }
 
 #[test]
+fn automatic_defaults_and_daily_never_consume_a_manual_personal_rename() -> Test {
+    use routesmith_application::{ReviewChoice, RouteUpdate};
+    for daily in [false, true] {
+        let (app, initial) = setup();
+        let prefs = Preferences {
+            automatic_updates: true,
+            titles: true,
+            descriptions: true,
+            stops: false,
+            ..initial.preferences.clone()
+        };
+        app.preferences(&scope(&initial), prefs.clone())?;
+        if daily {
+            app.schedule(&scope(&state(&app)), true)?;
+        }
+        app.analyze(&scope(&state(&app)), |_| {})?;
+        let s = state(&app);
+        let r = s.inventory.routes.iter().find(|r| r.id == "1000").unwrap();
+        let q = &s.suggestions[&r.id];
+        let plan = app.prepare_review(
+            scope(&s),
+            None,
+            vec![ReviewChoice {
+                id: r.id.clone(),
+                revision: r.revision.clone(),
+                proposal: q.clone(),
+                fields: [true, false, false],
+                alternate: false,
+                personal: Some((r.title.clone(), q.title.clone().unwrap())),
+            }],
+        )?;
+        assert_eq!(plan.summary().edits, 1);
+        if daily {
+            let storage = store(&s);
+            let writer = storage.writer()?;
+            scheduled_auto(&storage, &writer, &s.account, &prefs)?;
+        } else {
+            app.update_routes(
+                &scope(&s),
+                &RouteUpdate {
+                    all_active: false,
+                    ids: [r.id.clone()].into(),
+                    fields: [prefs.titles, prefs.descriptions, prefs.stops],
+                    automatic: prefs.automatic_updates,
+                },
+                |_| {},
+            )?;
+        }
+        let preview = app.publish_review(plan)?;
+        assert!(app.confirm(&scope(&s), &preview.token, None).is_err());
+        let after = state(&app);
+        let row = after
+            .inventory
+            .routes
+            .iter()
+            .find(|row| row.id == r.id)
+            .unwrap();
+        assert_eq!(row.title, r.title);
+        assert_ne!(row.description, r.description);
+        assert_eq!(row.stops, r.stops);
+        assert_eq!(after.history.len(), s.history.len() + 1);
+        assert_eq!(after.history[0].deleted, 0);
+        assert_eq!(after.schedule.enabled, daily);
+        assert_eq!(after.policy, s.policy);
+        assert_eq!(after.preferences, prefs);
+    }
+    Ok(())
+}
+
+#[test]
 fn foreground_and_daily_share_all_category_and_permission_combinations() -> Test {
     for mask in 0..8 {
         for remove in [false, true] {

@@ -48,11 +48,9 @@ impl Selection {
     }
 
     fn issue(&mut self, index: Arc<LibraryIndex>, query: &Query, sort: usize) -> Arc<Request> {
-        if self
-            .latest
-            .as_ref()
-            .is_some_and(|r| r.index.snapshot.account != index.snapshot.account)
-        {
+        if self.latest.as_ref().is_some_and(|r| {
+            r.index.snapshot.account != index.snapshot.account || r.query.base != query.base
+        }) {
             self.clear();
         }
         let request = Arc::new(Request {
@@ -86,7 +84,11 @@ impl Selection {
                     totals.add(&routes[i]);
                 }
             }
-            self.ids = Arc::new(retained);
+            // An outstanding action holds an Arc to its selection. Preserve its identity
+            // on reorder/refresh, but never after narrowing, clearing or reselecting.
+            if retained.len() != self.ids.len() {
+                self.ids = Arc::new(retained);
+            }
             self.totals = totals;
         }
         Some(results)
@@ -141,6 +143,53 @@ impl Selection {
         true
     }
 
+    /// Never replace a live selection with the submitted scope. Only subtract
+    /// clean outcomes, and only from the same copy-on-write selection generation.
+    pub(crate) fn finish_run(
+        &mut self,
+        results: &Results,
+        origin: &Arc<HashSet<String>>,
+        approved: &std::collections::BTreeSet<String>,
+        run: &routesmith_application::Run,
+    ) {
+        if !self.current(results) || !Arc::ptr_eq(origin, &self.ids) {
+            return;
+        }
+        // A check can finish without a Change. A reviewed route cannot: it
+        // needs positive readback evidence, even if a summary says completed.
+        let complete = run.source != "Review"
+            && matches!(run.status.as_str(), "completed" | "unchanged")
+            && run.checked == approved.len()
+            && !run.uncertain_request;
+        let mut verified = HashSet::new();
+        let mut blocked = HashSet::new();
+        for change in &run.changes {
+            if change.status == "applied" {
+                verified.insert(&change.id);
+            } else {
+                blocked.insert(&change.id);
+            }
+        }
+        let mut remaining = self.ids.as_ref().clone();
+        remaining.retain(|id| {
+            !approved.contains(id)
+                || run.gaps.contains_key(id)
+                || blocked.contains(id)
+                || (!complete && !verified.contains(id))
+        });
+        if remaining.len() == self.ids.len() {
+            return;
+        }
+        self.ids = Arc::new(remaining);
+        self.totals = Totals::default();
+        for &i in &results.matches.rows {
+            let route = &results.index.snapshot.inventory.routes[i];
+            if self.ids.contains(&route.id) {
+                self.totals.add(route);
+            }
+        }
+    }
+
     pub fn summary(&self, results: &Results) -> String {
         if self.current(results) {
             self.totals
@@ -186,7 +235,7 @@ mod tests {
                 format!("{successes} exported · {} skipped", 2 - successes)
             );
             assert_eq!(
-                report.details.matches("Track unavailable").count(),
+                report.details().matches("Track unavailable").count(),
                 2 - successes
             );
             selection.retain_failed(&report.failed);
@@ -200,6 +249,72 @@ mod tests {
             assert!(!selection.ids().contains("997"));
             assert_eq!(selection.ids().contains("1000"), successes < 2);
         }
+    }
+
+    #[test]
+    fn maintenance_subtracts_only_verified_routes_from_the_original_selection() {
+        use routesmith_application::{Run, mutations::Change};
+        let index = Arc::new(LibraryIndex::new(Arc::new(fixture("standard"))));
+        let mut selection = Selection::default();
+        let data = selection.query(index, &blank("all"), 0);
+        let approved = ["1000", "999", "998", "997", "996"]
+            .map(str::to_owned)
+            .into();
+        let change = |id: &str, field: &str, status: &str| Change {
+            id: id.into(),
+            field: field.into(),
+            status: status.into(),
+            ..Default::default()
+        };
+        let mut run = Run {
+            source: "Review".into(),
+            checked: 5,
+            changes: vec![
+                change("1000", "title", "applied"),
+                change("999", "title", "applied"),
+                change("999", "description", "skipped"),
+                change("998", "stops", "failed"),
+                change("997", "title", "unresolved"),
+            ],
+            ..Default::default()
+        };
+        for status in ["stopped", "failed", "unresolved", "completed"] {
+            run.status = status.into();
+            selection.select_all(&data, true);
+            let origin = selection.ids.clone();
+            selection.finish_run(&data, &origin, &approved, &run);
+            assert_eq!(selection.ids.len(), 8);
+            assert!(!selection.ids.contains("1000"));
+            for id in ["999", "998", "997", "996", "995"] {
+                assert!(selection.ids.contains(id));
+            }
+            selection.select_all(&data, false);
+            selection.select_all(&data, true);
+            selection.finish_run(&data, &origin, &approved, &run);
+            assert_eq!(selection.ids.len(), 9);
+        }
+        run.changes.clear();
+        run.status = "failed".into();
+        let origin = selection.ids.clone();
+        selection.finish_run(&data, &origin, &approved, &run);
+        assert_eq!(selection.ids.len(), 9);
+        for (source, status) in [("Analysis", "unchanged"), ("Full Auto", "completed")] {
+            run.source = source.into();
+            run.status = status.into();
+            selection.select_all(&data, true);
+            let origin = selection.ids.clone();
+            selection.finish_run(&data, &origin, &approved, &run);
+            assert_eq!(selection.ids.len(), 4);
+            assert!(
+                selection
+                    .ids
+                    .is_disjoint(&approved.iter().cloned().collect())
+            );
+        }
+        selection.select_all(&data, false);
+        let empty = selection.ids.clone();
+        selection.finish_run(&data, &empty, &approved, &run);
+        assert!(selection.ids.is_empty());
     }
 
     #[test]
