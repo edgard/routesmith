@@ -88,6 +88,20 @@ fn snapshot(routes: Vec<Route>) -> Snapshot {
     snapshot
 }
 
+#[test]
+fn decision_titles_disambiguate_only_missing_and_repeated_names() {
+    let mut routes: Vec<_> = (0..5).map(route).collect();
+    routes[1].title = "RIDE 0".into();
+    routes[2].title = "Ride 0".into();
+    routes[3].title.clear();
+    let index = LibraryIndex::new(Arc::new(snapshot(routes)));
+    for i in 0..3 {
+        assert!(index.decision_title(i).ends_with(&format!(" · Route {i}")));
+    }
+    assert_eq!(index.decision_title(3), "Route 3");
+    assert_eq!(index.decision_title(4), "Ride 4");
+}
+
 fn ids(index: &LibraryIndex, query: &Query, sort: usize) -> Vec<String> {
     index
         .filter(query, sort)

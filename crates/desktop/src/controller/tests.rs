@@ -26,7 +26,13 @@ fn disclosures_match_models_and_reverse_geocoder_limits() {
                 && text.contains("analyst-model")
                 && text.contains("unavailable")
         );
+        assert!(
+            text.contains(&s.preferences.ai)
+                && text.contains("Charges may apply")
+                && text.contains("place names")
+        );
         assert_eq!(text.contains(&s.preferences.geocoder), allowed);
+        assert_eq!(text.contains("Private points excluded"), allowed);
         assert!(!disclosure(&s, [false; 3], manual, count).contains("model"));
     }
     s.preferences.analyst = s.preferences.model.clone();
@@ -35,6 +41,11 @@ fn disclosures_match_models_and_reverse_geocoder_limits() {
     let daily = disclosure(&s, [true; 3], false, 0);
     assert_eq!(daily.matches("editor-model").count(), 1);
     assert!(daily.contains("may be included"));
+    s.preferences.nextgis = true;
+    let stops = disclosure(&s, [false, false, true], true, 1);
+    assert!(stops.contains(&s.preferences.overpass) && stops.contains(&s.preferences.wikidata));
+    assert!(stops.contains("NextGIS") && stops.contains("approximate areas"));
+    assert!(!stops.contains("Charges") && !stops.contains("editor-model"));
 }
 
 fn ready(cx: &mut TestAppContext) -> Entity<Controller> {

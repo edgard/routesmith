@@ -642,15 +642,15 @@ impl Library {
                     })
                     .when(matches!(p.intent, Intent::Restore { .. }), |el| {
                         el.child(div().mb(px(14.)).child(
-                            "Restore previous values only. Later edits and conflicting titles are skipped. Deleted routes cannot be recovered.",
+                            "Later edits and conflicting titles are skipped. Deleted routes can’t be restored.",
                         ))
                     })
-                    .when(matches!(p.intent, Intent::ChooseFolder(_)), |el| el.child(if verified_picker { "Export GPX in the picker writes files immediately unless a name conflicts." } else { "Choose a destination first. You’ll confirm before any files are written." }))
+                    .when(matches!(p.intent, Intent::ChooseFolder(_)), |el| el.child(if verified_picker { "Export GPX in the picker writes files immediately unless a name conflicts." } else { "Choose a folder, then confirm before writing files." }))
                     .when(matches!(p.intent, Intent::Export(..)), |el| {
                         el.child(
                             div()
                                 .mb(px(14.))
-                                .child("Keep both files. If a name is taken, the new GPX gets a numbered filename."),
+                                .child("Keep both: new GPX files get numbered names on conflict."),
                         )
                     })
                     .when(matches!(p.intent, Intent::Grant), |el| {
@@ -956,7 +956,7 @@ impl Library {
                 )
                 .when_some(running.filter(|_|details),|card,p|{
                     let counts=p.review.as_ref().map_or_else(|| format!("{} verified",p.verified),|c|format!("{} approved routes · {} verified · {} skipped · {} failed · {} unresolved · {} in flight · {} waiting",p.total,c.verified,c.skipped,c.failed,c.unresolved,c.in_flight,c.waiting));
-                    let info=format!("Account {} · {}\n{counts}. You can browse while other changes wait for this job. Stop prevents new submissions; sent changes still need verification.",p.account,p.phase);
+                    let info=format!("Account {} · {}\n{counts}. Stop prevents new submissions. Sent changes still need verification.",p.account,p.phase);
                     card.child(div().id("progress-details").test_support().role(gpui_kit::Role::Label).aria_label(info.clone()).max_h(px(180.)).overflow_y_scroll().child(info))
                 })
                 .when_some(running.filter(|p| expanded && p.total > 0), |card, p| {
@@ -1034,13 +1034,26 @@ impl Library {
         let mut next = None;
         let (section, title, detail, foot) = match &intent {
             Intent::Edit { id, .. } if !applied.is_empty() => {
-                if self.results.as_ref().is_some_and(|data| self.review.can_advance_after(id, &data.index.snapshot)) {
+                if self
+                    .results
+                    .as_ref()
+                    .is_some_and(|data| self.review.can_advance_after(id, &data.index.snapshot))
+                {
                     next = Some(id.clone());
                 }
                 (
                     "REVIEW   /   VERIFIED",
-                    feedback::Receipt::edit_title(self.controller.read(cx).snapshot().is_some_and(|s|s.synthetic)).to_string(),
-                    format!("{} · Saved {fields}. Previous values are available in History.", applied[0].title),
+                    feedback::Receipt::edit_title(
+                        self.controller
+                            .read(cx)
+                            .snapshot()
+                            .is_some_and(|s| s.synthetic),
+                    )
+                    .to_string(),
+                    format!(
+                        "{} · Saved {fields}. Previous values are available in History.",
+                        applied[0].title
+                    ),
                     "Track and visibility verified".to_string(),
                 )
             }
@@ -1071,11 +1084,21 @@ impl Library {
             Intent::Remove { keeper, .. } if run.deleted == 1 => (
                 "DUPLICATES   /   VERIFIED",
                 "Older copy deleted".into(),
-                "The older copy was permanently removed from Komoot. It can’t be restored from History.".into(),
+                "Older copy permanently deleted from Komoot.".into(),
                 self.results
                     .as_ref()
-                    .and_then(|d| d.index.snapshot.inventory.routes.iter().find(|r| &r.id == keeper))
-                    .map_or_else(|| format!("Kept route {keeper}"), |r| format!("Kept {} · Route {keeper}", r.title)),
+                    .and_then(|d| {
+                        d.index
+                            .snapshot
+                            .inventory
+                            .routes
+                            .iter()
+                            .find(|r| &r.id == keeper)
+                    })
+                    .map_or_else(
+                        || format!("Kept route {keeper}"),
+                        |r| format!("Kept {} · Route {keeper}", r.title),
+                    ),
             ),
             _ => return,
         };
@@ -1184,23 +1207,21 @@ impl Library {
             move |_| {
                 div().child(message.clone()).child(style::detail_line(
                     "No changes will be resent",
-                    "Retry reads local History only. New changes are paused until the run can be verified.",
+                    "Retry only reads local History. Changes stay paused until verification.",
                 ))
             },
             |cx| {
-                sheet_footer()
-                    .child(style::dismiss("Close"))
-                    .child(
-                        Button::new("record-retry")
-                            .main_action()
-                            .label("Retry local record")
-                            .on_click(cx.listener(|v, _, w, cx| {
-                                w.close_dialog(cx);
-                                if v.controller.read(cx).needs_record() {
-                                    v.controller.update(cx, Controller::reload);
-                                }
-                            })),
-                    )
+                sheet_footer().child(style::dismiss("Close")).child(
+                    Button::new("record-retry")
+                        .main_action()
+                        .label("Retry local record")
+                        .on_click(cx.listener(|v, _, w, cx| {
+                            w.close_dialog(cx);
+                            if v.controller.read(cx).needs_record() {
+                                v.controller.update(cx, Controller::reload);
+                            }
+                        })),
+                )
             },
             w,
             cx,
@@ -1288,7 +1309,7 @@ impl Library {
                     ))
                     .child(style::detail_line(
                         "Continue without AI",
-                        "Descriptions, stops and route checks work without an AI key. You can change this update without changing your defaults.",
+                        "Descriptions, stops and checks need no AI key. Your defaults won’t change.",
                     ))
                     .child(Button::new("change-update-options")
                         .inline_action()

@@ -110,7 +110,9 @@ impl Library {
                             .justify_start()
                             .accessibility_label(format!(
                                 "{} · {} · {}",
-                                r.title, r.distance, r.ascent
+                                data.index.decision_title(i),
+                                r.distance,
+                                r.ascent
                             ))
                             .text_color(rgb(PAPER))
                             .when(pos == n, |b| b.bg(rgb(MOSS)))
@@ -129,7 +131,7 @@ impl Library {
                                         div()
                                             .truncate()
                                             .font_weight(FontWeight::BOLD)
-                                            .child(r.title.to_owned()),
+                                            .child(data.index.decision_title(i)),
                                     )
                                     .child(
                                         div()
@@ -268,7 +270,7 @@ impl Library {
                 title.clone().unwrap_or_default()
             },
             s.description.clone().unwrap_or_default(),
-            format!("Add {stop} · Keep existing stops"),
+            format!("Add stop: {stop}"),
         ];
         let stat = |label: &'static str, value: String| {
             div()
@@ -350,6 +352,7 @@ impl Library {
             .find(|p| p.keeper == r.id || p.copy == r.id)
             .cloned();
         let title_label = format!("{} · Route {}", row.title, r.id);
+        let note = self.review.note(s, available, true);
         let finished = pos + 1 == self.review.len();
         let defer_copy = total == 0 && pair.as_ref().is_some_and(|p| p.copy == r.id);
         let (approval, issue, ready) = self.detail_approval();
@@ -387,10 +390,7 @@ impl Library {
             .flex_col()
             .px(px(pad))
             .child(
-                div()
-                    .id("review-details")
-                    .test_support()
-                    .track_scroll(&self.review.scroll)
+                prompt::keyboard_scroll(div().id("review-details"), &self.review.scroll).test_support()
                     .overflow_y_scroll()
                     .flex_1()
                     .min_h_0()
@@ -466,10 +466,10 @@ impl Library {
                             let text = reasons.join("\n");
                             el.child(div().id("review-reasons").test_support().role(Role::Label)
                                 .aria_label(text.clone()).pt(px(8.)).text_color(rgb(SLATE)).child(text))
-                        }).child(div().pt(px(8.)).text_color(rgb(SLATE)).child(update::summary(run)))
+                        }).when(!self.shows_update_summary(&run.id, cx), |el| el.child(div().pt(px(8.)).text_color(rgb(SLATE)).child(update::summary(run))))
                     })
-                    .when(!s.reason.is_empty() && s.protection.as_ref() != Some(&s.reason), |el| {
-                        el.child(div().py(px(8.)).text_color(rgb(SLATE)).child(s.reason.clone()))
+                    .when(!note.is_empty(), |el| {
+                        el.child(div().id("review-note").test_support().role(Role::Label).aria_label(note.clone()).py(px(8.)).text_size(text_units(13.)).text_color(rgb(SLATE)).child(note))
                     })
                     .when(total == 0 && s.protection.is_none(), |el| {
                         el.child(div().py(px(12.)).child(if pair.is_some() {

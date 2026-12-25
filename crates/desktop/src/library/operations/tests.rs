@@ -980,6 +980,10 @@ fn progress_follows_the_job_not_the_workspace(cx: &mut TestAppContext) {
             let details = w.find("progress-details");
             let info = details.label().unwrap();
             assert!(info.contains(&account) && info.contains("2 verified"));
+            assert!(
+                info.contains("Stop prevents new submissions")
+                    && info.contains("still need verification")
+            );
             assert!(w.find("stop").visible());
             assert_eq!(
                 controller.read(cx).progress.as_ref().unwrap().job,

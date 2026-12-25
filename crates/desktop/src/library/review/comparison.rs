@@ -131,8 +131,8 @@ impl Library {
             }))
         };
         let headings = pair([
-            caption(format!("KEEP · HIGHER ID   /   ID {}", routes[0].id)).text_color(rgb(SLATE)),
-            caption(format!("OLDER COPY   /   ID {}", routes[1].id)).text_color(rgb(SLATE)),
+            caption(format!("KEEP · HIGHER ID {}", routes[0].id)).text_color(rgb(SLATE)),
+            caption(format!("OLDER COPY · ID {}", routes[1].id)).text_color(rgb(SLATE)),
         ]);
         let titles = pair(routes.map(|r| {
             let (id, role) = if r.id == routes[0].id {
@@ -203,7 +203,7 @@ impl Library {
                 "Automatic deletion is permitted. Daily sync is off."
             }
         } else {
-            "Automatic deletion is off. You decide whether to remove this copy."
+            "Automatic deletion is off."
         };
         div()
             .py(px(16.))
@@ -221,9 +221,10 @@ impl Library {
                     .child(format!("{} · {} ascent", first.distance, first.ascent)),
             )
             .child(
-                div().text_color(rgb(SLATE)).mb(px(14.)).child(
-                    "Both routes have the same sport, coordinates, direction and GPX segments.",
-                ),
+                div()
+                    .text_color(rgb(SLATE))
+                    .mb(px(14.))
+                    .child("Same sport, coordinates, direction and GPX segments."),
             )
             .child(
                 div()
@@ -249,9 +250,9 @@ impl Library {
                             .text_color(rgb(RISK))
                             .child(Icon::new(IconName::TriangleAlert).with_size(px(18.)))
                             .font_weight(FontWeight::BOLD)
-                            .child("Removing the older copy is permanent."),
+                            .child("Deleting the older copy is permanent."),
                     )
-                    .child("Its link, stops and notes will be lost.")
+                    .child("You’ll lose its link, stops and notes.")
                     .child(
                         div()
                             .id("pair-policy")

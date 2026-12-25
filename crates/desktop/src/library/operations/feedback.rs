@@ -100,6 +100,16 @@ impl Library {
         });
     }
 
+    pub(in crate::library) fn shows_update_summary(&self, id: &str, cx: &App) -> bool {
+        self.ops.receipt.as_ref().is_some_and(|receipt| {
+            receipt.id == id
+                && matches!(receipt.details, Details::Update(_))
+                && self.controller.read(cx).run_result().is_some_and(|result| {
+                    result.run.id == id && result.disposition != RunDisposition::Recovery
+                })
+        })
+    }
+
     fn attention_details(&self, ids: &[String], w: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.controller.read(cx).snapshot().cloned() else {
             return;
@@ -122,8 +132,10 @@ impl Library {
                 (
                     r.id.clone(),
                     format!(
-                        "{} · {} · {} verified routes\n{reason}",
-                        r.source, r.status, r.updated
+                        "{} · {} · {} verified\n{reason}",
+                        history::run_title(r),
+                        r.status,
+                        history::counted(r.updated as u64, "route")
                     ),
                 )
             })
@@ -138,7 +150,8 @@ impl Library {
                     div().py(px(8.)).child(div().child(text.clone())).child(
                         Button::new(format!("attention-run-{n}"))
                             .inline_action()
-                            .label(format!("View history · {id}"))
+                            .label("View history")
+                            .accessibility_label(format!("View history · {id}"))
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 w.close_dialog(cx);
                                 v.ops.history_id = Some(id.clone());

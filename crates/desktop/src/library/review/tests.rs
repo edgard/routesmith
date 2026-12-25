@@ -1145,6 +1145,83 @@ fn full_queue_keeps_the_same_screen_and_draft_in_both_directions(cx: &mut TestAp
     });
 }
 
+#[test]
+fn broad_review_explains_protections_without_repeating_unrelated_notes() {
+    let review = Review::default();
+    let q = Suggestion {
+        reason: "Recorded route · Komoot · © OpenStreetMap contributors · Wikidata Keeping your description.".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        review.note(&q, [false, false, true], false),
+        "© OpenStreetMap contributors"
+    );
+    assert_eq!(
+        review.note(&q, [false, false, true], true),
+        "Komoot · © OpenStreetMap contributors · Wikidata"
+    );
+    assert!(
+        review
+            .note(&q, [false; 3], false)
+            .contains("Keeping your description.")
+    );
+}
+
+#[gpui_kit::test]
+fn stop_only_review_separates_sources_from_the_action(cx: &mut TestAppContext) {
+    let p = Preview::open(1024., 720., cx);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        set_text_scale(1.5, cx);
+    });
+    let mut snapshot = analyzed().snapshot().unwrap().unwrap();
+    let draft = snapshot.suggestions.get_mut("1000").unwrap();
+    draft.reason = "Recorded route · Komoot · © OpenStreetMap contributors · Wikidata Keeping your description.".into();
+    let label = format!("Add stop: {}", draft.stop.as_ref().unwrap());
+    let id = snapshot.history[0].id.clone();
+    let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+    p.view.update(cx, |v, _| {
+        v.ops.updating = Some(routesmith_application::RouteUpdate {
+            all_active: false,
+            ids: ["1000".into()].into(),
+            fields: [false, false, true],
+            automatic: false,
+        });
+    });
+    controller.update(cx, |c, cx| {
+        c.index = Some(Arc::new(crate::model::LibraryIndex::new(Arc::new(
+            snapshot,
+        ))));
+        c.record_run(id);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click(&p, "batch-expand-0", cx);
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("batch-field-2").label(), Some(label.as_str()));
+        assert_eq!(w.find("batch-field-2").checked(), Some(true));
+        assert!(w.try_find("batch-field-1").is_none());
+        assert_eq!(
+            w.find("batch-note").label(),
+            Some("© OpenStreetMap contributors")
+        );
+        assert!(w.find("batch-note").bounds().top() >= w.find("batch-field-2").bounds().bottom());
+    });
+    click(&p, "batch-inspect-0", cx);
+    p.check(cx, |w, cx| {
+        assert_eq!(w.find("review-stop").checked(), Some(true));
+        assert_eq!(
+            w.find("review-note").label(),
+            Some("Komoot · © OpenStreetMap contributors · Wikidata")
+        );
+        assert_eq!(w.find("review-apply").disabled(), Some(true));
+        w.press("escape", cx);
+    });
+    p.check(cx, |w, _| {
+        assert_eq!(w.find("batch-field-2").checked(), Some(true))
+    });
+}
+
 #[gpui_kit::test]
 fn partial_update_shows_verified_edit_and_reasons_for_missing_fields(cx: &mut TestAppContext) {
     let p = Preview::open(1440., 940., cx);

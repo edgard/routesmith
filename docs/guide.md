@@ -19,6 +19,14 @@
 
 **Track unavailable** means Routesmith could load the route but could not verify its track. If the route details and GPX disagree, Routesmith checks that route once more during refresh. You can still browse and organize it. Use **Refresh** to check again before editing, restoring, exporting or removing it as a duplicate. **Reconnect** is only for sign-in problems.
 
+Open a route in Library to read its description and stops in order, even when it has suggestions or is archived. Focus the details and use ↑/↓ or Home/End to scroll. **Changes** shows what will change; **Add stop** keeps the existing stops. **Inspect** shows the route, supporting information and sources.
+
+### Sources and map credits
+
+- Route suggestions use the recorded Komoot route. Inspect a suggestion for its sources. A verified Komoot Highlight, NextGIS fallback or reverse lookup is identified when recorded; these notices are retained rather than assuming a custom provider permits removal.
+- [OpenStreetMap attribution guidance](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) applies to map data, not just street tiles. Keep the contributor notice next to attributed suggestions. Street maps have their own visible [tile attribution](https://operations.osmfoundation.org/policies/tiles/); offline maps retain the package credit, including on expanded maps. A suggestion credit never replaces a map credit.
+- [Wikidata structured data](https://www.wikidata.org/wiki/Wikidata:Licensing) is CC0. Its name is optional provenance in route inspection, not a required prefix on every edit. This does not cover third-party text or images.
+
 ### Update selected routes
 
 **Settings → Update preferences** sets default categories and the initial approval choice. Review is the default. You can override these choices each time without changing your settings. Closing the dialog starts nothing. Automatic approval still requires you to confirm the displayed route count. To update the entire active library, clear the selection and choose **Update all active routes**. Your filter stays in place.
@@ -69,10 +77,10 @@ Return to the Library and choose **Update** again. A failed place lookup can be 
 
 | Service | When to use it | How to connect |
 | --- | --- | --- |
-| AI provider | Suggest titles using route facts and place names. Requests may incur charges. | Create an [OpenAI API key](https://platform.openai.com/api-keys). Choose **Set up AI → Set API key**. New profiles use [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). For another provider, use **Configure → Advanced → Edit provider** first. Each endpoint needs its own key. **Advanced → Analyst and pricing** is optional. Leaving a key blank keeps the saved one. |
+| AI provider | Suggest titles using route facts and place names. Requests may incur charges. | Create an [OpenAI API key](https://platform.openai.com/api-keys). In **Connections**, choose **AI provider → Configure**, enter the key and choose **Set API key**. New profiles use [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). For another provider, use **Configure → Advanced → Edit provider** first. Each endpoint needs its own key. **Advanced → Analyst and pricing** is optional. Leaving a key blank keeps the saved one. |
 | OpenStreetMap | Streets and place names in map headers and expanded maps. The provider can infer the visible area, including areas around private routes. | No key. On by default. Switch it off in **Settings → Connections** before opening a map or review if you prefer local tracks only. Visible tiles are cached privately for seven days. [Map data © OpenStreetMap contributors](https://www.openstreetmap.org/copyright). |
 | Overpass and Wikidata | Find features near a route and verify place names during analysis. | The defaults require no credentials. Use **Advanced → Service addresses** for custom HTTPS destinations. |
-| NextGIS | A fallback when Overpass fails, independent of the street map. | In [NextGIS ID](https://docs.nextgis.com/docs_ngcom/source/services.html#overpass), open **Software and services → Overpass API → Create API key**. Choose **Add link → Connect NextGIS** and paste the full personal HTTPS link. Keep it secret. |
+| NextGIS | A fallback when Overpass fails, independent of the street map. | In [NextGIS ID](https://docs.nextgis.com/docs_ngcom/source/services.html#overpass), open **Software and services → Overpass API → Create API key**. In **Connections**, choose **NextGIS → Connect** (or **Configure**), paste the full personal HTTPS link and choose **Connect NextGIS**. Keep it secret. |
 | Nominatim | Identify nearby places using precise route points. This is separate from the map background. | Off by default. Choose **Enable** for [public Nominatim](https://operations.osmfoundation.org/policies/nominatim/), which needs no key. Routesmith limits it to public rides in manual reviews of up to five selected routes. Custom reverse geocoders use **Advanced → Service addresses**. |
 
 ## Services, privacy and cost

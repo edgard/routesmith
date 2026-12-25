@@ -77,7 +77,7 @@ pub(super) fn pending(run: &Run) -> bool {
     matches!(run.status.as_str(), "unresolved" | "paused")
 }
 
-fn run_title(run: &Run) -> String {
+pub(super) fn run_title(run: &Run) -> String {
     if run.at > 0
         && let Some(time) = run.local_time()
     {
@@ -282,7 +282,7 @@ impl Library {
             counted(run.output_tokens, "output token")
         );
         if run.missing_rates {
-            tokens.push_str("\nThis run lacked AI prices. For future estimates, set input and output rates in Connections → AI → Advanced → Analyst and pricing.");
+            tokens.push_str("\nRates missing. For future estimates: Connections → AI provider → Configure → Advanced → Analyst and pricing.");
         }
         let account = snapshot.account.clone();
         let source = snapshot.clone();
@@ -375,14 +375,14 @@ impl Library {
             }));
         let fields = field_counts(run);
         let batch = run.updated > 1 && !fields.is_empty();
-        let activity = if batch {
-            format!(
-                "{fields} across {} routes · {} deferred",
-                run.updated, run.deferred
-            )
-        } else {
-            format!("{} · {} deferred", counts(run), run.deferred)
-        };
+        // The summary directly above already shows checked, updated and deleted.
+        let mut activity = Vec::new();
+        if batch {
+            activity.push(format!("{fields} across {} routes", run.updated));
+        }
+        if run.deferred > 0 {
+            activity.push(format!("{} deferred", run.deferred));
+        }
         let mut detail = div()
             .id(format!("run-details-{}", run.id))
             .flex_1()
@@ -413,7 +413,7 @@ impl Library {
                                     .aria_label(run.id.clone())
                                     .mt(px(6.))
                                     .text_color(rgb(SLATE))
-                                    .child(activity),
+                                    .child(activity.join(" · ")),
                             ),
                     )
                     .child(badge(run))
@@ -544,7 +544,7 @@ impl Library {
             if archived {
                 detail = detail.child(style::detail_line(
                     "Archived routes need permission",
-                    "Restoring these fields leaves the routes in Archive. Exclude them or allow the selected archived routes below.",
+                    "Restored routes stay in Archive. Exclude them or allow their restoration below.",
                 ));
             }
             if !ids.is_empty() {
@@ -570,11 +570,9 @@ impl Library {
                             .font_weight(FontWeight::BOLD)
                             .child(heading),
                     )
-                    .child(
-                        div()
-                            .text_color(rgb(SLATE))
-                            .child("Changed values and conflicting titles are skipped. Deleted routes cannot be restored."),
-                    );
+                    .child(div().text_color(rgb(SLATE)).child(
+                        "Later edits and title conflicts are skipped. Deletions are permanent.",
+                    ));
             }
             for (group, items) in [
                 ("Field", fields),

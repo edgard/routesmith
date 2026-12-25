@@ -69,6 +69,79 @@ fn shared_selection_is_explicit_and_independent_of_favorites_and_details(cx: &mu
     });
 }
 
+#[gpui_kit::test]
+fn notes_never_replace_ordered_stops(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+    for kind in ["suggestion", "protection", "comparison", "archive"] {
+        let p = Preview::open(1024., 720., cx);
+        cx.update(|cx| {
+            cx.set_reduce_motion(true);
+            crate::theme::set_text_scale(1.5, cx);
+        });
+        let mut s = standard_snapshot();
+        let i = if kind == "archive" { 9 } else { 0 };
+        let route = &mut s.inventory.routes[i];
+        route.description = "Long route note. ".repeat(90);
+        let mut last = route.stops[0].clone();
+        last.name = "Final stop".into();
+        let expected = format!("Stops: {} · Final stop", route.stops[0].name);
+        route.stops.push(last);
+        s.suggestions.clear();
+        if matches!(kind, "suggestion" | "protection") {
+            let q = s.suggestions.entry(route.id.clone()).or_default();
+            if kind == "suggestion" {
+                q.title = Some("New title".into());
+                q.reason =
+                    "Recorded route · Komoot · © OpenStreetMap contributors · Wikidata".into();
+            } else {
+                q.protection = Some("Restored title".into());
+            }
+        }
+        let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+        controller.update(cx, |c, cx| {
+            c.index = Some(Arc::new(crate::model::LibraryIndex::new(Arc::new(s))));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        if kind == "comparison" {
+            p.view.update(cx, |v, _| v.map.panel.reference = Some(1));
+        }
+        if kind == "archive" {
+            p.check(cx, |w, cx| w.click("browse", cx));
+            p.check(cx, |w, cx| w.click("shelf-archive", cx));
+        }
+        p.check(cx, |w, cx| {
+            w.click(
+                if i == 0 {
+                    "details-1000"
+                } else {
+                    "details-991"
+                },
+                cx,
+            )
+        });
+        p.check(cx, |w, cx| {
+            assert_eq!(w.find("detail-stops").label(), Some(expected.as_str()));
+            let start = w.find("detail-stops").bounds().top();
+            for _ in 0..10 {
+                if w.find("route-details").focused() == Some(true) {
+                    break;
+                }
+                w.focus_next(cx);
+                w.render_frame(cx);
+            }
+            assert_eq!(w.find("route-details").focused(), Some(true));
+            w.press("end", cx);
+            w.render_frame(cx);
+            assert!(w.find("detail-stops").bounds().top() < start);
+            w.press("home", cx);
+            w.render_frame(cx);
+            assert_eq!(w.find("detail-stops").bounds().top(), start);
+            w.press("escape", cx);
+        });
+    }
+}
+
 fn standard_snapshot() -> routesmith_application::Snapshot {
     let app = routesmith_application::Desktop::open_fixture("standard").unwrap();
     app.connect(None, String::new(), String::new()).unwrap();
@@ -846,6 +919,10 @@ fn selection_lifetime_across_inspection_and_late_drafts(cx: &mut TestAppContext)
         let check = |cx: &mut TestAppContext| {
             p.check(cx, |w, cx| {
                 let v = p.view.read(cx);
+                assert!(
+                    w.try_find("route-details").is_none(),
+                    "unexpected route inspection in grid={grid}"
+                );
                 assert_eq!(v.selection.ids().as_ref(), &["997".to_owned()].into());
                 assert!(std::sync::Arc::ptr_eq(&origin, v.selection.ids()));
                 let totals = v.selection.summary(v.results.as_ref().unwrap());

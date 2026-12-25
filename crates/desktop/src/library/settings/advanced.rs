@@ -201,7 +201,7 @@ impl Library {
             .child(div().flex().items_center().justify_between().child(section("On this device")).child(self.backup_buttons(disabled, cx)))
             .child(compact_row(
                 "Library organization",
-                format!("Account {} · Only folders, smart folders, tags, favorites and Archive. No routes or logins.", s.account),
+                format!("Account {} · Folders, smart folders, tags, favorites and Archive only. No routes or logins.", s.account),
                 Button::new("open-library").inline_action().label("Show data folder").tooltip(path.clone()).on_click(move |_, _, cx| cx.reveal_path(std::path::Path::new(&path))),
             ).min_h(px(height)))
             .child(compact_row(
@@ -218,8 +218,8 @@ impl Library {
                         format!("Clear {size} of downloads?"),
                         |_| {
                             div()
-                                .child("Remove cached GPX files, route data and street maps for all accounts. Refresh to download them again from Komoot.")
-                                .child(style::detail_line("What stays", "Your routes in Komoot, folders, tags, favorites, logins, permissions, preferences, History and backups are kept."))
+                                .child("Clear GPX files, route data and street maps for all accounts. They download again as needed.")
+                                .child(style::detail_line("What stays", "Komoot routes, folders, tags, favorites, logins, permissions, preferences, History and backups."))
                         },
                         move |cx| {
                             let version = version.clone();
@@ -296,7 +296,7 @@ impl Library {
                     let p = &v.controller.read(cx).snapshot().unwrap().preferences;
                     v.prompt(
                         Prompt { title: "Service addresses", action: "Allow and save", danger: false },
-                        "Send map queries to Overpass and identifiers to Wikidata. Reverse geocoding shares precise route points. Public Nominatim cannot receive non-public points. Private points require separate consent for a custom address. Use HTTPS without secrets. Changes can pause daily sync. Leave geocoding blank to disable.",
+                        "Overpass receives map areas; Wikidata receives IDs. Reverse geocoding shares precise points (public only for public Nominatim). Private points require a custom address and separate consent. Use HTTPS without secrets. Leave geocoding blank to disable. Changes can pause daily sync.",
                         [("Overpass", p.overpass.clone(), false), ("Wikidata", p.wikidata.clone(), false), ("User agent", p.agent.clone(), false), ("Reverse geocoder", p.geocoder.clone(), false)],
                         w,
                         cx,
@@ -417,7 +417,7 @@ impl Library {
                                 "Titles are off. Daily sync won’t make AI requests.".into()
                             };
                             div()
-                                .child("Daily sync checks all active routes, including private rides, and applies enabled edits without review. Library filters don’t apply. This device must be on and signed in.")
+                                .child("All active routes, including private and filtered-out rides. Enabled edits save without review. This device must be on and signed in.")
                                 .child(style::detail_line("Device registration", registration.to_owned())
                                     .id("schedule-state").test_support().role(gpui_kit::Role::Status).aria_label(registration.to_owned()))
                                 .child(style::detail_line("AI provider", provider))

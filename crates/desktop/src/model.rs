@@ -26,6 +26,7 @@ pub struct LibraryIndex {
     pub shelves: Vec<Shelf>,
     pub sports: Vec<String>,
     entries: Vec<Entry>,
+    namesakes: std::sync::OnceLock<Vec<bool>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +231,7 @@ impl LibraryIndex {
             shelves,
             sports,
             entries,
+            namesakes: Default::default(),
         }
     }
 
@@ -272,6 +274,29 @@ impl LibraryIndex {
             labels.push("Analyzed");
         }
         labels.join(" · ")
+    }
+
+    pub(crate) fn decision_title(&self, i: usize) -> String {
+        let route = &self.snapshot.inventory.routes[i];
+        if route.title.trim().is_empty() {
+            format!("Route {}", route.id)
+        } else if self.namesakes.get_or_init(|| {
+            // Compute once per snapshot, only when a decision needs titles.
+            let mut names = HashMap::new();
+            let mut repeated = vec![false; self.entries.len()];
+            for (i, entry) in self.entries.iter().enumerate() {
+                if let Some(first) = names.insert(&entry.name_key, i) {
+                    repeated[first] = true;
+                    repeated[i] = true;
+                }
+            }
+            repeated
+        })[i]
+        {
+            format!("{} · Route {}", route.title, route.id)
+        } else {
+            route.title.clone()
+        }
     }
 
     pub fn row(&self, i: usize) -> Row<'_> {

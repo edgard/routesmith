@@ -209,15 +209,18 @@ impl Library {
                 "All {n} active routes · Includes routes outside this filter · Archive excluded"
             )
         } else if n == 1 {
-            let Some(r) = snapshot
+            let Some(index) = &state.index else {
+                return;
+            };
+            let Some(i) = snapshot
                 .inventory
                 .routes
                 .iter()
-                .find(|r| ids.contains(&r.id))
+                .position(|r| ids.contains(&r.id))
             else {
                 return;
             };
-            r.title.clone()
+            index.decision_title(i)
         } else if n == active {
             format!("All {n} active routes · Archive excluded")
         } else {
@@ -236,9 +239,9 @@ impl Library {
             None => (
                 ([p.titles, p.descriptions, p.stops], p.automatic_updates),
                 if snapshot.synthetic {
-                    "Update checks the offline sample first.".into()
+                    "Choices apply to this update only.".into()
                 } else {
-                    "Update checks Komoot first. Choices apply once.".into()
+                    "Komoot is checked first. Choices apply once.".into()
                 },
             ),
         };
@@ -266,8 +269,7 @@ impl Library {
                 let owner = owner.clone();
                 return sheet(dialog, "LIBRARY   /   UPDATE", "Review your selection")
                     .width(px(560. * text_scale(cx)))
-                    .child("The selection or library changed while Update was open. No changes were sent from this dialog.")
-                    .child(style::detail_line("Check the current routes", "Open the library and choose Update again when you’re ready."))
+                    .child("The library or selection changed. Nothing was sent. Check the routes and choose Update again.")
                     .footer(sheet_footer().child(style::dismiss("Close").track_focus(&cancel))
                         .child(Button::new("recheck-selection").main_action().label("Open library")
                         .child(Icon::new(IconName::ArrowRight).with_size(px(16.)))
@@ -338,13 +340,13 @@ impl Library {
                 (
                     "update-review",
                     "Review before applying",
-                    "Check suggestions and choose what to save for each ride.",
+                    "You choose what to save.",
                     false,
                 ),
                 (
                     "update-auto",
                     "Apply automatically",
-                    "Save eligible changes to Komoot as soon as they’re ready.",
+                    "Save eligible edits to Komoot without review.",
                     true,
                 ),
             ] {
@@ -378,7 +380,7 @@ impl Library {
             let (action, detail) = if check_only {
                 (
                     "Check",
-                    "Check inventory and exact duplicates only. No AI requests or edits.",
+                    "Inventory and exact duplicates only. No AI requests or edits.",
                 )
             } else if automatic {
                 ("Update", "Manual and restored fields stay protected.")
@@ -476,7 +478,7 @@ impl Library {
                 });
             sheet(
                 dialog,
-                &format!("LIBRARY   /   {scope}   /   ACCOUNT {}", snapshot.account),
+                &format!("{scope}   ·   ACCOUNT {}", snapshot.account),
                 format!("Update {routes}"),
             )
             .width(px(610. * text_scale(cx)))

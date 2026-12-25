@@ -8,6 +8,7 @@ pub(super) struct Batch {
     pub(super) at: usize,
     scroll: UniformListScrollHandle,
     expanded: Option<String>,
+    differences: ScrollHandle,
 }
 
 // A dropped GPUI task cannot interrupt an already running synchronous read.
@@ -596,6 +597,7 @@ impl Library {
             .collect::<Vec<_>>();
         let first_pair = pairs.first().map(|p| (*p).clone());
         let owner = cx.weak_entity();
+        let index = self.results.as_ref().unwrap().index.clone();
         let source = s.clone();
         let height = 62. * text_scale(cx);
         let list = gpui_kit::uniform_list("batch-list", count, move |range, _, cx| {
@@ -703,7 +705,7 @@ impl Library {
                                         div()
                                             .truncate()
                                             .font_weight(FontWeight::BOLD)
-                                            .child(format!("{} · {}", r.title, r.id)),
+                                            .child(index.decision_title(i)),
                                     )
                                     .child(
                                         div()
@@ -741,6 +743,7 @@ impl Library {
                                             let _ = expand.update(cx, |v, cx| {
                                                 if let Some(b) = &mut v.review.batch {
                                                     b.at = at;
+                                                    b.differences = ScrollHandle::new();
                                                     b.expanded = (b.expanded.as_ref() != Some(&id))
                                                         .then(|| id.clone());
                                                     cx.notify();
@@ -769,8 +772,14 @@ impl Library {
         let expanded = batch
             .expanded
             .as_ref()
-            .and_then(|id| s.inventory.routes.iter().find(|r| &r.id == id))
-            .and_then(|r| s.suggestions.get(&r.id).map(|q| (r, q)));
+            .and_then(|id| {
+                s.inventory
+                    .routes
+                    .iter()
+                    .enumerate()
+                    .find(|(_, r)| &r.id == id)
+            })
+            .and_then(|(i, r)| s.suggestions.get(&r.id).map(|q| (i, r, q)));
         let focus = &review.origin.as_ref().unwrap().queue;
         div()
             .flex_1()
@@ -855,9 +864,10 @@ impl Library {
                     } else {
                         "Komoot"
                     })
-                    .when_some(analysis, |d, run| {
-                        d.child(format!("{} checked", run.checked))
-                    })
+                    .when_some(
+                        analysis.filter(|run| !self.shows_update_summary(&run.id, cx)),
+                        |d, run| d.child(format!("{} checked", run.checked)),
+                    )
                     .when(!issues.is_empty(), |d| {
                         d.child(
                             Button::new("batch-issues")
@@ -899,41 +909,37 @@ impl Library {
                     .overflow_hidden()
                     .child(list),
             )
-            .when_some(expanded, |d, (r, q)| {
+            .when_some(expanded, |d, (i, r, q)| {
                 let c = review.choices(r, q);
                 let available = review.visible(Choices::available(r, q));
+                let note = review.note(q, available.selected, false);
                 let after = [
                     if c.alternate { &q.alternate } else { &q.title },
                     &q.description,
                     &q.stop,
                 ];
                 d.child(
-                    div()
-                        .id("batch-differences")
+                    prompt::keyboard_scroll(div().id("batch-differences"), &batch.differences)
                         .max_h(px(180.))
                         .overflow_y_scroll()
-                        .child(format!("{} · Route {}", r.title, r.id))
+                        .child(self.results.as_ref().unwrap().index.decision_title(i))
                         .when_some(
                             summary.and_then(|sum| sum.blocked.get(&r.id)),
                             |d, reasons| d.child(div().child(reasons.join(" · "))),
                         )
-                        .when(!q.reason.is_empty(), |d| {
-                            d.child(div().text_color(rgb(SLATE)).child(q.reason.clone()))
-                        })
                         .children((0..3).filter(|&k| available.selected[k]).map(|k| {
                             let id = r.id.clone();
                             let displayed = Arc::downgrade(s);
-                            let old = [
-                                r.title.as_str(),
-                                r.description.as_str(),
-                                "Keep existing stops",
-                            ][k];
-                            let label = format!(
-                                "{} · {} → {}",
-                                FIELDS[k],
-                                old,
-                                after[k].as_deref().unwrap_or_default()
-                            );
+                            let value = after[k].as_deref().unwrap_or_default();
+                            let label = match k {
+                                0 if r.title.is_empty() => format!("Add title: {value}"),
+                                0 => format!("Title: {} → {value}", r.title),
+                                1 if r.description.is_empty() => {
+                                    format!("Add description: {value}")
+                                }
+                                1 => format!("Description: {} → {value}", r.description),
+                                _ => format!("Add stop: {value}"),
+                            };
                             Checkbox::new(format!("batch-field-{k}"))
                                 .label(label)
                                 .checked(c.selected[k])
@@ -955,7 +961,19 @@ impl Library {
                                         cx.notify();
                                     }
                                 }))
-                        })),
+                        }))
+                        .when(!note.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .id("batch-note")
+                                    .test_support()
+                                    .role(Role::Label)
+                                    .aria_label(note.clone())
+                                    .text_size(text_units(13.))
+                                    .text_color(rgb(SLATE))
+                                    .child(note),
+                            )
+                        }),
                 )
             })
             .child(

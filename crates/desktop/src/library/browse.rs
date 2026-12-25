@@ -156,6 +156,7 @@ impl Library {
         let owner = cx.weak_entity();
         let id = id.to_owned();
         let scroll = gpui_kit::ScrollHandle::new();
+        let content_focus = cx.focus_handle().tab_stop(true);
         cx.notify();
         window.open_dialog(cx, move |dialog, window, cx| {
             let dialog = sheet(dialog, "LIBRARY", "Route details").width(px(560. * text_scale(cx)));
@@ -227,13 +228,13 @@ impl Library {
             if archived {
                 copy = copy.child(style::detail_line(
                     "Archived in Routesmith",
-                    "Updates skip archived routes. To return it to All routes, select it in Archive and choose Return from Archive.",
+                    "Updates skip this route. Choose Return from Archive to include it again.",
                 ).mt_0().min_h(px(90.)));
-                note = "The route and its stops remain unchanged in Komoot.".into();
-            } else if let Some((_, heading, value)) = proposal {
+                note = "Unchanged in Komoot.".into();
+            } else if let Some((field, heading, value)) = proposal {
                 copy = copy.child(style::detail_line(heading, value.clone()).mt_0().min_h(px(90.)));
                 if let Some(s) = suggestion.filter(|s| !s.reason.is_empty()) {
-                    note.clone_from(&s.reason);
+                    note = notes::format(&s.reason, [field == "title", field == "description", false], true);
                 }
                 actions = Some(
                     Button::new("detail-review")
@@ -251,12 +252,10 @@ impl Library {
             } else if let Some(reason) = protection {
                 let (heading, explanation) = match reason.as_str() {
                     "Manual title" => {
-                        note = "This manual title stays protected until the track or sport changes.".into();
-                        ("Manually named route","You renamed this ride in Komoot. Updates keep this name.")
+                        ("Manual title","Protected until the track or sport changes.")
                     }
                     "Restored title" => {
-                        note = "Restoring the title protects it even after the history entry expires.".into();
-                        ("Restored title","You restored this title. It stays protected until the track or sport changes.")
+                        ("Restored title","Protected until the track or sport changes, even after History expires.")
                     }
                     other => ("Protected title", other),
                 };
@@ -269,13 +268,6 @@ impl Library {
                     map::table::difference(data, i, other).replace('\n'," · "),
                 ).mt_0().min_h(px(90.)));
                 compared = true;
-                note = "Choose Map in your current results to compare matching tracks.".into();
-            }
-            if !route.description.is_empty() {
-                copy = copy.child(style::detail_line("Description", route.description.clone()));
-            }
-            if !stops.is_empty() && note.is_empty() {
-                copy = copy.child(style::detail_line("Stops", stops.clone()));
             }
             let mut more = div().flex().flex_wrap().gap(px(8.));
             if !archived && proposal.is_none() && suggestion.is_some_and(|s| review::Review::has_more(route, s)) {
@@ -337,11 +329,11 @@ impl Library {
             };
             let category = if archived { "ARCHIVE" } else { "PLANNED ROUTE" };
             let body = prompt::keyboard_scroll(div().id("route-details"), &scroll)
-                .test_support()
+                .test_support().track_focus(&content_focus)
                 .max_h((window.viewport_size().height - px(300.)).max(px(150.)))
                 .overflow_y_scroll()
                 .text_color(rgb(SLATE))
-                .child(div().id("route-meta").child(meta).when(!stops.is_empty(),|el|el.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(stops.clone()).build(w,cx))))
+                .child(div().id("route-meta").child(meta))
                 .child(
                     div()
                         .mt(px(22.))
@@ -394,17 +386,25 @@ impl Library {
                         ),
                 )
                 .child(copy)
+                .when(!route.description.is_empty(), |body| {
+                    body.child(style::detail_line("Description", route.description.clone()).flex_none())
+                })
+                .when(!stops.is_empty(), |body| {
+                    let label = format!("Stops: {stops}");
+                    body.child(style::detail_line("Stops", stops).flex_none()
+                        .id("detail-stops").test_support().role(gpui_kit::Role::Label).aria_label(label))
+                })
                 .child(
                     div()
                         .id("review-status")
                         .test_support()
                         .role(gpui_kit::Role::Label)
-                        .aria_label(status.clone())
-                        .when(!note.is_empty(), |el| el.mt(px(16.)).pt(px(13.)).border_t_1().border_color(rgb(RULE)).child(note.clone()))
+                        .aria_label(if note.is_empty() { status.clone() } else { note.clone() })
+                        .when(!note.is_empty(), |el| el.mt(px(16.)).pt(px(13.)).border_t_1().border_color(rgb(RULE)).text_size(text_units(13.)).child(note.clone()))
                         .when(note.is_empty() && !archived, |el| el.mt(px(14.)).child(status)),
                 )
                 .child(more);
-            sheet(dialog, &format!("LIBRARY   /   {category}   ·   ACCOUNT {}", s.account), row.title)
+            sheet(dialog, &format!("{category} {id}   ·   ACCOUNT {}", s.account), row.title)
                 .child(body)
                 .footer(sheet_footer().when(!primary, |b| b.justify_end()).child(close).children(actions))
         });

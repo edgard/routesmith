@@ -466,11 +466,21 @@ impl List {
                         .h(px(40.))
                         .flex()
                         .items_center()
-                        .child(div().bg(rgb(PAPER)).rounded(px(6.)).p(px(4.)).child(select)),
+                        .child(
+                            div()
+                                .occlude()
+                                .bg(rgb(PAPER))
+                                .rounded(px(6.))
+                                .p(px(4.))
+                                .child(select),
+                        ),
                 )
                 .child(
                     div()
                         .absolute()
+                        // The star sits over the route-details button. A single
+                        // press must not also open the inspection dialog.
+                        .occlude()
                         .right(px(8.))
                         .top(px(8.))
                         .when(checked, |el| el.bg(rgb(PAPER)))

@@ -133,16 +133,18 @@ pub(crate) fn disclosure(
         return text;
     }
     if fields[0] {
-        text.push_str(&format!(" AI requests to {} ({}) can incur charges. Sport, distance, ascent and place names can reveal where you ride.",p.ai,p.ai_models()));
+        text.push_str(&format!(" AI: {} ({}). Charges may apply. Sport, distance, ascent and place names can reveal where you ride.",p.ai,p.ai_models()));
         if [true, false].into_iter().any(|analyst| {
             let (input, output) = p.ai_rates(analyst);
             input.is_none() || output.is_none()
         }) {
-            text.push_str(" Missing rates can make the total estimate unavailable. Set prices in Connections → AI → Advanced → Analyst and pricing.");
+            text.push_str(
+                " Missing rates can make estimates unavailable. Set rates in Connections.",
+            );
         }
         if p.may_geocode(manual, count, false) {
             text.push_str(&format!(
-                " Eligible precise coordinates may go to {}. Private points {}.",
+                " Precise coordinates may go to {}. Private points {}.",
                 p.geocoder,
                 if p.may_geocode(manual, count, true) {
                     "may be included"
@@ -154,11 +156,11 @@ pub(crate) fn disclosure(
     }
     if fields[0] || fields[2] {
         text.push_str(&format!(
-            " Approximate route areas go to {}. Public IDs go to {}.",
+            " Approximate areas: {}. Public IDs: {}.",
             p.overpass, p.wikidata
         ));
         if p.nextgis {
-            text.push_str(" NextGIS can receive approximate route areas as a fallback.");
+            text.push_str(" Fallback: NextGIS may receive approximate areas.");
         }
     }
     text

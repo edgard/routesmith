@@ -131,6 +131,20 @@ impl Review {
         self.reconcile(snapshot);
     }
 
+    fn note(&self, q: &Suggestion, available: [bool; 3], inspect: bool) -> String {
+        // A broad search can still produce just one actionable field. Keep
+        // protection explanations for no-edit rows, not unrelated edits.
+        let scope = if available.contains(&true) {
+            available
+        } else {
+            self.scope.as_ref().map_or([true; 3], |u| u.fields)
+        };
+        if q.protection.as_ref() == Some(&q.reason) {
+            return String::new();
+        }
+        notes::format(&q.reason, scope, inspect)
+    }
+
     fn titles_in_scope(&self) -> bool {
         self.scope.as_ref().is_none_or(|u| u.fields[0])
     }

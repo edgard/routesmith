@@ -7,6 +7,7 @@ mod browse;
 mod filters;
 mod history;
 mod map;
+mod notes;
 mod operations;
 mod organize;
 mod prompt;
