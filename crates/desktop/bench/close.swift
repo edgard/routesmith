@@ -16,7 +16,9 @@ func find(_ element: AXUIElement, _ label: String) -> AXUIElement? {
     for key in ["AXTitle", "AXDescription"] {
         if read(element, key) as? String == label { return element }
     }
-    for child in read(element, "AXChildren") as? [AXUIElement] ?? [] {
+    let children = read(element, "AXChildren") as? [AXUIElement] ?? []
+    // The provider sheet overlays Connections, which has its own Advanced button.
+    for child in label == "Advanced" ? Array(children.reversed()) : children {
         if let match = find(child, label) { return match }
     }
     return nil
@@ -118,7 +120,10 @@ if ["vault", "street-map"].contains(args[3]) {
                                        ("Advanced", "Service addresses", "Allow and save"),
                                        ("Connect", "Connect NextGIS", "Save credential")] {
             press(page)
-            if page == "Configure" { press("Advanced") }
+            if page == "Configure" {
+                press("Advanced")
+                _ = waitFor("Hide advanced")
+            }
             press(button)
             _ = waitFor(submit)
             press("Cancel")

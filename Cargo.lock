@@ -6415,7 +6415,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-adapters"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "dbus-secret-service",
@@ -6438,7 +6438,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-application"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.22.1",
  "caseless",
@@ -6458,7 +6458,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-domain"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6467,7 +6467,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-native"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "async-channel",
  "gpui-kit",
@@ -6486,7 +6486,7 @@ dependencies = [
 
 [[package]]
 name = "routesmith-worker"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "routesmith-application",
  "uuid",
