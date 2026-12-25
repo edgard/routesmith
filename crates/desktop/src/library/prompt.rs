@@ -121,6 +121,12 @@ impl Library {
                 })
                 .text_color(rgb(SLATE))
                 .child(div().mb(px(if N == 0 { 0. } else { 18. })).child(detail.clone()));
+            // Long dependency lists need the keyboard-scrollable body, not the footer.
+            if N == 0 && let Some(message) = error.read(cx).clone() {
+                body = body.child(div().id("validation-error").test_support()
+                    .role(gpui_kit::Role::Alert).aria_label(message.clone())
+                    .mt(px(12.)).text_color(rgb(RISK)).child(message));
+            }
             for (i, (label, input)) in inputs.iter().enumerate() {
                 if input.focus_handle(cx).is_focused(window) {
                     scroll.scroll_to_item(i + 1);
@@ -164,7 +170,7 @@ impl Library {
                                 .label("Cancel")
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
-                        .when_some(error.read(cx).clone(), |bar, msg| bar.child(feedback("validation-error", msg)))
+                        .when_some(error.read(cx).clone().filter(|_| N != 0), |bar, msg| bar.child(feedback("validation-error", msg)))
                         .child(
                             Button::new("submit")
                                 .label(action)

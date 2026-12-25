@@ -2,6 +2,10 @@
 
 ## If a run stops
 
+History shows AI analysis as **in progress** only while its own job holds a live lease. **Interrupted** means the job ended without a final result. **Status unknown** means Routesmith could not verify the owner. Reopen History before deciding whether to start another run.
+
+A possible request may have incurred a charge even if no response was saved. The total estimate is then unavailable; a partial subtotal covers only known usage. Check your provider’s billing records. Opening History never retries an AI request or authorizes an edit. If local recording fails, correct the storage problem before starting another run. Routesmith preserves the earlier evidence before another paid analysis can start.
+
 Quitting or closing the window ends the foreground session immediately. Choose **Stop** to interrupt the displayed job and prevent new sends. An independent daily worker can continue after the window closes. Reopen the same account and inspect History before starting another run.
 
 1. Open History for the correct Komoot account. An interrupted request may already have reached Komoot. Choose **Check status**. It reads the result and never submits the original change again. Refresh and Update preserve ownership of the affected fields until verification finishes.

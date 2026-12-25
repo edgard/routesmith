@@ -1,6 +1,8 @@
 //! Per-user desktop state. All durable data is scoped by a verified account ID.
 //! Opening a reader never creates databases, repairs records or acquires the
 //! application writer. Recovery and local changes both require a writer guard.
+mod cache;
+pub use cache::{TileBatch, TileDb};
 mod private;
 mod progress;
 pub use private::write_private_output;
@@ -51,6 +53,7 @@ pub enum Record {
     Preferences,
     Downloads,
     Summary,
+    Usage,
     Journal,
     Assessment,
     Pacing,
@@ -78,6 +81,7 @@ impl Record {
             Self::Downloads => "downloads",
             Self::Journal => "journal",
             Self::Summary => "summary",
+            Self::Usage => "usage",
             Self::Assessment => "assessment",
             Self::Pacing => "pacing",
             Self::Evidence => "evidence",
@@ -85,7 +89,9 @@ impl Record {
     }
 
     fn database(self) -> &'static str {
-        if self == Self::Preferences {
+        if self == Self::Usage {
+            "summary"
+        } else if self == Self::Preferences {
             "organization"
         } else {
             self.name()
@@ -108,6 +114,19 @@ pub struct Store {
 
 /// The lock is held for the lifetime of this guard, not a SQLite transaction.
 /// Thus long network operations never prevent withdrawal of a deletion grant.
+/// The identity is part of the private path, not inferred from writer contention.
+pub struct JobLease {
+    path: PathBuf,
+    lock: Option<private::WriterLock>,
+}
+
+impl Drop for JobLease {
+    fn drop(&mut self) {
+        drop(self.lock.take());
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
 pub struct Writer<'a> {
     store: &'a Store,
     _lock: private::WriterLock,
@@ -257,6 +276,26 @@ impl Store {
         profile(&self.device(false)?, id)?.ok_or_else(|| ACCOUNT.into())
     }
 
+    fn lease_path(&self, account: &str, job: &str) -> Result<PathBuf> {
+        let job = Uuid::parse_str(job).map_err(|_| RECOVERY)?;
+        Ok(self
+            .data
+            .join(format!("{}.{job}.lease", self.token(account)?)))
+    }
+
+    pub fn job_active(&self, account: &str, job: &str) -> Result<bool> {
+        let path = self.lease_path(account, job)?;
+        if private::size(&path)?.is_none() {
+            return Ok(false);
+        }
+        let file = fs::File::open(path).map_err(|_| RECOVERY)?;
+        match fs2::FileExt::try_lock_shared(&file) {
+            Ok(()) => Ok(false),
+            Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => Ok(true),
+            Err(_) => Err(RECOVERY.into()),
+        }
+    }
+
     fn path(&self, token: Uuid, record: Record) -> PathBuf {
         let root = if record.disposable() {
             &self.cache
@@ -325,6 +364,9 @@ impl Store {
             let db = private::open(&self.path(token, record), false)?;
             private::check(&db)?;
             payload(&db, id, token, record)?;
+            if record == Record::Summary {
+                payload(&db, id, token, Record::Usage)?;
+            }
         }
         Ok(())
     }
@@ -366,7 +408,7 @@ impl Store {
     }
 
     /// Disposable map imagery stays out of the library change stamp.
-    pub fn tile_cache(&self, id: &str) -> Result<Connection> {
+    fn open_tiles(&self, id: &str) -> Result<Connection> {
         if self.read_account()?.as_deref() != Some(id) {
             return Err(ACCOUNT.into());
         }
@@ -476,13 +518,22 @@ fn checksum(id: &str, token: Uuid, record: Record, bytes: Option<&[u8]>) -> [u8;
 }
 
 fn payload(db: &Connection, id: &str, token: Uuid, record: Record) -> Result<Option<Vec<u8>>> {
-    let (data, digest): (Option<Vec<u8>>, Vec<u8>) = db
+    let row: Option<(Option<Vec<u8>>, Vec<u8>)> = db
         .query_row(
             "SELECT data, checksum FROM records WHERE name=?1",
             [record.name()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
+        .optional()
         .checked()?;
+    // Older profiles have no usage row. Never create it during inspection.
+    let Some((data, digest)) = row else {
+        return if record == Record::Usage {
+            Ok(None)
+        } else {
+            Err(RECOVERY.into())
+        };
+    };
     if checksum(id, token, record, data.as_deref()) != digest.as_slice() {
         return Err(RECOVERY.into());
     }
@@ -510,6 +561,12 @@ fn initialize(path: &Path, id: &str, token: Uuid, records: &[Record]) -> Result<
 }
 
 impl Writer<'_> {
+    pub fn job_lease(&self, account: &str, job: &str) -> Result<JobLease> {
+        let path = self.store.lease_path(account, job)?;
+        let lock = Some(private::lock(&path)?);
+        Ok(JobLease { path, lock })
+    }
+
     pub fn bootstrap(&self, id: &str) -> Result<()> {
         let mut db = self.store.device(true)?;
         if profile(&db, id)?.is_some() {
@@ -585,6 +642,14 @@ impl Writer<'_> {
         };
         if previous.as_deref() != Some(&data) {
             let digest = checksum(id, token, record, Some(&data));
+            if record == Record::Usage && previous.is_none() {
+                db.execute(
+                    "INSERT INTO records(name,data,checksum) VALUES(?1,?2,?3)",
+                    params![record.name(), data, digest],
+                )
+                .checked()?;
+                return Ok(());
+            }
             let changed = db
                 .execute(
                     "UPDATE records SET data=?1, checksum=?2 WHERE name=?3",
@@ -632,12 +697,8 @@ impl Writer<'_> {
         Ok(sent)
     }
 
-    /// Explicit allowlist: never recurse a cache directory, touch an export or
-    /// delete a basemap selected by the user.
-    pub fn clear_downloads(&self) -> Result<()> {
-        for path in self.store.cache_paths()? {
-            private::remove_cache(&path)?;
-        }
-        Ok(())
+    #[cfg(test)]
+    fn clear_downloads(&self) -> Result<()> {
+        self.clear_reviewed(self.store.download_bytes()?, std::time::Instant::now())
     }
 }

@@ -273,7 +273,7 @@ pub(super) fn publish(
     }
     history.retain(|old| old.id != run.id);
     for old in &mut history {
-        for row in old.changes.iter_mut().filter(|row| row.restorable) {
+        for row in old.changes.iter_mut().filter(|row| row.status == "applied") {
             let Some(field) = [Field::Title, Field::Description, Field::Stops]
                 .into_iter()
                 .find(|f| label(*f) == row.field)
@@ -281,16 +281,18 @@ pub(super) fn publish(
                 row.restorable = false;
                 continue;
             };
-            row.restorable = j.ops.values().any(|op| {
-                op.run == old.id
-                    && op.before.id == row.id
-                    && restore_candidate(op, field, fresh, true)
-            });
+            row.restorable = row.restorable
+                && j.ops.values().any(|op| {
+                    op.run == old.id
+                        && op.before.id == row.id
+                        && restore_candidate(op, field, fresh, true)
+                });
             if run.parent.as_ref() == Some(&old.id)
                 && run.changes.iter().any(|result| {
                     result.id == row.id && result.field == row.field && result.status == "applied"
                 })
             {
+                row.restorable = false;
                 row.status = "restored".into();
             }
         }

@@ -18,7 +18,37 @@ const SUSPENDED: &str = "Daily sync is paused. Review the current account and se
 const STALE: &str =
     "Registration changed. Reopen Update preferences and review the current binding.";
 
-#[derive(Clone, Debug, Serialize, Default)]
+/// Local clock sample for the idle observer; no OS registration queries or date claims.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Clock {
+    pub millis: i64,
+    pub offset: i32,
+}
+
+impl Clock {
+    pub fn now() -> Self {
+        let t = Local::now();
+        Self {
+            millis: t.timestamp_millis(),
+            offset: t.offset().local_minus_utc(),
+        }
+    }
+
+    pub fn recheck(self, previous: Option<Self>, next: Option<&str>) -> bool {
+        if previous.is_some_and(|p| {
+            p.offset != self.offset || !(0..=3000).contains(&self.millis.saturating_sub(p.millis))
+        }) {
+            return true;
+        }
+        next.and_then(|s| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").ok())
+            .is_some_and(|t| {
+                t.and_utc().timestamp_millis()
+                    <= self.millis.saturating_add(i64::from(self.offset) * 1000)
+            })
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Default, PartialEq, Eq)]
 pub struct Status {
     pub enabled: bool,
     pub available: bool,
@@ -37,6 +67,31 @@ pub struct Outcome {
     pub updated: usize,
     pub deleted: usize,
     pub attention: usize,
+    pub pairs: usize,
+    pub stopped: bool,
+}
+
+impl Outcome {
+    pub(crate) fn from_run(run: &crate::Run) -> Self {
+        let routes: std::collections::BTreeSet<_> = run
+            .gaps
+            .keys()
+            .chain(
+                run.changes
+                    .iter()
+                    .filter(|c| c.status == "skipped")
+                    .map(|c| &c.id),
+            )
+            .collect();
+        Self {
+            checked: run.checked,
+            updated: run.updated,
+            deleted: run.deleted,
+            attention: routes.len(),
+            pairs: run.pairs,
+            stopped: run.status == "stopped",
+        }
+    }
 }
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
@@ -397,8 +452,12 @@ fn summary(result: &Result<Outcome>) -> String {
             updated,
             deleted,
             attention,
+            pairs,
+            stopped,
         }) => format!(
-            "Scheduled update · {checked} checked · {updated} updated · {deleted} deleted · {attention} need attention"
+            "Scheduled update{} · {checked} checked · {updated} updated · {deleted} deleted · {} attention items ({attention} routes, {pairs} pairs)",
+            if *stopped { " stopped" } else { "" },
+            attention + pairs
         ),
         Err(_) => FAILED.to_string(),
     }
@@ -453,7 +512,9 @@ fn trigger(
     // A locked vault or interrupted recovery may fail before the shared
     // pipeline can produce its richer, per-field run. Keep an audit entry.
     let mut runs = history()?;
-    if runs.first().map(|r| &r.id) == before.as_ref() {
+    if runs.first().map(|r| &r.id) == before.as_ref()
+        && crate::usage::load(store, account)?.is_none()
+    {
         let outcome = result.as_ref().copied().unwrap_or_default();
         runs.insert(
             0,
@@ -463,6 +524,8 @@ fn trigger(
                 source: "Daily".into(),
                 status: if result.is_err() {
                     "failed"
+                } else if outcome.stopped {
+                    "stopped"
                 } else {
                     "completed"
                 }
@@ -471,6 +534,7 @@ fn trigger(
                 updated: outcome.updated,
                 deleted: outcome.deleted,
                 deferred: outcome.attention,
+                pairs: outcome.pairs,
                 message: message.clone(),
                 ..Default::default()
             },
@@ -485,6 +549,8 @@ fn trigger(
                 updated: 0,
                 deleted: 0,
                 attention: 0,
+                pairs: 0,
+                stopped: false,
                 ..
             })
         )

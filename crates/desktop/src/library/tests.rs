@@ -892,6 +892,18 @@ fn file_actions_report_success_and_reject_a_changed_selection(cx: &mut TestAppCo
     cx.update(|cx| cx.set_reduce_motion(true));
     p.click("Select Lakeside gravel", cx);
     p.click("Export GPX", cx);
+    assert!(!cx.did_prompt_for_paths());
+    p.check(cx, |w, cx| {
+        assert_eq!(w.find("cancel-change").focused(), Some(true));
+        w.press("enter", cx);
+    });
+    p.check(cx, |w, _| {
+        assert!(w.try_find("change-dialog").is_none());
+        assert_eq!(w.find("export-selection").focused(), Some(true));
+    });
+    assert!(!cx.did_prompt_for_paths());
+    p.click("Export GPX", cx);
+    p.click("Choose folder", cx);
     assert!(cx.did_prompt_for_paths());
     p.click("Select River meadows", cx);
     cx.simulate_path_prompt_response(|_| Some(vec![dir.path().to_owned()]));
@@ -905,6 +917,7 @@ fn file_actions_report_success_and_reject_a_changed_selection(cx: &mut TestAppCo
     });
     p.click("Close", cx);
     p.click("Export GPX", cx);
+    p.click("Choose folder", cx);
     cx.simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
     p.check(cx, |w, cx| {
@@ -922,6 +935,271 @@ fn file_actions_report_success_and_reject_a_changed_selection(cx: &mut TestAppCo
     assert!(path.exists());
     p.check(cx, |w, _| {
         assert_eq!(w.find("status").label(), Some("Library backup saved."))
+    });
+}
+
+fn add_smart(
+    p: &Preview,
+    cx: &mut TestAppContext,
+    name: &str,
+    query: routesmith_domain::library::Query,
+) -> String {
+    use routesmith_domain::library::{Edit, Kind};
+    p.update(cx, |_, cx| {
+        p.view.read(cx).controller.clone().update(cx, |c, cx| {
+            c.organize(
+                Edit::Create {
+                    name: name.into(),
+                    kind: Kind::Smart,
+                    query: Some(query),
+                },
+                cx,
+            )
+        });
+    });
+    cx.update(|cx| {
+        p.view
+            .read(cx)
+            .controller
+            .read(cx)
+            .snapshot()
+            .unwrap()
+            .organization
+            .collections
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .id
+            .clone()
+    })
+}
+
+#[gpui_kit::test]
+fn saved_search_export_keeps_tracks_and_exposes_the_report(cx: &mut TestAppContext) {
+    let p = Preview::open(1024., 720., cx);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        crate::theme::set_text_scale(1.5, cx);
+    });
+    let folder = tempfile::tempdir().unwrap();
+    let original = folder.path().join("River meadows.gpx");
+    std::fs::write(&original, "previous").unwrap();
+    let search = add_smart(&p, cx, "Current trips", super::blank("all"));
+    p.update(cx, |w, cx| {
+        p.view.update(cx, |v, cx| v.reset_query(&search, w, cx))
+    });
+    p.click("Select all matching routes", cx);
+    p.update(cx, |w, cx| {
+        p.view.update(cx, |v, cx| {
+            let ids = v
+                .ids()
+                .filter(|id| v.selection.ids().contains(*id))
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            assert_eq!(ids.len(), 9);
+            let trigger = cx.focus_handle();
+            v.preview_intent(
+                crate::controller::Intent::ChooseFolder(ids),
+                &trigger,
+                w,
+                cx,
+            );
+        })
+    });
+    let keyboard_confirm = |label: &str, cx: &mut TestAppContext| {
+        p.check(cx, |w, cx| {
+            assert_eq!(w.find("cancel-change").focused(), Some(true));
+            assert_eq!(w.find("confirm-change").label(), Some(label));
+            assert!(
+                w.find("change-details")
+                    .label()
+                    .unwrap()
+                    .contains("River meadows.gpx")
+            );
+            w.press("tab", cx);
+        });
+        p.check(cx, |w, cx| {
+            assert_eq!(w.find("confirm-change").focused(), Some(true));
+            w.press(
+                if label == "Choose folder" {
+                    "enter"
+                } else {
+                    "space"
+                },
+                cx,
+            );
+        });
+    };
+    keyboard_confirm("Choose folder", cx);
+    cx.simulate_path_prompt_response(|_| Some(vec![folder.path().to_owned()]));
+    cx.run_until_parked();
+    keyboard_confirm("Keep both", cx);
+    p.check(cx, |w, cx| {
+        let report = w.find("export-report");
+        let text = report.label().unwrap();
+        assert_eq!(report.role(), Some(gpui_kit::Role::Label));
+        assert_eq!(w.find_all_by_label(text).len(), 1);
+        let summary = "9 exported · 0 skipped";
+        assert_eq!(w.find("status").label(), Some(summary));
+        assert_eq!(
+            w.find_all_by_role(gpui_kit::Role::Status)
+                .iter()
+                .filter(|el| el.label() == Some(summary))
+                .count(),
+            1
+        );
+        assert!(text.contains("River meadows.gpx → River meadows (2).gpx"));
+        assert_eq!(text.lines().count(), 9);
+        let snapshot = p.view.read(cx).controller.read(cx).snapshot().unwrap();
+        let river = snapshot
+            .inventory
+            .routes
+            .iter()
+            .find(|r| r.title == "River meadows")
+            .unwrap();
+        let file = std::fs::read_to_string(folder.path().join("River meadows (2).gpx")).unwrap();
+        let points = river
+            .segments
+            .iter()
+            .flatten()
+            .map(|pt| format!("<trkpt lat=\"{}\" lon=\"{}\">", pt.lat, pt.lon))
+            .collect::<Vec<_>>();
+        assert!(!points.is_empty());
+        assert_eq!(
+            file.lines()
+                .filter(|line| line.starts_with("<trkpt"))
+                .map(|line| line.split_inclusive('>').next().unwrap())
+                .collect::<Vec<_>>(),
+            points
+        );
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), "previous");
+        w.press("tab", cx);
+    });
+    p.check(cx, |w, cx| {
+        if w.find("notice-content").focused() != Some(true) {
+            w.press("tab", cx);
+        }
+    });
+    p.check(cx, |w, cx| {
+        assert_eq!(w.find("notice-content").focused(), Some(true));
+        w.press("end", cx);
+    });
+    p.check(cx, |w, _| {
+        assert!(
+            w.find("export-report").bounds().bottom() <= w.find("notice-content").bounds().bottom()
+        )
+    });
+    p.check(cx, |w, cx| w.press("escape", cx));
+    p.check(cx, |w, _| {
+        assert!(w.try_find("export-report").is_none());
+        assert_eq!(w.find("search").focused(), Some(true));
+    });
+}
+
+#[gpui_kit::test]
+fn blocked_removal_shows_direct_dependencies_at_large_text(cx: &mut TestAppContext) {
+    let p = Preview::open(1024., 720., cx);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        crate::theme::set_text_scale(1.5, cx);
+    });
+    let base = add_smart(&p, cx, "Base rides", super::blank("all"));
+    let child = add_smart(&p, cx, "Local rides", super::blank(&base));
+    add_smart(&p, cx, "Weekend rides", super::blank(&base));
+    add_smart(&p, cx, "Indirect", super::blank(&child));
+    p.update(cx, |w, cx| {
+        p.view.update(cx, |v, cx| v.reset_query(&base, w, cx))
+    });
+    p.click("Organize", cx);
+    p.click("Remove collection", cx);
+    p.click("Remove", cx);
+    p.check(cx, |w, cx| {
+        let error = w.find("validation-error");
+        let label = error.label().unwrap();
+        assert_eq!(error.role(), Some(gpui_kit::Role::Alert));
+        assert_eq!(w.find_all_by_label(label).len(), 1);
+        assert!(
+            label.contains("Local rides")
+                && label.contains("Weekend rides")
+                && !label.contains("Indirect")
+        );
+        assert!(error.bounds().right() <= w.find("prompt").bounds().right());
+        w.press("tab", cx);
+        w.press("end", cx);
+    });
+    p.check(cx, |w, _| {
+        assert!(w.find("validation-error").bounds().bottom() <= w.find("prompt").bounds().bottom())
+    });
+}
+
+#[gpui_kit::test]
+fn empty_archived_search_and_empty_archive(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut query = super::blank("archive");
+    query.search = "no such route".into();
+    let child = add_smart(&p, cx, "Old trips", query);
+    for grid in [false, true] {
+        if grid {
+            p.click("Grid", cx);
+        }
+        p.update(cx, |w, cx| {
+            p.view.update(cx, |v, cx| v.reset_query(&child, w, cx))
+        });
+        p.check(cx, |w, cx| {
+            assert_eq!(p.view.read(cx).grid, grid);
+            assert_eq!(w.find("empty-heading").label(), Some("No matching routes"));
+            assert!(w.try_find("update").is_none());
+            assert!(w.try_find("clear-filters").is_none());
+        });
+        p.click("Back to all routes", cx);
+        p.check(cx, |_, cx| assert_eq!(p.view.read(cx).query.base, "all"));
+    }
+    let mut s = standard_snapshot();
+    for a in s.organization.assignments.values_mut() {
+        a.archived = false;
+    }
+    p.update(cx, |_, cx| {
+        p.view.read(cx).controller.clone().update(cx, |c, cx| {
+            c.index = Some(crate::model::LibraryIndex::new(std::sync::Arc::new(s)).into());
+            cx.notify();
+        })
+    });
+    p.click("Archive, 0", cx);
+    for grid in [true, false] {
+        if !grid {
+            p.click("List", cx);
+        }
+        p.check(cx, |w, cx| {
+            assert_eq!(p.view.read(cx).grid, grid);
+            assert_eq!(w.find("empty-heading").label(), Some("No archived routes"));
+            assert!(w.try_find("update").is_none());
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn nested_home_setup_retains_scope(cx: &mut TestAppContext) {
+    let p = Preview::open(1440., 940., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let parent = add_smart(&p, cx, "Nearby rides", super::blank("near"));
+    let child = add_smart(&p, cx, "Local rides", super::blank(&parent));
+    p.update(cx, |w, cx| {
+        p.view.update(cx, |v, cx| v.reset_query(&child, w, cx))
+    });
+    p.click("Choose home", cx);
+    p.check(cx, |w, cx| {
+        w.click("Town or coordinates", cx);
+        w.input("Krakow", cx);
+    });
+    p.click("Save home", cx);
+    p.check(cx, |w, cx| {
+        let v = p.view.read(cx);
+        assert_eq!(v.query.base, child);
+        let index = &v.results.as_ref().unwrap().index;
+        assert!(index.snapshot.preferences.home.is_some());
+        assert_eq!(index.shelf(&child).count, index.shelf("near").count);
+        assert!(w.try_find("home-settings").is_none());
     });
 }
 

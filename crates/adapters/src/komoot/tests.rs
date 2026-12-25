@@ -391,6 +391,70 @@ fn refresh_rechecks_membership_after_retrieving_evidence() {
 }
 
 #[test]
+fn listing_note_presence_survives_cache_checks_and_both_passes() {
+    let omitted = page(0, 1, &[tour(7)]);
+    let mut old = detail(7);
+    old["description"] = json!("rider note");
+    let cold = Fake::new([
+        response(omitted.clone()),
+        response(old.clone()),
+        Some(GPX.into()),
+        response(omitted.clone()),
+    ]);
+    let cache = discover(&cold, &session(), |_, _| {}).unwrap();
+    let listing = |note: Value| {
+        let mut r = tour(7);
+        r["description"] = note;
+        page(0, 1, &[r])
+    };
+    for list in [omitted.clone(), listing(json!("rider note"))] {
+        let fake = Fake::inventory([list.clone(), list]);
+        assert_eq!(
+            discover_cached(&fake, &session(), &cache, |_, _| {}).unwrap(),
+            cache
+        );
+        assert_eq!(fake.calls.borrow().len(), 2);
+    }
+    let mut clear = detail(7);
+    clear["description"] = json!("");
+    for (note, details, expected) in [
+        (json!(""), clear.clone(), Some("")),
+        (Value::Null, old.clone(), Some("rider note")),
+        (json!(""), old, None),
+        (Value::Null, detail(7), None),
+        (json!(""), detail(7), None),
+    ] {
+        let page = listing(note);
+        let fake = Fake::new([
+            response(page.clone()),
+            response(details),
+            Some(GPX.into()),
+            response(page),
+        ]);
+        let result = discover_cached(&fake, &session(), &cache, |_, _| {});
+        if let Some(text) = expected {
+            assert_eq!(result.unwrap()[0].description, text);
+        } else {
+            assert_eq!(result.unwrap_err(), CHANGED);
+        }
+    }
+    for note in [Value::Null, json!("")] {
+        let offline = Fake::inventory([listing(note)]);
+        assert_eq!(
+            discover_cached(&offline, &session(), &cache, |done, _| assert_eq!(done, 0))
+                .unwrap_err(),
+            OFFLINE
+        );
+    }
+    let drift = Fake::inventory([omitted, listing(json!(""))]);
+    assert_eq!(
+        discover_cached(&drift, &session(), &cache, |_, _| {}).unwrap_err(),
+        CHANGED
+    );
+    assert_eq!(cache[0].description, "rider note");
+}
+
+#[test]
 fn warm_reads_recheck_ownership_and_membership_without_touching_unchanged_tours() {
     let listing = page(0, 1, &[tour(7)]);
     let cold = Fake::new([
@@ -590,6 +654,112 @@ fn mismatched_download_still_blocks_mutation_and_readback() {
                 UNVERIFIED
             );
             assert_eq!(fake.calls.borrow().len(), 3);
+        }
+    }
+}
+
+#[test]
+fn stop_serializes_with_first_poll_and_prevents_later_discovery_reads() {
+    use crate::store::Store;
+    use std::sync::Barrier;
+    struct Gated<'a> {
+        reader: discovery::Discovery<'a>,
+        fake: Fake,
+        limit: usize,
+        actor: &'a Store,
+    }
+    impl Reader for Gated<'_> {
+        fn get(
+            &self,
+            resource: Resource,
+            url: Url,
+            user: &str,
+            secret: &str,
+        ) -> Result<Option<Vec<u8>>, String> {
+            self.reader
+                .runtime
+                .block_on(
+                    self.reader
+                        .handoff(user, async { self.fake.get(resource, url, user, secret) }),
+                )?
+                .inspect(|_| {
+                    if self.fake.calls.borrow().len() == self.limit {
+                        self.actor.stop_job(ACCOUNT, "job").unwrap();
+                    }
+                })
+        }
+    }
+    for external in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = || Store::at(tmp.path().join("data"), tmp.path().join("cache")).unwrap();
+        let store = open();
+        let actor = if external { open() } else { store.clone() };
+        let publish = |job: &str| {
+            store
+                .publish_progress(ACCOUNT, &json!({"job":job,"account":ACCOUNT}))
+                .unwrap()
+        };
+        {
+            let writer = store.writer().unwrap();
+            writer.bootstrap(ACCOUNT).unwrap();
+            writer.set_account(Some(ACCOUNT)).unwrap();
+        }
+        for limit in 0..=8 {
+            let _writer = store.writer().unwrap();
+            publish("job");
+            let mut recorded = tour(9);
+            recorded["type"] = json!("tour_recorded");
+            let mut first = page(0, 3, &[tour(7), recorded]);
+            first["_links"]["next"] = json!({"href":"https://external.invalid/tours/"});
+            let fake = Fake::new([
+                response(first),
+                response(page(1, 3, &[tour(8)])),
+                response(detail(7)),
+                Some(GPX.replace("-15.2", "-15.200001").into_bytes()),
+                response(detail(7)),
+                Some(GPX.into()),
+                response(detail(8)),
+                Some(GPX.into()),
+            ]);
+            let gated = Gated {
+                reader: discovery::Discovery::new(&store, "job").unwrap(),
+                fake,
+                limit,
+                actor: &actor,
+            };
+            if limit == 0 {
+                actor.stop_job(ACCOUNT, "job").unwrap();
+            }
+            let error = discover(&gated, &session(), |_, _| {}).unwrap_err();
+            assert!(error.contains("stopped"), "{error} at {limit}");
+            assert_eq!(gated.fake.calls.borrow().len(), limit);
+        }
+        for stop_first in [true, false] {
+            let _writer = store.writer().unwrap();
+            publish("replacement");
+            assert!(actor.stop_job(ACCOUNT, "job").is_err());
+            let reader = discovery::Discovery::new(&store, "replacement").unwrap();
+            let barrier = Barrier::new(2);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    actor.stop_job(ACCOUNT, "replacement").unwrap();
+                    barrier.wait();
+                });
+                let mut polled = false;
+                if stop_first {
+                    barrier.wait();
+                    barrier.wait();
+                }
+                let result = reader.runtime.block_on(reader.handoff(ACCOUNT, async {
+                    polled = true;
+                    barrier.wait();
+                    tokio::task::yield_now().await;
+                    barrier.wait();
+                }));
+                assert_eq!(result.is_ok(), !stop_first);
+                assert_eq!(polled, !stop_first);
+            });
         }
     }
 }

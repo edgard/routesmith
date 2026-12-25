@@ -20,6 +20,7 @@ enum Outcome {
     Snapshot,
     Notice(String),
     Bulk(String),
+    Export(String, Vec<routesmith_application::export::Outcome>),
     Local(LocalChange),
     Undone(String),
     Session(Option<String>),
@@ -27,6 +28,36 @@ enum Outcome {
     Run(String),
     UpdateRejected(String),
     Grant,
+}
+
+pub(crate) struct ExportReport {
+    pub(crate) failed: std::collections::HashSet<String>,
+    pub(crate) details: String,
+    pub(crate) summary: String,
+}
+
+impl ExportReport {
+    pub(crate) fn new(results: Vec<routesmith_application::export::Outcome>) -> Self {
+        let count = results.len();
+        let mut failed = std::collections::HashSet::new();
+        let mut lines = Vec::with_capacity(count);
+        for entry in results {
+            lines.push(format!("Route {} · {entry}", entry.id));
+            if entry.published.is_err() {
+                failed.insert(entry.id);
+            }
+        }
+        let summary = format!(
+            "{} exported · {} skipped",
+            count - failed.len(),
+            failed.len()
+        );
+        Self {
+            failed,
+            details: lines.join("\n"),
+            summary,
+        }
+    }
 }
 
 pub(crate) struct LocalChange {
@@ -80,11 +111,13 @@ pub(crate) struct Controller {
     pub(crate) busy: bool,
     pub(crate) notice: Option<String>,
     pub(crate) bulk_complete: bool,
+    pub(crate) export_report: Option<ExportReport>,
     pub(crate) undo: Option<LocalChange>,
     pub(crate) restored_route: Option<String>,
     pub(crate) error: Option<String>,
     pub(crate) progress: Option<Progress>,
     pub(crate) pending: Option<Confirmation>,
+    pub(crate) choosing: Option<Confirmation>,
     pub(crate) last_run: Option<String>,
     pub(crate) stop_requested: bool,
     pub(crate) revoking: bool,
@@ -95,6 +128,10 @@ pub(crate) struct Controller {
     external: bool,
     monitor: Option<Task<()>>,
     observation: Option<Task<()>>,
+    last_clock: Option<routesmith_application::schedule::Clock>,
+    pub(crate) daily_pending: bool,
+    pub(crate) cache_bytes: Option<Result<u64, String>>,
+    pub(crate) measuring_cache: Option<Task<()>>,
     #[cfg(any(test, feature = "window-check"))]
     sandbox: Option<Arc<Desktop>>,
     picker: Option<Task<()>>,
@@ -155,11 +192,13 @@ impl Controller {
             busy: false,
             notice: None,
             bulk_complete: false,
+            export_report: None,
             undo: None,
             restored_route: None,
             error: None,
             progress: None,
             pending: None,
+            choosing: None,
             last_run: None,
             stop_requested: false,
             revoking: false,
@@ -170,6 +209,10 @@ impl Controller {
             external: false,
             monitor: None,
             observation: None,
+            last_clock: None,
+            daily_pending: false,
+            cache_bytes: None,
+            measuring_cache: None,
             #[cfg(any(test, feature = "window-check"))]
             sandbox: None,
             picker: None,
@@ -380,6 +423,28 @@ impl Controller {
         });
     }
 
+    pub(crate) fn measure_cache(&mut self, cx: &mut Context<Self>) {
+        let Some(app) = self.desktop.clone() else {
+            return;
+        };
+        let generation = self.generation;
+        let read = self
+            .workers
+            .commands
+            .spawn(async move { app.download_bytes() });
+        self.measuring_cache = Some(cx.spawn(async move |owner, cx| {
+            let result = read.await;
+            let _ = owner.update(cx, |v, cx| {
+                v.measuring_cache = None;
+                if generation == v.generation {
+                    v.cache_bytes = Some(result);
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
     pub(crate) fn write(
         &mut self,
         cx: &mut Context<Self>,
@@ -472,12 +537,15 @@ impl Controller {
             return;
         }
         self.invalidate();
+        self.cache_bytes = None;
+        self.measuring_cache = None;
         self.last_run = None;
         self.stop_requested = false;
         self.busy = true;
         self.generation += 1;
         self.notice = None;
         self.bulk_complete = false;
+        self.export_report = None;
         self.undo = None;
         self.restored_route = None;
         self.error = None;
@@ -546,6 +614,9 @@ impl Controller {
                 }
                 if this.publish(generation, result) {
                     this.reconcile_outcome(outcome, previous.map(|p| p.0));
+                    if this.error.is_some() && this.index.is_some() {
+                        this.measure_cache(cx);
+                    }
                     if this.error.is_none() || this.index.is_none() {
                         this.tiles
                             .reconcile(this.index.as_ref().map(|i| i.snapshot.as_ref()), cx);

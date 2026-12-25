@@ -258,12 +258,17 @@ impl Organization {
                     c.query = query;
                 }
                 Edit::Delete { id } => {
-                    if let Some(dep) = next
+                    let blockers = next
                         .collections
                         .iter()
-                        .find(|c| c.query.as_ref().is_some_and(|q| q.base == id))
-                    {
-                        return Err(format!("Edit or remove {} first.", dep.name));
+                        .filter(|c| c.query.as_ref().is_some_and(|q| q.base == id))
+                        .map(|c| c.name.as_str())
+                        .collect::<Vec<_>>();
+                    if !blockers.is_empty() {
+                        return Err(format!(
+                            "Edit or remove these smart folders first:\n• {}",
+                            blockers.join("\n• ")
+                        ));
                     }
                     let n = next.collections.len();
                     next.collections.retain(|c| c.id != id);
@@ -434,10 +439,38 @@ mod tests {
                 "s".into(),
             )
             .unwrap();
-        assert!(
-            a.edited(Edit::Delete { id: "x".into() }, &[], String::new())
-                .is_err()
+        let mut linked = a.clone();
+        for (id, name, base) in [("t", "Second", "x"), ("u", "Indirect", "s")] {
+            linked.collections.push(Collection {
+                id: id.into(),
+                name: name.into(),
+                kind: Kind::Smart,
+                query: Some(Query {
+                    base: base.into(),
+                    ..q.clone()
+                }),
+            });
+        }
+        linked.assignments.insert(
+            "1".into(),
+            Assignment {
+                folder: Some("x".into()),
+                ..Default::default()
+            },
         );
+        let before = linked.clone();
+        let reason = linked
+            .edited(
+                Edit::Delete { id: "x".into() },
+                &[route("1")],
+                String::new(),
+            )
+            .unwrap_err();
+        assert_eq!(
+            reason,
+            "Edit or remove these smart folders first:\n• Mine\n• Second"
+        );
+        assert_eq!(linked, before);
         assert!(
             a.edited(
                 Edit::Change {

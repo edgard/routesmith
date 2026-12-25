@@ -86,13 +86,17 @@ fn run_title(run: &Run) -> String {
     format!("{} · Run {:.8}", run.source, run.id)
 }
 
-fn estimated_cost(run: &Run) -> String {
+pub(super) fn estimated_cost(run: &Run) -> String {
     match run.cost {
         Some(cost) => format!("${cost:.4}"),
+        None if run.partial_cost.is_some() => {
+            format!("Unavailable · ${:.4} partial", run.partial_cost.unwrap())
+        }
+        None if run.uncertain_request => "Unavailable".into(),
         None if run.requests == 0 && run.input_tokens == 0 && run.output_tokens == 0 => {
             "$0.0000".into()
         }
-        None => "Unknown".into(),
+        None => "Unavailable".into(),
     }
 }
 
@@ -104,25 +108,45 @@ fn field_status<'a>(run: &Run, status: &'a str) -> &'a str {
     }
 }
 
+fn restoration(run: &Run) -> Option<(usize, usize)> {
+    if run.parent.is_some() {
+        return None;
+    }
+    let mut verified = 0;
+    let mut restored = 0;
+    for row in &run.changes {
+        if matches!(row.field.as_str(), "title" | "description" | "stops")
+            && matches!(row.status.as_str(), "applied" | "restored")
+        {
+            verified += 1;
+            restored += usize::from(row.status == "restored");
+        }
+    }
+    (restored > 0).then_some((restored, verified))
+}
+
 fn outcome(run: &Run) -> &'static str {
     match run.status.as_str() {
         "unresolved" if run.parent.is_some() => "Check the last restore",
         "unresolved" => "Changes need verification",
         "paused" => "Restore paused",
+        "active" => "Analysis in progress",
+        "interrupted" => "Analysis interrupted",
+        "unknown" => "Analysis status unknown",
         "failed" => "Run failed",
         "stopped" if run.deleted > 0 => "Stopped after deletion",
         "stopped" if run.parent.is_some() || run.source == "Restore" => "Remaining work ended",
         "stopped" => "Run stopped",
         "unchanged" | "completed" if run.parent.is_some() && run.updated > 0 => "Restored changes",
-        "completed" if run.deleted > 0 && run.updated > 0 => "Edits and deletion verified",
-        "completed" if run.deleted > 0 => "Duplicate removed",
-        "completed" if run.changes.iter().any(|c| c.status == "restored") => {
-            if run.changes.iter().any(|c| c.restorable) {
-                "Partially restored"
-            } else {
+        "completed" if let Some((restored, verified)) = restoration(run) => {
+            if restored == verified {
                 "Edits restored"
+            } else {
+                "Partially restored"
             }
         }
+        "completed" if run.deleted > 0 && run.updated > 0 => "Edits and deletion verified",
+        "completed" if run.deleted > 0 => "Duplicate removed",
         "completed" if run.updated > 0 => "Changes verified",
         "completed" if run.proposed > 0 => "Suggestions prepared",
         "completed" | "unchanged" if run.deferred > 0 => "Some fields were skipped",
@@ -229,7 +253,14 @@ impl Library {
             ("Checked", run.checked.to_string()),
             ("Updated", run.updated.to_string()),
             ("Deleted", run.deleted.to_string()),
-            ("AI requests", run.requests.to_string()),
+            (
+                "AI requests",
+                if run.uncertain_request {
+                    format!("{} confirmed · 1 possible", run.requests)
+                } else {
+                    run.requests.to_string()
+                },
+            ),
             ("Estimated cost", estimated_cost(run)),
         ];
         let metrics = format!(
@@ -436,6 +467,15 @@ impl Library {
                         || run.changes.iter().any(|c| c.status != "applied")),
                 |el| el.child(div().mb(px(14.)).child(run.message.clone())),
             );
+        if let Some((restored, verified)) = restoration(run) {
+            detail = detail.child(style::detail_line(
+                "Verified restores",
+                format!(
+                    "{restored} of {verified} fields restored · {} permanent removals",
+                    run.deleted
+                ),
+            ));
+        }
         detail = detail.children(gap_lines(snapshot, run, "history"));
         if !expanded && !pending(run) {
             if !batch && !fields.is_empty() {
@@ -611,6 +651,13 @@ impl Library {
                         change.field,
                         field_status(run, &change.status)
                     )))
+                    .when(
+                        run.parent.is_none()
+                            && change.status == "applied"
+                            && change.field != "deletion"
+                            && !change.restorable,
+                        |el| el.child("Not restored · No verified inverse is currently available."),
+                    )
                     .child(div().child(format!("Before · {}", change.before)))
                     .child(div().child(format!("After · {}", change.after))),
             );
@@ -963,6 +1010,36 @@ impl Library {
 }
 
 #[test]
+fn inverse_count_is_independent_of_eligibility() {
+    use routesmith_application::mutations::Change;
+    let row = |field: &str, status: &str| Change {
+        field: field.into(),
+        status: status.into(),
+        ..Default::default()
+    };
+    let mut run = Run {
+        status: "completed".into(),
+        deleted: 1,
+        changes: vec![
+            row("deletion", "applied"),
+            row("title", "failed"),
+            row("stops", "skipped"),
+            row("title", "unresolved"),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(restoration(&run), None);
+    assert_eq!(outcome(&run), "Duplicate removed");
+    run.changes
+        .extend([row("title", "restored"), row("description", "applied")]);
+    assert_eq!(restoration(&run), Some((1, 2)));
+    assert_eq!(outcome(&run), "Partially restored");
+    run.changes.last_mut().unwrap().status = "restored".into();
+    assert_eq!(restoration(&run), Some((2, 2)));
+    assert_eq!(outcome(&run), "Edits restored");
+}
+
+#[test]
 fn run_details_pluralize_counts() {
     assert_eq!(counted(1, "pair"), "1 pair");
     assert_eq!(counted(0, "input token"), "0 input tokens");
@@ -981,5 +1058,18 @@ fn restored_fields_and_unpriced_requests_are_distinct() {
     run.parent = None;
     run.requests = 1;
     assert_eq!(field_status(&run, "applied"), "applied");
-    assert_eq!(estimated_cost(&run), "Unknown");
+    assert_eq!(estimated_cost(&run), "Unavailable");
+    for (cost, partial, label) in [
+        (Some(0.), None, "$0.0000"),
+        (None, Some(0.25), "Unavailable · $0.2500 partial"),
+        (None, None, "Unavailable"),
+    ] {
+        run.cost = cost;
+        run.partial_cost = partial;
+        assert_eq!(estimated_cost(&run), label);
+        assert!(super::update::summary(&run).contains(label));
+    }
+    run.requests = 0;
+    run.uncertain_request = true;
+    assert!(super::update::summary(&run).contains("Unavailable"));
 }

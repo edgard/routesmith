@@ -151,6 +151,8 @@ impl Library {
             } else {
                 if controller.read(cx).bulk_complete {
                     view.selection.clear();
+                } else if let Some(report) = &controller.read(cx).export_report {
+                    view.selection.retain_failed(&report.failed);
                 }
                 view.update_results(false, cx);
                 if controller.read(cx).undo.as_ref().is_some_and(|change| {

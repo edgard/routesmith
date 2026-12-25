@@ -392,7 +392,7 @@ impl Library {
                                             action: "Disconnect",
                                             danger: true,
                                         },
-                                        "Remove the Komoot session, suspend daily sync and revoke automatic deletion. Local records and optional provider keys stay on this Mac. Remote tours stay unchanged.",
+                                        "Remove the Komoot session, suspend daily sync and revoke automatic deletion. Local records and optional provider keys stay on this device. Remote tours stay unchanged.",
                                         [],
                                         window,
                                         cx,

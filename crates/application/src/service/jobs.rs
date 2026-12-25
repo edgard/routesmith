@@ -111,14 +111,7 @@ pub fn scheduled_auto(
     if matches!(run.status.as_str(), "failed" | "unresolved") {
         return Err("Daily sync needs attention. Check History.".into());
     }
-    Ok(schedule::Outcome {
-        checked: run.checked,
-        updated: run.updated,
-        deleted: run.deleted,
-        attention: run.deferred
-            + run.pairs
-            + usize::from(!matches!(run.status.as_str(), "completed" | "unchanged")),
-    })
+    Ok(schedule::Outcome::from_run(&run))
 }
 
 impl Desktop {
@@ -130,6 +123,12 @@ impl Desktop {
         {
             drop(guard);
             return self.store.stop_job(account, job);
+        }
+        if guard
+            .as_ref()
+            .is_some_and(|p| matches!(p.phase.as_str(), "Preflight" | "Discovery"))
+        {
+            self.store.stop_job(account, job)?;
         }
         *self.canceled.lock().unwrap() = Some(job.to_owned());
         Ok(())
@@ -248,6 +247,7 @@ impl Desktop {
         send: impl Fn(Progress),
     ) -> Result<Run> {
         *self.pending.lock().unwrap() = None;
+        crate::usage::reconcile(&self.store, writer, &s.account)?;
         let job = Job::new(self, &s.account, &send);
         let mut usage = Run {
             id: job.id.clone(),
@@ -257,9 +257,18 @@ impl Desktop {
             cost: Some(0.),
             ..Default::default()
         };
+        let _lease = match writer.job_lease(&s.account, &job.id) {
+            Ok(lease) => lease,
+            Err(e) => {
+                job.finish(true);
+                return Err(e);
+            }
+        };
         let result = job.perform(writer, &s, &mut usage, request);
         let result = match result {
             Ok(Some(committed)) => Ok(committed),
+            // Do not replace an uncommitted response with in-memory totals.
+            Err(e) if e == crate::usage::RECORDING => Err(e),
             outcome => {
                 if let Err(message) = outcome {
                     usage.message = message;
@@ -271,6 +280,12 @@ impl Desktop {
                 save_summary(&self.store, writer, &s.account, usage)
             }
         };
+        let result = result.and_then(|run| {
+            if crate::usage::load(&self.store, &s.account)?.is_some() {
+                crate::usage::retire(writer, &s.account)?;
+            }
+            Ok(run)
+        });
         job.finish(
             result.as_ref().is_err()
                 || result
@@ -344,6 +359,8 @@ impl Job<'_> {
         let routes = komoot::refresh_cached(
             &vault::load_session(&launch.account)?,
             &launch.inventory.routes,
+            store,
+            &self.id,
             |done, total| self.update("Discovery", done, total),
         )?;
         if self.stopped() {

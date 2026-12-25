@@ -41,6 +41,65 @@ fn home() -> Home {
     }
 }
 #[test]
+fn equivalent_home_points_never_reach_reverse_requests() {
+    fn transport(request: RequestBuilder) -> Result<Reply> {
+        let request = request.build().unwrap();
+        let coords: Vec<f64> = request
+            .url()
+            .query_pairs()
+            .take(2)
+            .map(|(_, v)| v.parse().unwrap())
+            .collect();
+        assert!(coords == [43.00002, -180.] || coords == [43., -179.99998]);
+        json_reply(json!({}))
+    }
+    for private_points in [false, true] {
+        for (lat, lon, candidates) in [
+            (
+                43.,
+                180.,
+                vec![
+                    (43., -180.),
+                    (43.000009, -179.999991),
+                    (43.00001, -179.99999),
+                    (43.00001, 180.),
+                    (43., 179.99999),
+                ],
+            ),
+            (90., 10., vec![(90., -100.)]),
+            (-90., -50., vec![(-90., 80.)]),
+        ] {
+            let p = Preferences {
+                private_points,
+                geocoder: "https://geocode.example/reverse".into(),
+                home: Some(Home { lat, lon, ..home() }),
+                ..Default::default()
+            };
+            exercise(&p, transport, |service, _| {
+                let mut r = track();
+                let mut sent = 0;
+                for (lat, lon) in candidates
+                    .into_iter()
+                    .chain([(43.00002, -180.), (43., -179.99998)])
+                {
+                    let candidate = Point {
+                        lat,
+                        lon,
+                        ele: None,
+                    };
+                    r.segments = vec![vec![candidate.clone(), candidate]];
+                    for point in geocode_points(&r, &p, true, 1) {
+                        (service.transport)(service.reverse_request(point)).unwrap();
+                        sent += 1;
+                    }
+                }
+                assert_eq!(sent, if private_points { 2 } else { 0 });
+            });
+        }
+    }
+}
+
+#[test]
 fn reverse_coordinates_are_endpoint_and_consent_specific() {
     let mut p = Preferences::default();
     let mut r = track();
@@ -270,6 +329,8 @@ fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote
     writer.bootstrap("710").unwrap();
     let mut service = Remote {
         transport,
+        checkpoint: crate::usage::record,
+        recording_failed: false,
         client: provider_client(p).unwrap(),
         prefs: p,
         library: BTreeMap::new(),
@@ -784,6 +845,111 @@ fn stop_during_pacing_write_prevents_transmission_and_charges() {
             assert_eq!(result.err().as_deref(), Some(CANCEL));
         },
     );
+}
+
+#[test]
+fn free_rates_unused_models_partial_and_offline_usage() {
+    let p = Preferences {
+        analyst: "other".into(),
+        input_rate: Some(0.),
+        output_rate: Some(0.),
+        ..Default::default()
+    };
+    let tokens = json!({"prompt_tokens":100,"completion_tokens":10});
+    let mut run = Run {
+        cost: Some(0.),
+        ..Default::default()
+    };
+    charge(&mut run, &tokens, &p, false);
+    assert_eq!(run.cost, Some(0.));
+    charge(&mut run, &tokens, &p, true);
+    assert_eq!(run.cost, None);
+    charge(&mut run, &tokens, &p, false);
+    assert_eq!(run.partial_cost, Some(0.));
+    exercise(
+        &p,
+        |_| Err("offline".into()),
+        |s, _| {
+            let mut run = Run {
+                cost: Some(0.5),
+                requests: 1,
+                ..Default::default()
+            };
+            assert!(
+                s.ask("test", &json!({}), false, &mut run, &|| false)
+                    .is_err()
+            );
+            assert!(run.uncertain_request);
+            assert_eq!((run.cost, run.partial_cost), (None, Some(0.5)));
+        },
+    );
+}
+
+#[test]
+fn usage_failures_block_handoff_or_leave_only_durable_intent() {
+    for fail_before in [true, false] {
+        exercise(
+            &Preferences::default(),
+            |_| panic!("unrecorded request"),
+            |s, store| {
+                assert!(crate::usage::load(store, s.account).unwrap().is_none());
+                let mut run = Run {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    source: "Analysis".into(),
+                    cost: Some(0.),
+                    ..Default::default()
+                };
+                if fail_before {
+                    s.checkpoint = |_, _, _, _| Err("disk full".into());
+                } else {
+                    s.transport =
+                        |_| json_reply(json!({"usage":{"prompt_tokens":12,"completion_tokens":9}}));
+                    s.checkpoint = |writer, account, run, pending| {
+                        if pending {
+                            crate::usage::record(writer, account, run, true)
+                        } else {
+                            Err("disk full".into())
+                        }
+                    };
+                }
+                for _ in 0..2 {
+                    let error = s
+                        .ask(
+                            "private-task",
+                            &json!({"lat":43,"note":"private-message"}),
+                            false,
+                            &mut run,
+                            &|| false,
+                        )
+                        .err()
+                        .unwrap();
+                    assert_eq!(error, crate::usage::RECORDING);
+                    s.transport = |_| panic!("sent after recording failure");
+                }
+                let record = crate::usage::load(store, s.account).unwrap();
+                if fail_before {
+                    assert!(record.is_none());
+                    assert_eq!(run.requests, 0);
+                } else {
+                    let record = record.unwrap();
+                    let raw = serde_json::to_string(&record).unwrap();
+                    assert!(
+                        !raw.contains("private")
+                            && !raw.contains("lat\"")
+                            && !raw.contains("messages")
+                    );
+                    let projected = record.project("interrupted");
+                    assert_eq!(projected.id, run.id);
+                    assert_eq!(
+                        (projected.requests, projected.input_tokens, projected.cost),
+                        (0, 0, None)
+                    );
+                    assert!(projected.uncertain_request);
+                    assert_eq!(run.requests, 1);
+                }
+            },
+        );
+    }
 }
 
 #[test]

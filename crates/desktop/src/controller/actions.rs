@@ -20,6 +20,7 @@ pub(crate) enum Intent {
         fields: Vec<String>,
     },
     Replace(std::path::PathBuf),
+    ChooseFolder(Vec<String>),
     Export(Vec<String>, std::path::PathBuf),
     Grant,
 }
@@ -32,6 +33,7 @@ pub(crate) struct Confirmation {
     pub(crate) title: String,
     pub(crate) message: String,
     pub(crate) name_conflict: bool,
+    export_names: Vec<String>,
     version: String,
     token: String,
 }
@@ -44,7 +46,7 @@ impl Confirmation {
         snapshot: &Snapshot,
     ) -> Result<Self, String> {
         let request = scope(snapshot);
-        let mut name_conflict = false;
+        let name_conflict = false;
         let (title, preview) = match &intent {
             Intent::Edit {
                 id,
@@ -76,38 +78,18 @@ impl Confirmation {
                 "Replace organization?",
                 desktop.prepare_replace(request, path)?,
             ),
-            Intent::Export(ids, folder) => {
-                let plan = desktop.prepare_export(request, ids.clone())?;
-                // This check only informs the decision. The writer still uses persist_noclobber.
-                let ids: std::collections::HashSet<_> = ids.iter().collect();
-                let titles = snapshot
-                    .inventory
-                    .routes
-                    .iter()
-                    .filter(|r| ids.contains(&r.id))
-                    .map(|r| routesmith_domain::Route {
-                        title: r.title.clone(),
-                        ..Default::default()
-                    })
-                    .collect::<Vec<_>>();
-                name_conflict = routesmith_application::export::preview(&titles)
-                    .iter()
-                    .any(|name| folder.join(name).exists());
-                (
-                    if name_conflict {
-                        "A file already has this name"
-                    } else {
-                        "Export GPX?"
-                    },
-                    plan,
-                )
-            }
+            Intent::ChooseFolder(ids) => (
+                "Preview GPX files",
+                desktop.prepare_export(request, ids.clone())?,
+            ),
+            Intent::Export(..) => return Err("Preview the GPX files again.".into()),
         };
         Ok(Self {
             id,
             intent,
             title: preview.title.unwrap_or_else(|| title.into()),
             message: preview.message,
+            export_names: preview.export_names,
             name_conflict,
             token: preview.token,
             account: snapshot.account.clone(),
@@ -120,12 +102,12 @@ impl Confirmation {
             account: self.account,
             version: self.version,
         };
-        let destination = match &self.intent {
-            Intent::Export(_, path) => Some(path.as_path()),
-            _ => None,
-        };
-        let response = desktop.confirm_with_progress(&scope, &self.token, destination, progress)?;
-        if matches!(self.intent, Intent::Replace(_) | Intent::Export(..)) {
+        if let Intent::Export(_, path) = &self.intent {
+            let results = desktop.confirm_export(&scope, &self.token, path)?;
+            return Ok(Outcome::Export(scope.account, results));
+        }
+        let response = desktop.confirm_with_progress(&scope, &self.token, None, progress)?;
+        if matches!(self.intent, Intent::Replace(_)) {
             return Ok(Outcome::Bulk(response));
         }
         if self.intent == Intent::Grant {
@@ -136,7 +118,12 @@ impl Confirmation {
     }
 }
 
-pub(crate) fn disclosure(snapshot: &Snapshot, fields: [bool; 3]) -> String {
+pub(crate) fn disclosure(
+    snapshot: &Snapshot,
+    fields: [bool; 3],
+    manual: bool,
+    count: usize,
+) -> String {
     let p = &snapshot.preferences;
     let mut text = String::new();
     if snapshot.synthetic {
@@ -144,13 +131,19 @@ pub(crate) fn disclosure(snapshot: &Snapshot, fields: [bool; 3]) -> String {
         return text;
     }
     if fields[0] {
-        text.push_str(&format!(" AI requests to {} ({}) can incur charges. Sport, distance, ascent and place names can reveal where you ride.",p.ai,p.model));
-        if !p.geocoder.is_empty() {
+        text.push_str(&format!(" AI requests to {} ({}) can incur charges. Sport, distance, ascent and place names can reveal where you ride.",p.ai,p.ai_models()));
+        if [true, false].into_iter().any(|analyst| {
+            let (input, output) = p.ai_rates(analyst);
+            input.is_none() || output.is_none()
+        }) {
+            text.push_str(" Missing rates can make the total estimate unavailable.");
+        }
+        if p.may_geocode(manual, count, false) {
             text.push_str(&format!(
-                " Coordinates go to {}. Private points {}.",
+                " Eligible precise coordinates may go to {}. Private points {}.",
                 p.geocoder,
-                if p.private_points {
-                    "included"
+                if p.may_geocode(manual, count, true) {
+                    "may be included"
                 } else {
                     "excluded"
                 }
@@ -189,12 +182,55 @@ impl Controller {
         let desktop = self.desktop.clone()?;
         let snapshot = self.snapshot()?.clone();
         let id = self.generation + 1;
+        let frozen = if let Intent::Export(ids, _) = &intent {
+            Some(self.choosing.take_if(|p| {
+                matches!(&p.intent,Intent::ChooseFolder(original) if original==ids)
+                    && p.account == snapshot.account
+                    && p.version == snapshot.version
+            })?)
+        } else {
+            None
+        };
         self.command(cx, move |_| {
-            let preview = Confirmation::prepare(id, intent, &desktop, &snapshot)?;
+            let preview = if let (Some(mut plan), Intent::Export(_, folder)) = (frozen, &intent) {
+                plan.name_conflict = plan
+                    .export_names
+                    .iter()
+                    .any(|name| folder.join(name).exists());
+                plan.title = if plan.name_conflict {
+                    "A file already has this name"
+                } else {
+                    "Export GPX?"
+                }
+                .into();
+                plan.id = id;
+                plan.intent = intent;
+                plan
+            } else {
+                Confirmation::prepare(id, intent, &desktop, &snapshot)?
+            };
             Ok((desktop, Outcome::Prepared(preview)))
         });
         self.preparing = Some(id);
         Some(id)
+    }
+
+    pub(crate) fn choose_folder(&mut self, id: u64) -> bool {
+        if self.busy || self.revoking || self.choosing.is_some() {
+            return false;
+        }
+        self.choosing = self
+            .pending
+            .take_if(|p| p.id == id && matches!(p.intent, Intent::ChooseFolder(_)));
+        self.choosing.is_some()
+    }
+
+    pub(crate) fn abandon_folder(&mut self, id: u64) {
+        if let Some(plan) = self.choosing.take_if(|p| p.id == id)
+            && let Some(app) = self.desktop.clone()
+        {
+            self.workers.cancel(app, plan);
+        }
     }
 
     pub(crate) fn confirm(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -232,6 +268,11 @@ impl Controller {
 
     pub(super) fn invalidate(&mut self) {
         self.preparing = None;
+        if let Some(plan) = self.choosing.take()
+            && let Some(app) = self.desktop.clone()
+        {
+            self.workers.cancel(app, plan);
+        }
         if let (Some(pending), Some(desktop)) = (self.pending.take(), self.desktop.clone()) {
             self.workers.cancel(desktop, pending);
         }
@@ -293,6 +334,14 @@ impl Controller {
             Outcome::Undone(id) if self.error.is_none() => {
                 self.notice = Some("Local change undone.".into());
                 self.restored_route = Some(id);
+            }
+            Outcome::Export(account, results)
+                if self.error.is_none()
+                    && self.snapshot().is_some_and(|s| s.account == account) =>
+            {
+                let report = super::ExportReport::new(results);
+                self.notice = Some(report.summary.clone());
+                self.export_report = Some(report);
             }
             Outcome::Bulk(message) if self.error.is_none() => {
                 self.notice = Some(message);

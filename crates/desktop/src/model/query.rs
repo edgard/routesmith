@@ -99,8 +99,9 @@ pub(super) fn saved_searches<'a>(
     routes: &[Route],
     saved: &HashMap<&'a str, &'a Query>,
     buckets: &mut HashMap<&'a str, Vec<usize>>,
-) -> HashSet<&'a str> {
+) -> (HashSet<&'a str>, HashSet<&'a str>) {
     let mut archived = HashSet::from(["archive"]);
+    let mut requires_home = HashSet::from(["near"]);
     for &id in saved.keys() {
         let mut chain = Vec::new();
         let mut next = id;
@@ -126,10 +127,13 @@ pub(super) fn saved_searches<'a>(
             if archived.contains(query.base.as_str()) {
                 archived.insert(name);
             }
+            if query.near || requires_home.contains(query.base.as_str()) {
+                requires_home.insert(name);
+            }
             buckets.insert(name, rows);
         }
     }
-    archived
+    (archived, requires_home)
 }
 
 impl LibraryIndex {

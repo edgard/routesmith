@@ -78,6 +78,16 @@ jobs:
         run: |
           choco install nsis -y --no-progress
           "${env:ProgramFiles(x86)}\NSIS" >> $env:GITHUB_PATH
+      - name: Verify Windows daily task definitions offline
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = & ./crates/application/src/schedule/native/task.tests.ps1
+          $report | Write-Output
+          if ($report -notcontains 'Verified 35 Windows task definitions with no OS registration.') {
+            throw 'Incomplete Windows task definition checks.'
+          }
       - name: Build connected app and worker
         id: build
         run: |
@@ -105,6 +115,7 @@ jobs:
           cargo test --frozen --release -p routesmith-native --lib
           cargo test --frozen --release -p routesmith-domain -p routesmith-adapters -p routesmith-application --features synthetic --lib
           cargo test --frozen --release -p routesmith-worker
+          cargo test --frozen --release -p routesmith-application --features synthetic --test upgrade
       - name: Window smoke check
         id: window
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

@@ -26,7 +26,7 @@ pub(super) struct CollectionForm {
 enum FileAction {
     Backup,
     Replace,
-    Export(Vec<String>),
+    Export(Vec<String>, u64),
 }
 
 impl Library {
@@ -93,6 +93,16 @@ impl Library {
             }))
     }
 
+    pub(super) fn pick_export(
+        &self,
+        ids: Vec<String>,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pick_file(FileAction::Export(ids, id), window, cx);
+    }
+
     fn pick_file(&self, action: FileAction, window: &mut Window, cx: &mut Context<Self>) {
         let Some(snapshot) = self.controller.read(cx).snapshot().cloned() else {
             return;
@@ -110,7 +120,7 @@ impl Library {
                     .await
                     .map(|p| p.map(|p| p.into_iter().collect::<Vec<_>>())),
                 _ => {
-                    let export = matches!(action, FileAction::Export(_));
+                    let export = matches!(action, FileAction::Export(..));
                     cx.update(|_, cx| {
                         cx.prompt_for_paths(PathPromptOptions {
                             files: !export,
@@ -132,6 +142,9 @@ impl Library {
                 }
             };
             let _ = owner.update_in(cx, |v, window, cx| {
+                if let FileAction::Export(_,id) = &action && !matches!(&path,Ok(Ok(paths)) if paths.len()==1) {
+                    v.controller.update(cx,|c,_| c.abandon_folder(*id));
+                }
                 let Ok(Ok(mut paths)) = path else {
                     v.notice("LIBRARY   /   FILES", "Couldn’t open the file picker",
                         |_| div().child("Try choosing a file or folder again."),
@@ -142,9 +155,10 @@ impl Library {
                     return;
                 }
                 let state = v.controller.read(cx);
-                let changed = matches!(&action, FileAction::Export(ids)
-                    if ids.len() != v.selection.ids().len() || !ids.iter().all(|id| v.selection.ids().contains(id)));
+                let changed = matches!(&action, FileAction::Export(ids,id)
+                    if state.choosing.as_ref().is_none_or(|p|p.id!=*id) || ids.len() != v.selection.ids().len() || !ids.iter().all(|id| v.selection.ids().contains(id)));
                 if changed || state.busy || state.revoking || state.snapshot().is_none_or(|s| !Arc::ptr_eq(s, &snapshot)) {
+                    if let FileAction::Export(_,id)=action {v.controller.update(cx,|c,_| c.abandon_folder(id));}
                     v.notice("LIBRARY   /   FILES", "The library or selection changed",
                         |_| div().child("No files or routes were changed. Check the current selection and try again."),
                         |_| sheet_footer().child(style::dismiss("Close")), window, cx);
@@ -157,7 +171,7 @@ impl Library {
                         return;
                     }
                     FileAction::Replace => Intent::Replace(path),
-                    FileAction::Export(ids) => Intent::Export(ids, path),
+                    FileAction::Export(ids, _) => Intent::Export(ids, path),
                 };
                 v.preview_intent(intent, &v.trigger.clone(), window, cx);
             });
@@ -460,13 +474,19 @@ impl Library {
             )
             .child(
                 Button::new("export-selection")
+                    .track_focus(&self.ops.export)
                     .command()
                     .px(px(13.))
                     .icon(IconName::ArrowDown)
                     .label("Export GPX")
                     .disabled(state.busy)
                     .on_click(cx.listener(|v, _, w, cx| {
-                        v.pick_file(FileAction::Export(v.selected_ids()), w, cx)
+                        v.preview_intent(
+                            Intent::ChooseFolder(v.selected_ids()),
+                            &v.ops.export.clone(),
+                            w,
+                            cx,
+                        )
                     })),
             )
     }
@@ -656,7 +676,7 @@ impl Library {
                 menu.item(PopupMenuItem::new(format!("Export {} GPX", ids.len())).on_click(move |_, w, cx| {
                     let _ = owner.update(cx, |v, cx| {
                         if v.selection.ids() == &selected && v.controller.read(cx).snapshot().is_some_and(|s| Arc::ptr_eq(s, &snapshot)) {
-                            v.pick_file(FileAction::Export(ids.clone()), w, cx)
+                            v.preview_intent(Intent::ChooseFolder(ids.clone()), &v.trigger.clone(), w, cx)
                         }
                     });
                 }))

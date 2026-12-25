@@ -20,6 +20,35 @@ pub(super) fn fixture(name: &str) -> Snapshot {
     app.snapshot().unwrap().unwrap()
 }
 
+#[test]
+#[ignore = "release index benchmark"]
+fn mixed_home_rebuild() {
+    let mut s = fixture("mixed");
+    s.preferences.home = Some(Home {
+        name: "Home".into(),
+        lat: 50.,
+        lon: 20.,
+        radius: 5,
+    });
+    let s = Arc::new(s);
+    let rebuild = || {
+        let start = std::time::Instant::now();
+        let index = LibraryIndex::new(s.clone());
+        std::hint::black_box(&index);
+        start.elapsed().as_secs_f64() * 1000.
+    };
+    rebuild();
+    let mut times = [0.; 10];
+    for t in &mut times {
+        *t = rebuild();
+    }
+    times.sort_by(f64::total_cmp);
+    eprintln!(
+        "mixed index median {:.2} ms: {times:?}",
+        (times[4] + times[5]) / 2.
+    );
+}
+
 fn point(lon: f64) -> Point {
     Point {
         lon,

@@ -71,6 +71,27 @@ fn fresh_account_has_no_authority_credentials_or_exportable_cache() -> TestResul
 }
 
 #[test]
+fn discovery_stop_preserves_complete_inventory_and_reports_stopped() -> TestResult {
+    let (app, s) = library();
+    let observer = app.reopen();
+    for actor in [&app, &observer] {
+        let error = app
+            .refresh(&scope(&s), |event| {
+                if !event.finished {
+                    actor.stop(&event.account, &event.job).unwrap();
+                } else {
+                    assert!(!event.failed);
+                    assert_eq!(event.phase, "Stopped");
+                }
+            })
+            .unwrap_err();
+        assert!(error.contains("stopped"));
+        assert_eq!(snapshot(&app).version, s.version);
+    }
+    Ok(())
+}
+
+#[test]
 fn refresh_publishes_reattachable_progress_and_a_complete_persisted_inventory() -> TestResult {
     let app = Desktop::open()?;
     let before = sign_in(&app);

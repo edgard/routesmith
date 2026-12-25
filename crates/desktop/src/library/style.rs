@@ -176,6 +176,7 @@ impl Library {
         let (section, title) = (section.into(), title.into());
         let owner = cx.weak_entity();
         let scroll = gpui_kit::ScrollHandle::new();
+        let content_focus = cx.focus_handle().tab_stop(true);
         w.open_dialog(cx, move |dialog, w, cx| {
             let d = sheet(dialog, &section, title.clone()).width(px(560. * text_scale(cx)));
             let Some(view) = owner.upgrade() else {
@@ -195,6 +196,7 @@ impl Library {
                         &scroll,
                     )
                     .test_support()
+                    .track_focus(&content_focus)
                     .text_color(rgb(SLATE))
                     .child(body(cx).w_full().min_w_0()),
                 )

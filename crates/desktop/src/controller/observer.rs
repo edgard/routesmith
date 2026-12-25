@@ -2,6 +2,7 @@
 //! full scoped snapshot after a change, never during an external write.
 use super::{Control, Controller, Desktop, LibraryIndex, Publication, Workers};
 use gpui_kit::Context;
+use routesmith_application::schedule::Clock;
 use std::{sync::Arc, time::Duration};
 
 impl Workers {
@@ -82,7 +83,17 @@ impl Controller {
         }));
     }
 
+    pub(crate) fn inspect_daily(&mut self, cx: &mut Context<Self>) {
+        self.daily_pending = true;
+        self.probe(cx);
+        cx.notify();
+    }
+
     pub(super) fn probe(&mut self, cx: &mut Context<Self>) {
+        self.probe_at(Clock::now().millis, cx);
+    }
+
+    pub(super) fn probe_at(&mut self, now: i64, cx: &mut Context<Self>) {
         if self.observation.is_some() || self.revoking || (self.busy && !self.external) {
             return;
         }
@@ -90,9 +101,32 @@ impl Controller {
             return;
         };
         let generation = self.generation;
-        let probe = self.workers.controls.spawn(async move {
+        let clock = Clock {
+            millis: now,
+            ..Clock::now()
+        };
+        let next = self.snapshot().and_then(|s| s.schedule.next.as_deref());
+        if clock.recheck(self.last_clock, next) {
+            self.daily_pending = true;
+            cx.notify();
+        }
+        self.last_clock = Some(clock);
+        let check = self.daily_pending && !self.external;
+        let inspected = self.snapshot().filter(|_| check).cloned();
+        let worker = if check {
+            &self.workers.commands
+        } else {
+            &self.workers.controls
+        };
+        let probe = worker.spawn(async move {
             let live = desktop.progress()?.filter(|p| !p.finished);
-            Ok::<_, String>((live, desktop.stamp()?))
+            let stamp = desktop.stamp()?;
+            let changed = if let Some(snapshot) = inspected.filter(|_| live.is_none()) {
+                desktop.daily_changed(&snapshot)?
+            } else {
+                None
+            };
+            Ok::<_, String>((live, stamp, changed))
         });
         self.observation = Some(cx.spawn(async move |owner, cx| {
             let result = probe.await;
@@ -101,9 +135,15 @@ impl Controller {
                 if state.generation != generation || state.revoking {
                     return;
                 }
-                let Ok((progress, stamp)) = result else {
+                let Ok((progress, stamp, changed)) = result else {
+                    if check { state.daily_pending = false; state.reload(cx); }
                     return;
                 };
+                if check && progress.is_none() {
+                    if changed.is_none() || Clock::now().offset != clock.offset { return; }
+                    state.daily_pending = false;
+                    cx.notify();
+                }
                 let Some(snapshot) = state.snapshot() else {
                     return;
                 };
@@ -122,7 +162,16 @@ impl Controller {
                     if state.observe(state.generation, event) {
                         cx.notify();
                     }
-                } else if state.external || stamp != snapshot.stamp {
+                } else if snapshot.evidence_boundary.is_some_and(|at| now >= at) && !state.external {
+                    let Some(app) = state.desktop.clone() else { return };
+                    let account = snapshot.account.clone();
+                    state.command(cx, move |_| {
+                        if app.snapshot()?.is_none_or(|s| s.account != account) {
+                            return Ok((app, super::Outcome::Snapshot));
+                        }
+                        Ok((app, super::Outcome::Notice("Review evidence expired. Check the remaining fields and confirm again.".into())))
+                    });
+                } else if state.external || stamp != snapshot.stamp || changed == Some(true) {
                     state.external = false;
                     state.busy = false;
                     state.reload(cx);

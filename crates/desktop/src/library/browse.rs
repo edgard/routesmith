@@ -124,6 +124,12 @@ impl Library {
         self.dismiss_undo(cx);
         self.collection = None;
         self.page = page;
+        if page == Page::Settings {
+            self.controller.update(cx, |c, cx| c.measure_cache(cx));
+        }
+        if page == Page::Settings && self.settings_section == super::settings::Section::Updates {
+            self.controller.update(cx, |c, cx| c.inspect_daily(cx));
+        }
         if page == Page::History
             && self
                 .controller

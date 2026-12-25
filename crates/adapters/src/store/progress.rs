@@ -63,7 +63,7 @@ impl Store {
 
     // Probe only when a live row exists. Never acquire the writer or create
     // roots from a poll of a fresh or idle library.
-    fn writing(&self) -> Result<bool> {
+    pub fn writing(&self) -> Result<bool> {
         let path = self.data.join(LOCK);
         if private::size(&path)?.is_none() {
             return Ok(false);
@@ -161,6 +161,31 @@ impl Store {
             return Err(STALE.into());
         }
         Ok(())
+    }
+
+    /// Order only the first transport poll against cross-process Stop. Never
+    /// keep the transaction open while awaiting headers or response bytes.
+    pub(crate) fn discovery_poll<T>(
+        &self,
+        account: &str,
+        job: &str,
+        poll: impl FnOnce() -> T,
+    ) -> Result<T> {
+        let mut guard = self.publisher();
+        let db = guard
+            .as_mut()
+            .and_then(|owner| owner.connection.as_mut())
+            .ok_or(STALE)?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .checked()?;
+        let allowed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM live WHERE account=?1 AND job=?2 AND finished=0 AND cancelled=0)",params![account,job],|r| r.get(0)).checked()?;
+        if !allowed {
+            return Err("Discovery stopped. The previous library was kept.".into());
+        }
+        let result = poll();
+        tx.commit().checked()?;
+        Ok(result)
     }
 
     pub fn stop_job(&self, account: &str, job: &str) -> Result<()> {

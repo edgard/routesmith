@@ -184,6 +184,7 @@ impl Tiles {
         cx: &mut Context<Controller>,
     ) {
         let online = self.online.as_ref().map(Arc::downgrade);
+        let street_maps = online.is_some();
         let mut missing = missing;
         // Paint a few cells at a time and abandon stale viewports between requests.
         let more = online.is_some() && missing.len() > 8;
@@ -222,6 +223,9 @@ impl Tiles {
                     if more && !tiles.failed {
                         tiles.settled = false;
                     }
+                }
+                if street_maps && !controller.busy {
+                    controller.measure_cache(cx);
                 }
                 cx.notify();
             });

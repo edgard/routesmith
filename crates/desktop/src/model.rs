@@ -42,6 +42,7 @@ pub struct Shelf {
     pub group: Group,
     pub count: usize,
     pub archived: bool,
+    pub requires_home: bool,
     members: Vec<usize>,
 }
 
@@ -200,7 +201,7 @@ impl LibraryIndex {
                 entries[b].duplicate = true;
             }
         }
-        let archived =
+        let (archived, requires_home) =
             query::saved_searches(&entries, &snapshot.inventory.routes, &saved, &mut buckets);
         let shelves = sections
             .into_iter()
@@ -212,6 +213,7 @@ impl LibraryIndex {
                     group,
                     count: members.len(),
                     archived: archived.contains(id),
+                    requires_home: requires_home.contains(id),
                     members,
                 }
             })

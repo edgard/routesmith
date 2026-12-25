@@ -19,6 +19,36 @@ fn analyzed() -> Desktop {
 }
 
 #[test]
+fn expiry_drops_only_expired_draft_fields() {
+    let app = analyzed();
+    let before = Arc::new(app.snapshot().unwrap().unwrap());
+    let mut review = Review::default();
+    review.reconcile(&before);
+    let route = &before.inventory.routes[0];
+    let proposal = &before.suggestions[&route.id];
+    review.drafts.insert(
+        route.id.clone(),
+        Draft {
+            revision: route.revision.clone(),
+            suggestion: proposal.clone(),
+            choices: Choices {
+                selected: [true, false, true],
+                alternate: true,
+            },
+        },
+    );
+    let mut after = app.snapshot().unwrap().unwrap();
+    let q = after.suggestions.get_mut(&route.id).unwrap();
+    q.title = None;
+    q.alternate = None;
+    let after = Arc::new(after);
+    review.reconcile(&after);
+    let choices = review.choices(route, &after.suggestions[&route.id]);
+    assert_eq!(choices.fields(), ["stops"]);
+    assert!(!choices.alternate);
+}
+
+#[test]
 fn drafts_follow_identity_across_reordering_and_expire_on_changed_evidence() {
     let app = analyzed();
     let snapshot = Arc::new(app.snapshot().unwrap().unwrap());

@@ -6,6 +6,7 @@ struct Fixture {
     calls: Vec<[bool; 3]>,
     deferred: [bool; 3],
     fail: bool,
+    recording_failure: bool,
 }
 impl Source for Fixture {
     fn fetch(
@@ -20,6 +21,9 @@ impl Source for Fixture {
             run.requests += 1;
             run.input_tokens += 50;
             run.cost = Some(0.01);
+        }
+        if self.recording_failure {
+            return Err(crate::usage::RECORDING.into());
         }
         if self.fail {
             return Err("Required service unavailable.".into());
@@ -78,6 +82,66 @@ fn observe_now(store: &Store, s: &Snapshot) {
         .unwrap();
     observe(store, &writer, &s.account).unwrap();
 }
+#[test]
+fn idle_expiry_rejects_an_open_approval_without_analysis() {
+    let (app, _) = library();
+    let snapshot = || app.snapshot().unwrap().unwrap();
+    let scope = |s: &Snapshot| Scope {
+        account: s.account.clone(),
+        version: s.version.clone(),
+    };
+    app.analyze(&scope(&snapshot()), |_| {}).unwrap();
+    let s = snapshot();
+    let plan = app
+        .prepare_edit(
+            scope(&s),
+            "1000",
+            vec!["title".into(), "description".into()],
+            false,
+        )
+        .unwrap();
+    let mut cached: Cached = app
+        .store
+        .read(&s.account, Record::Evidence)
+        .unwrap()
+        .unwrap();
+    let now = chrono::Utc::now().timestamp_millis();
+    cached.get_mut("1000").unwrap().checked[0] = Some(now - MONTH);
+    app.store
+        .writer()
+        .unwrap()
+        .write(&s.account, Record::Evidence, &cached)
+        .unwrap();
+    let at = |time| {
+        current(
+            &app.store,
+            &s.account,
+            &s.inventory,
+            &s.preferences,
+            &s.organization,
+            time,
+        )
+        .unwrap()
+    };
+    let (before, checked, next) = at(now - 1);
+    assert_eq!(next, Some(now));
+    assert!(before["1000"].title.is_some() && checked.iter().any(|id| id == "1000"));
+    let (after, checked, next) = at(now);
+    assert!(after["1000"].title.is_none() && !checked.iter().any(|id| id == "1000"));
+    assert!(after["1000"].description.is_some());
+    assert!(next.unwrap() > now);
+    assert!(app.confirm(&scope(&s), &plan.token, None).is_err());
+    let current = snapshot();
+    assert_eq!(current.inventory.routes, s.inventory.routes);
+    assert_eq!(current.history.len(), s.history.len());
+    assert_eq!(current.history[0].requests, s.history[0].requests);
+    let fresh = app
+        .prepare_edit(scope(&current), "1000", vec!["description".into()], false)
+        .unwrap();
+    assert_ne!(fresh.token, plan.token);
+    app.cancel(&fresh.token);
+}
+
 #[test]
 fn field_clocks_are_independent_and_warm_analysis_performs_no_writes_or_fetches() {
     let (app, mut s) = library();
@@ -141,6 +205,24 @@ fn reviewing_old_evidence_refreshes_titles_once_and_preserves_other_fields() {
     run(&app.store, &s, &mut source, &mut review(2)).unwrap();
     run(&app.store, &s, &mut source, &mut review(3)).unwrap();
     assert_eq!(source.calls, [[true; 3], [true, false, false]]);
+}
+
+#[test]
+fn failed_usage_commit_cannot_yield_an_automatic_mutation_plan() {
+    let (app, mut s) = library();
+    let mut second = s.inventory.routes[0].clone();
+    second.id = "12121".into();
+    s.inventory.routes.push(second);
+    let mut source = Fixture {
+        recording_failure: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap_err(),
+        crate::usage::RECORDING
+    );
+    assert_eq!(source.calls.len(), 1);
+    assert!(app.snapshot().unwrap().unwrap().history.is_empty());
 }
 
 #[test]
@@ -263,6 +345,25 @@ fn skipped_stops_block_dependent_notes_and_retained_names_cannot_collide() {
 }
 
 #[test]
+fn cleared_note_with_same_revision_remains_protected() {
+    let (app, mut s) = library();
+    s.inventory.routes[0].description = "rider note".into();
+    observe_now(&app.store, &s);
+    s.inventory.routes[0].description.clear();
+    observe_now(&app.store, &s);
+    let seen = app
+        .store
+        .read::<Seen>(&s.account, Record::Assessment)
+        .unwrap()
+        .unwrap();
+    assert!(seen["1000"].manual_description);
+    let mut source = Fixture::default();
+    let changes = run(&app.store, &s, &mut source, &mut clock(&s, 1)).unwrap();
+    assert!(source.calls.iter().all(|due| !due[1]));
+    assert!(changes.iter().all(|route| route.description.is_empty()));
+}
+
+#[test]
 fn unavailable_track_does_not_reset_the_riders_protection() {
     let (app, mut s) = library();
     s.inventory.routes[0].title.clear();
@@ -288,12 +389,13 @@ fn unavailable_track_does_not_reset_the_riders_protection() {
         .unwrap();
     assert!(saved["1000"].manual_stops);
     assert_eq!(saved["1000"].title.owner, Ownership::Manual);
-    let (status, _) = current(
+    let (status, _, _) = current(
         &app.store,
         &s.account,
         &s.inventory,
         &s.preferences,
         &s.organization,
+        chrono::Utc::now().timestamp_millis(),
     )
     .unwrap();
     assert_eq!(status["1000"].protection.as_deref(), Some("Manual title"));

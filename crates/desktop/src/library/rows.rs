@@ -538,11 +538,13 @@ impl Library {
         let data = self.results.as_ref();
         let Some(results) = data.filter(|data| !data.matches.rows.is_empty()) else {
             let filtered = self.query != super::blank(&self.query.base);
-            let needs_home = (self.query.near || self.query.base == "near")
-                && !self.empty_inventory()
-                && service
-                    .snapshot()
-                    .is_some_and(|s| s.preferences.home.is_none());
+            let needs_home = data.is_some_and(|data| {
+                let snapshot = &data.index.snapshot;
+                snapshot.inventory.refreshed.is_some()
+                    && !self.empty_inventory()
+                    && snapshot.preferences.home.is_none()
+                    && (self.query.near || data.index.shelf(&self.query.base).requires_home)
+            });
             let (heading, message) = match data {
                 None if service.error.is_some() => (
                     "Couldn’t open the library",
@@ -569,6 +571,15 @@ impl Library {
                     "No favorites yet",
                     "Pick a heart in All routes to add a favorite.",
                 ),
+                Some(data)
+                    if data.index.shelf(&self.query.base).archived
+                        && data.index.shelf("archive").count > 0 =>
+                {
+                    (
+                        "No matching routes",
+                        "No archived routes match this smart folder. Edit its criteria or choose another collection.",
+                    )
+                }
                 Some(data) if data.index.shelf(&self.query.base).archived => (
                     "No archived routes",
                     "Archived routes stay in Komoot and are excluded from updates.",

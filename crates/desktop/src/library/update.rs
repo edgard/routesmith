@@ -13,9 +13,15 @@ pub(super) fn summary(run: &Run) -> String {
             run.requests,
             if run.requests == 1 { "" } else { "s" }
         ));
-        if let Some(cost) = run.cost {
-            text.push_str(&format!(" (about ${cost:.4})"));
-        }
+    }
+    if run.uncertain_request {
+        text.push_str(" · 1 possible AI request");
+    }
+    if run.requests > 0 || run.uncertain_request {
+        text.push_str(&format!(
+            " · Estimated cost: {}",
+            super::history::estimated_cost(run)
+        ));
     }
     text
 }
@@ -230,7 +236,7 @@ impl Library {
             };
             let explanation = format!(
                 "{detail} No routes will be deleted.{}",
-                crate::controller::disclosure(&snapshot, fields)
+                crate::controller::disclosure(&snapshot, fields, !automatic, n)
             );
             // Keep the frame still as disclosure text changes. Connected accounts
             // also need room for provider details and possible charges.

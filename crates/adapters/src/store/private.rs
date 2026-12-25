@@ -143,6 +143,10 @@ impl Drop for WriterLock {
 }
 
 pub(super) fn lock(path: &Path) -> Result<WriterLock> {
+    gate(path, false)
+}
+
+pub(super) fn gate(path: &Path, shared: bool) -> Result<WriterLock> {
     // A competing creator can win the race to create the permanent lock file.
     let f = match size(path)? {
         Some(_) => file(path, false)?,
@@ -152,7 +156,12 @@ pub(super) fn lock(path: &Path) -> Result<WriterLock> {
         })?,
     };
     loop {
-        match fs2::FileExt::try_lock_exclusive(&f) {
+        let result = if shared {
+            fs2::FileExt::try_lock_shared(&f)
+        } else {
+            fs2::FileExt::try_lock_exclusive(&f)
+        };
+        match result {
             Ok(()) => return Ok(WriterLock(f)),
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             Err(error) if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {

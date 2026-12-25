@@ -145,6 +145,49 @@ fn blocked(store: &Store, host: &Fake, rev: &str, now: NaiveDateTime) {
 }
 
 #[test]
+fn display_probe_observes_clock_jumps_and_external_removal_without_claiming() -> Result<()> {
+    let (_temp, store, host) = setup();
+    let revision = register(&store, &host);
+    let prefs = Preferences::default();
+    let stamp = store.stamp(RIDER)?;
+    let sample = Clock {
+        millis: time(1, 7).and_utc().timestamp_millis(),
+        offset: 0,
+    };
+    let slot = Some("2026-07-01 08:00");
+    assert!(!sample.recheck(Some(sample), slot));
+    for offset in [3600, -3600] {
+        let shifted = Clock { offset, ..sample };
+        assert!(shifted.recheck(Some(sample), slot));
+        assert!(sample.recheck(Some(shifted), slot));
+    }
+    let late = Clock {
+        millis: time(1, 9).and_utc().timestamp_millis(),
+        ..sample
+    };
+    assert!(late.recheck(Some(sample), None));
+    assert!(late.recheck(Some(late), slot));
+    for _ in 0..3 {
+        assert_eq!(
+            inspect(&store, &prefs, &host, time(1, 9))?.next.as_deref(),
+            Some("2026-07-02 08:00")
+        );
+    }
+    host.0.lock().unwrap().registered = None;
+    let removed = inspect(&store, &prefs, &host, time(1, 7))?;
+    assert!(!removed.enabled && removed.next.is_none());
+    assert_eq!(store.stamp(RIDER)?, stamp);
+    let writer = store.writer()?;
+    assert!(writer.claim_schedule(&revision, &profile(&store, &prefs)?, time(1, 8))?);
+    assert!(!writer.claim_schedule(&revision, &profile(&store, &prefs)?, time(1, 8))?);
+    assert_eq!(
+        store.next_run(time(1, 7))?.unwrap().date(),
+        time(2, 8).date()
+    );
+    Ok(())
+}
+
+#[test]
 fn change_time_verify_remove_and_keep_grant_independent() {
     let (_temp, store, host) = setup();
     let mut prefs = Preferences::default();
@@ -587,6 +630,41 @@ fn stale_profile_moved_worker_and_wrong_trigger_time_never_contact_a_provider() 
 }
 
 #[test]
+fn skipped_fields_and_gaps_share_one_route_but_not_its_pair() {
+    let mut run = crate::Run {
+        status: "completed".into(),
+        ..Default::default()
+    };
+    for field in ["title", "description"] {
+        run.changes.push(crate::mutations::Change {
+            id: "41892".into(),
+            title: "PRIVATE".into(),
+            field: field.into(),
+            status: "skipped".into(),
+            ..Default::default()
+        });
+    }
+    let skips = Outcome::from_run(&run);
+    assert_eq!((skips.attention, skips.pairs), (1, 0));
+    run.gaps.insert("41892".into(), vec!["PRIVATE".into()]);
+    run.pairs = 1;
+    let outcome = Outcome::from_run(&run);
+    assert_eq!((outcome.attention, outcome.pairs), (1, 1));
+    let message = summary(&Ok(outcome));
+    assert!(
+        message.contains("2 attention items")
+            && !message.contains("PRIVATE")
+            && !message.contains("41892")
+    );
+    let stopped = Outcome::from_run(&crate::Run {
+        status: "stopped".into(),
+        ..Default::default()
+    });
+    assert!(stopped.stopped && stopped.attention == 0);
+    assert!(summary(&Ok(stopped)).contains("stopped"));
+}
+
+#[test]
 fn aggregate_only_notifications_and_private_history_survive_mute_and_failure() {
     let (_temp, store, host) = setup();
     let rev = register(&store, &host);
@@ -595,6 +673,7 @@ fn aggregate_only_notifications_and_private_history_survive_mute_and_failure() {
         updated: 1,
         deleted: 2,
         attention: 0,
+        ..Default::default()
     };
     let run = |day, answer| trigger(&store, &rev, || time(day, 8), &host, |_, _, _, _| answer);
     run(1, Ok(Outcome::default())).unwrap();

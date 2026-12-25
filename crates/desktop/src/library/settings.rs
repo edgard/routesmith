@@ -71,6 +71,12 @@ impl Library {
                     .disabled(disabled)
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.settings_section = section;
+                        if section == Section::Library {
+                            v.controller.update(cx, |c, cx| c.measure_cache(cx));
+                        }
+                        if section == Section::Updates {
+                            v.controller.update(cx, |c, cx| c.inspect_daily(cx));
+                        }
                         cx.notify();
                     }))
                     .indicator(active),

@@ -2,6 +2,7 @@
 mod analysis;
 pub mod maps;
 mod models;
+mod usage;
 pub use models::*;
 mod service;
 pub use service::*;

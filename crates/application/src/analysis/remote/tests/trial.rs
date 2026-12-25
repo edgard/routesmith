@@ -30,8 +30,15 @@ fn urban_trial() {
         .read(&account, Record::Organization)
         .unwrap()
         .unwrap_or_default();
-    let (suggestions, _) =
-        crate::analysis::current(&store, &account, &inventory, &prefs, &org).unwrap();
+    let (suggestions, _, _) = crate::analysis::current(
+        &store,
+        &account,
+        &inventory,
+        &prefs,
+        &org,
+        chrono::Utc::now().timestamp_millis(),
+    )
+    .unwrap();
     let titles_in_use = library_titles(&inventory.routes, &suggestions);
     exercise(&prefs, Reply::receive, |service, _| {
         service.library = titles_in_use;

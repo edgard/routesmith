@@ -153,6 +153,43 @@ impl Preferences {
         Ok(())
     }
 }
+impl Preferences {
+    pub fn ai_model(&self, analyst: bool) -> &str {
+        if analyst && !self.analyst.is_empty() {
+            &self.analyst
+        } else {
+            &self.model
+        }
+    }
+
+    pub fn ai_models(&self) -> String {
+        if self.ai_model(true) == self.model {
+            self.model.clone()
+        } else {
+            format!("{} (analyst), {} (editor)", self.analyst, self.model)
+        }
+    }
+
+    pub fn ai_rates(&self, analyst: bool) -> (Option<f64>, Option<f64>) {
+        if self.ai_model(analyst) != self.model {
+            (self.analyst_input, self.analyst_output)
+        } else {
+            (self.input_rate, self.output_rate)
+        }
+    }
+
+    pub fn may_geocode(&self, manual: bool, count: usize, private: bool) -> bool {
+        let Ok(url) = Url::parse(&self.geocoder) else {
+            return false;
+        };
+        if public_nominatim(&url) {
+            !private && manual && (1..=5).contains(&count)
+        } else {
+            !private || self.private_points
+        }
+    }
+}
+
 pub(crate) fn public_nominatim(url: &Url) -> bool {
     url.host_str().is_some_and(|s| {
         s.trim_end_matches('.') == "nominatim.openstreetmap.org"
@@ -181,6 +218,10 @@ pub struct Run {
     pub changes: Vec<crate::mutations::Change>,
     pub parent: Option<String>,
     pub requests: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uncertain_request: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial_cost: Option<f64>,
     pub cost: Option<f64>,
     pub gaps: std::collections::BTreeMap<String, Vec<String>>,
     pub deferred: usize,
@@ -213,6 +254,8 @@ pub struct Snapshot {
     pub synthetic: bool,
     pub suggestions: std::collections::BTreeMap<String, Suggestion>,
     pub analyzed: Vec<String>,
+    #[serde(skip)]
+    pub evidence_boundary: Option<i64>,
     pub schedule: crate::schedule::Status,
 }
 
@@ -239,6 +282,8 @@ pub struct Progress {
 #[derive(Serialize)]
 pub struct Preview {
     pub token: String,
+    #[serde(skip)]
+    pub export_names: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub message: String,

@@ -18,26 +18,78 @@ fn wrap(lon: f64) -> f64 {
     (lon + 180.).rem_euclid(360.) - 180.
 }
 
-pub(super) fn near_home(route: &Route, home: &Home) -> bool {
-    let cos = home.lat.to_radians().cos();
-    let radius = (f64::from(home.radius) / 6371.0088).powi(2);
-    let relative = |p: &Point| {
-        (
-            wrap(p.lon - home.lon).to_radians() * cos,
-            (p.lat - home.lat).to_radians(),
+#[derive(Clone, Copy)]
+struct Vector(f64, f64, f64);
+
+impl Vector {
+    fn unit(lat: f64, lon: f64) -> Self {
+        let (z, r) = lat.to_radians().sin_cos();
+        let (y, x) = lon.to_radians().sin_cos();
+        Self(r * x, r * y, z)
+    }
+    fn dot(self, b: Self) -> f64 {
+        self.0 * b.0 + self.1 * b.1 + self.2 * b.2
+    }
+    fn cross(self, b: Self) -> Self {
+        Self(
+            self.1 * b.2 - self.2 * b.1,
+            self.2 * b.0 - self.0 * b.2,
+            self.0 * b.1 - self.1 * b.0,
         )
-    };
+    }
+}
+
+pub(super) fn near_home(route: &Route, home: &Home) -> bool {
+    let h = Vector::unit(home.lat, home.lon);
+    let radius = f64::from(home.radius) / 6371.0088 + 8. * f64::EPSILON;
+    let (sin, cos) = radius.sin_cos();
+    let degrees = radius.to_degrees();
     segments(route).any(|s| {
         s.windows(2).any(|pair| {
-            let (x, y) = relative(&pair[0]);
-            let (u, v) = relative(&pair[1]);
-            let (dx, dy) = (u - x, v - y);
-            let length = dx * dx + dy * dy;
-            if length == 0. || dx.abs() >= PI * cos {
-                return x * x + y * y <= radius || u * u + v * v <= radius;
+            let (p, q) = (&pair[0], &pair[1]);
+            let delta = (p.lon - q.lon).abs();
+            let lon = delta.min(360. - delta);
+            // A path along a meridian then a parallel bounds the shorter arc from above.
+            if (home.lat - p.lat).abs() > degrees + (q.lat - p.lat).abs() + lon {
+                return false;
             }
-            let t = (-(x * dx + y * dy) / length).clamp(0., 1.);
-            (x + t * dx).powi(2) + (y + t * dy).powi(2) <= radius
+            let a = Vector::unit(p.lat, p.lon);
+            let b = Vector::unit(q.lat, q.lon);
+            if h.dot(a) >= cos || h.dot(b) >= cos {
+                return true;
+            }
+            if (p.lat == q.lat && (lon == 0. || p.lat.abs() == 90.))
+                || (p.lat == -q.lat && (lon == 180. || p.lat.abs() == 90.))
+            {
+                return false;
+            }
+            // Normal to the great circle. For nearly opposite vectors use the
+            // deviation from the antipode in local east/north coordinates.
+            let n = if a.dot(b) < -0.999999 {
+                let d = if p.lon < q.lon {
+                    delta - 180.
+                } else {
+                    180. - delta
+                }
+                .to_radians();
+                let (sl, cl) = p.lon.to_radians().sin_cos();
+                let (sp, cp) = p.lat.to_radians().sin_cos();
+                let cq = q.lat.to_radians().cos();
+                let east = -cq * d.sin();
+                let north =
+                    (q.lat + p.lat).to_radians().sin() - 2. * sp * cq * (d / 2.).sin().powi(2);
+                Vector(
+                    sl * north - sp * cl * east,
+                    -cl * north - sp * sl * east,
+                    cp * east,
+                )
+            } else {
+                a.cross(b)
+            };
+            // Cross-track distance, then the two end planes of the finite arc.
+            h.dot(n).powi(2) <= sin * sin * n.dot(n)
+                && n.cross(a).dot(h) > 0.
+                && b.cross(n).dot(h) > 0.
         })
     })
 }

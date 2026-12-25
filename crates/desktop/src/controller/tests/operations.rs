@@ -51,6 +51,59 @@ fn submit(controller: &Entity<Controller>, cx: &mut TestAppContext, id: u64) -> 
 }
 
 #[gpui_kit::test]
+fn daily_inspection_coalesces_wakes_and_discards_obsolete_checks(cx: &mut TestAppContext) {
+    let c = ready(cx);
+    let before = current(&c, cx);
+    c.update(cx, |v, cx| {
+        v.inspect_daily(cx);
+        v.inspect_daily(cx);
+        assert!(v.observation.is_some() && v.daily_pending);
+        v.generation += 1;
+    });
+    cx.run_until_parked();
+    c.update(cx, |v, cx| {
+        assert!(v.daily_pending && v.observation.is_none());
+        v.probe(cx);
+    });
+    let after = current(&c, cx);
+    assert_eq!(before.stamp, after.stamp);
+    assert_eq!(before.schedule, after.schedule);
+    cx.read(|cx| assert!(!c.read(cx).daily_pending));
+}
+
+#[gpui_kit::test]
+fn wake_after_expiry_retires_the_open_approval_without_running_analysis(cx: &mut TestAppContext) {
+    let c = ready(cx);
+    c.update(cx, Controller::analyze);
+    let before = current(&c, cx);
+    let due = before.evidence_boundary.unwrap();
+    let id = preview(
+        &c,
+        cx,
+        Intent::Edit {
+            id: "1000".into(),
+            fields: vec!["title".into()],
+            alternate: false,
+        },
+    );
+    c.update(cx, |v, cx| v.probe_at(due - 1, cx));
+    cx.run_until_parked();
+    c.update(cx, |v, cx| {
+        assert!(v.pending.is_some());
+        v.probe_at(due + 60000, cx);
+    });
+    let after = current(&c, cx);
+    assert_eq!(before.history.len(), after.history.len());
+    assert_eq!(before.inventory.routes, after.inventory.routes);
+    c.update(cx, |v, cx| {
+        assert!(v.pending.is_none());
+        assert!(v.notice.as_ref().unwrap().contains("expired"));
+        v.confirm(id, cx);
+        assert!(!v.busy);
+    });
+}
+
+#[gpui_kit::test]
 fn edit_then_restore_preserves_the_entire_route_and_the_history_link(cx: &mut TestAppContext) {
     let controller = ready(cx);
     let initial = current(&controller, cx);
@@ -603,11 +656,20 @@ fn bulk_actions_backup_replace_and_gpx_are_scoped(cx: &mut TestAppContext) {
     assert_eq!(current(&c, cx).organization, active.organization);
     let replace = preview(&c, cx, replace);
     assert_eq!(submit(&c, cx, replace).organization, archived.organization);
-    let export = Intent::Export(ids, temp.path().into());
-    let cancel = preview(&c, cx, export.clone());
+    let export = |cx: &mut TestAppContext| {
+        let choose = preview(&c, cx, Intent::ChooseFolder(ids.clone()));
+        let original = c.update(cx, |v, _| {
+            assert!(v.choose_folder(choose));
+            v.choosing.as_ref().unwrap().message.clone()
+        });
+        let id = preview(&c, cx, Intent::Export(ids.clone(), temp.path().into()));
+        cx.read(|cx| assert_eq!(c.read(cx).pending.as_ref().unwrap().message, original));
+        id
+    };
+    let cancel = export(cx);
     c.update(cx, |s, cx| s.cancel(cancel, cx));
     assert_eq!(temp.path().read_dir().unwrap().count(), 1);
-    let first = preview(&c, cx, export.clone());
+    let first = export(cx);
     let after = submit(&c, cx, first);
     assert_eq!(after.inventory.routes, initial.inventory.routes);
     let paths = temp
@@ -622,7 +684,7 @@ fn bulk_actions_backup_replace_and_gpx_are_scoped(cx: &mut TestAppContext) {
         .iter()
         .map(|p| std::fs::read(p).unwrap())
         .collect::<Vec<_>>();
-    let second = preview(&c, cx, export);
+    let second = export(cx);
     cx.read(|cx| assert!(c.read(cx).pending.as_ref().unwrap().name_conflict));
     submit(&c, cx, second);
     assert_eq!(temp.path().read_dir().unwrap().count(), 5);

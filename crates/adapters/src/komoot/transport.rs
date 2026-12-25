@@ -176,7 +176,7 @@ impl Prepared {
     }
 }
 
-fn write_client() -> Result<reqwest::Client> {
+pub(super) fn async_client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(concat!("Routesmith-Desktop/", env!("CARGO_PKG_VERSION")))
         .https_only(true)
@@ -409,7 +409,7 @@ impl Request {
         session: &Session,
         send: impl FnOnce(reqwest::Client, reqwest::Request) -> F + Send + 'static,
     ) -> Result<Prepared> {
-        let client = write_client()?;
+        let client = async_client()?;
         let request = self.build(&client, session)?;
         Prepared::stage(move || send(client, request))
     }

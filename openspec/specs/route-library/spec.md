@@ -55,7 +55,12 @@ Riders SHALL be able to combine case- and accent-insensitive search over names, 
 - **AND** dismissing a dialog with Escape takes precedence over resetting filters or clearing selection
 
 ### Requirement: Dynamic smart folders
-The library SHALL provide Near home, Gravel under 50 km and No folder and let riders save the current collection, query and filters as a named smart folder. Membership SHALL follow the saved criteria and current route data. Near home SHALL find tracks passing within the configured radius of the home area, including routes starting outside it.
+The library SHALL provide Near home and No folder and let riders save the current collection, query and filters as a named smart folder. It MUST NOT show Gravel under 50 km as a built-in shortcut. Existing saved searches based on that scope SHALL keep working. Membership SHALL follow the saved criteria and current route data. Near home SHALL find tracks passing within the configured radius of the home area, including routes starting outside it.
+
+#### Scenario: Preserve retired gravel scopes
+- **WHEN** a rider opens a library or restores a backup containing a saved search based on the retired gravel shortcut
+- **THEN** the search still applies its criteria to active gravel routes strictly under 50 km without widening to All routes or adding a built-in sidebar entry
+- **AND** riders can still create equivalent smart folders using sport and distance filters
 
 #### Scenario: Save a scoped search
 - **WHEN** the rider creates a smart folder from a search in a tag, folder or Archive and later changes the live search
@@ -238,3 +243,118 @@ The Library SHALL offer the same Update dialog for one or many explicitly select
 #### Scenario: Reject changed scope
 - **WHEN** the current account, selection or snapshot changes before confirmation or a selected route changes or disappears during discovery
 - **THEN** Update stops before paid work or writes and requires a fresh decision
+
+### Requirement: Export batch filename ownership
+Each frozen batch SHALL bind account, snapshot and ordered route IDs to unique preview names. Names equivalent under Unicode canonical normalization and full default case folding MUST share a reservation, even for skipped routes. Each result SHALL identify its route ID, preview name and actual filename or skip reason. Publication MUST NOT overwrite existing files.
+
+#### Scenario: Existing file and skipped namesake
+- **WHEN** two routes preview as Ride.gpx and Ride (2).gpx, Ride.gpx already exists and the second route fails verification
+- **THEN** the existing file is unchanged, the first route exports under a distinct unreserved name and no Ride (2).gpx is created
+- **AND** the report maps the first preview to its actual file and identifies the second preview as skipped with a reason
+
+#### Scenario: Conflict after preview
+- **WHEN** a file appears after preview and the next suffix matches another preview name ignoring case
+- **THEN** the app preserves the new file, skips the reserved suffix and exports each verified route under its own distinct name or reports its individual failure
+
+#### Scenario: Equivalent filenames and late conflicts
+- **WHEN** titles include `Café`, its decomposed spelling, `CAFÉ`, `Straße` and `STRASSE`
+- **THEN** preview names are distinct under canonical caseless comparison on every platform and retries respect all five reservations
+- **AND** if the destination treats another candidate as occupied, export retries a free unreserved name or reports a skip without overwriting anything
+
+### Requirement: Near home radius accuracy
+Near home SHALL use the shortest spherical distance to real track edges, including endpoints, with an inclusive radius. The built-in folder, temporary filters and saved searches MUST agree within their respective scopes.
+
+#### Scenario: Degenerate and ambiguous edges
+- **WHEN** an edge has coincident or exactly antipodal endpoints
+- **THEN** only the endpoints count; no arbitrary path between antipodes may create a match
+- **AND** a non-antipodal edge follows the shorter great-circle arc, including when nearly antipodal
+
+#### Scenario: Inclusive boundary
+- **WHEN** the closest point on an edge is exactly the configured radius away on a sphere of radius 6371.0088 km
+- **THEN** it qualifies, while an edge one metre farther away does not, regardless of displayed units
+
+#### Scenario: High latitude track
+- **WHEN** home is 89.8° N, 0° with a 50 km radius and an active track runs at 89.8° N from 150° E to 151° E
+- **THEN** the route qualifies in all three views in metric and imperial display units
+
+#### Scenario: Edge intersection and track gaps
+- **WHEN** an edge crosses the radius with both endpoints outside, including across the antimeridian
+- **THEN** the route qualifies, but splitting the edge into separate segments with no other nearby track does not qualify
+
+### Requirement: Saved search empty states
+The library SHALL distinguish missing home configuration and empty saved results from an empty source collection, including through nested saved searches.
+
+#### Scenario: Inherited home dependency
+- **WHEN** a nonempty library has no configured home and an empty saved search depends directly or indirectly on Near home or a saved proximity filter
+- **THEN** the library explains the missing home and offers Choose home without changing the saved criteria
+- **AND** saving home recomputes membership in the same scope
+
+#### Scenario: Archived routes exist outside the query
+- **WHEN** Archive contains routes but an Archive-based smart folder matches none
+- **THEN** the library reports no matches for that folder rather than claiming Archive is empty and does not expose maintenance actions
+
+### Requirement: Complete collection removal guidance
+Blocked removal SHALL identify every smart folder directly referencing the target and explain how to unblock removal without changing any definitions or assignments.
+
+#### Scenario: Multiple direct references
+- **WHEN** two smart folders use a tag as their base and a third uses the first smart folder as its base, and the rider tries to remove the tag
+- **THEN** both direct blockers are named together, the third is not presented as a direct blocker and the tag and all assignments remain intact
+
+### Requirement: Cancel discovery at request boundaries
+Once Stop is accepted during ordinary Refresh or Update discovery, the app SHALL start no new discovery requests. It MUST discard incomplete discovery without disrupting necessary readback of already-issued mutations.
+
+#### Scenario: Stop during pagination or a track fetch
+- **WHEN** a rider stops while an inventory page, detail or GPX request is in flight
+- **THEN** the in-flight response can finish but no next page, paired read, retry, second inventory pass, analysis or write starts for that discovery
+- **AND** the last complete library remains available and the result is identified as stopped rather than a connectivity failure
+
+#### Scenario: Stop races request handoff
+- **WHEN** Stop and a new ordinary read compete for the same account and job
+- **THEN** acceptance of Stop and transport handoff have a single order: if Stop wins no request starts, otherwise only the handed-off read may finish
+- **AND** queuing or constructing a request does not count as handoff; stopping an old job cannot affect a replacement job
+- **AND** an already issued mutation still receives independent verification or a durable unresolved record
+
+### Requirement: Review freshness while idle
+An open library SHALL stop counting and offering expired evidence without requiring a storage write or restart. Expiration MUST NOT perform analysis or silently approve replacement work.
+
+#### Scenario: A field expires with the window open
+- **WHEN** one field reaches its 30-day boundary while other evidence remains current and the library is idle or resumes from sleep
+- **THEN** Review, filters and counts remove that field, preserve unrelated current evidence and invalidate obsolete decisions before use
+
+#### Scenario: Expiry during Review or confirmation
+- **WHEN** a selected field expires while its Review draft or confirmation is open
+- **THEN** the app removes expired choices, explains the change, invalidates the old approval and requires fresh confirmation before sending any remaining edits
+- **AND** unrelated current drafts stay available but cannot inherit prior approval, even when the background expiry check is delayed
+
+### Requirement: Explicit description removal on refresh
+A listing that explicitly clears a previously populated description SHALL trigger fresh detail verification before cached text can be reused. Omitted listing data MUST NOT by itself be interpreted as a removal.
+
+#### Scenario: Revision reused with cleared note
+- **WHEN** a listing retains its revision and other metadata but changes a nonempty description to an explicit empty string and fresh detail confirms the change
+- **THEN** the old note is no longer displayed and dependent suggestions are revalidated before use
+
+#### Scenario: Missing, null or contradictory description
+- **WHEN** a listing omits a note, supplies null, or explicitly clears it while detail is unavailable or contradictory
+- **THEN** omission alone permits otherwise valid cache reuse; null requires fresh verification and is not proof of removal
+- **AND** a verified detail string resolves null, but a contradictory explicit clear or inconclusive verification prevents publication of the incomplete refresh, preserves the last complete library as stale and blocks dependent work until revalidation
+
+### Requirement: Selection-bound GPX preview sequence
+The rider SHALL be able to inspect and cancel the selected file list, count and distance before opening the destination picker. The same selection MUST remain bound through any destination conflict decision and final export.
+
+#### Scenario: Large filtered selection
+- **WHEN** a rider previews 10,000 selected routes and cancels before choosing a folder
+- **THEN** the preview includes each selected ID exactly once, presents the correct total and does not open a picker or write files
+
+#### Scenario: Context changes while choosing a folder
+- **WHEN** an account, selection or snapshot changes during destination choice
+- **THEN** the old export cannot proceed and a fresh preview is required
+- **AND** an unchanged selection still receives a destination conflict warning when applicable and requires explicit confirmation before writing
+
+#### Scenario: Partial success
+- **WHEN** some files are published and others are skipped
+- **THEN** the result lists one outcome per original route ID with its frozen preview name and actual output or skip reason
+- **AND** only still-matching failed IDs from the original selection remain selected, successful IDs are cleared and retry requires a new preview and confirmation
+
+#### Scenario: Every selected track fails verification
+- **WHEN** export finishes with every file skipped
+- **THEN** the app reports zero files exported, identifies failure reasons and retains still-matching selected IDs for retry instead of treating the operation as successful

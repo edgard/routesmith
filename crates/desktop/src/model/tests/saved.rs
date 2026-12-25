@@ -24,6 +24,103 @@ fn old_gravel_scopes_still_filter_without_a_builtin_shelf() {
     assert_eq!(ids(&index, &blank("short-rides"), 0), ["997", "993"]);
 }
 
+#[test]
+fn restored_gravel_scope_excludes_archive_and_fifty_km() {
+    use routesmith_application::backup;
+    let mut s = snapshot((1..=4).map(route).collect());
+    s.inventory.routes[0].distance = 49.999;
+    s.inventory.routes[1].distance = 50.;
+    s.inventory.routes[2].sport = "Road".into();
+    s.organization.assignments.insert(
+        "4".into(),
+        Assignment {
+            archived: true,
+            ..Default::default()
+        },
+    );
+    s.organization
+        .collections
+        .push(saved("short-rides", blank("gravel")));
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("legacy.json");
+    backup::save(&s.account, &s.organization, &s.inventory.routes, &path).unwrap();
+    s.organization = backup::preview(&s.account, &Default::default(), &s.inventory.routes, &path)
+        .unwrap()
+        .0;
+    let index = LibraryIndex::new(Arc::new(s));
+    assert!(!index.shelves.iter().any(|s| s.id == "gravel"));
+    assert_eq!(ids(&index, &blank("short-rides"), 0), ["1"]);
+    assert_eq!(ids(&index, &blank("archive"), 0), ["4"]);
+}
+
+#[test]
+fn moving_home_rebuilds_polar_membership_in_both_units() {
+    let mut r = route(1);
+    r.segments = vec![vec![
+        Point {
+            lat: 89.8,
+            ..point(150.)
+        },
+        Point {
+            lat: 89.8,
+            ..point(151.)
+        },
+    ]];
+    let live = Query {
+        near: true,
+        ..blank("all")
+    };
+    for imperial in [false, true] {
+        let mut previous = None;
+        for (lat, expected) in [(0., vec![]), (89.8, vec!["1"]), (0., vec![])] {
+            let mut s = snapshot(vec![r.clone()]);
+            s.organization
+                .collections
+                .push(saved("nearby", live.clone()));
+            s.preferences.imperial = imperial;
+            s.preferences.home = Some(Home {
+                name: "Home".into(),
+                lat,
+                lon: 0.,
+                radius: 50,
+            });
+            let index = LibraryIndex::with_previous(Arc::new(s), previous.as_ref());
+            for query in [&blank("near"), &live, &blank("nearby")] {
+                assert_eq!(ids(&index, query, 0), expected);
+            }
+            previous = Some(index);
+        }
+    }
+}
+
+#[test]
+fn reversed_home_chains_keep_their_dependencies() {
+    for configured in [false, true] {
+        let mut s = snapshot(vec![route(1)]);
+        if !configured {
+            s.preferences.home = None;
+        }
+        s.organization.collections = vec![
+            saved("inner", blank("middle")),
+            saved("middle", blank("outer")),
+            saved(
+                "outer",
+                Query {
+                    near: true,
+                    ..blank("all")
+                },
+            ),
+            saved("plain", blank("all")),
+        ];
+        let index = LibraryIndex::new(Arc::new(s));
+        assert!(!index.shelf("plain").requires_home);
+        for id in ["inner", "middle", "outer"] {
+            assert!(index.shelf(id).requires_home);
+            assert_eq!(index.shelf(id).count, usize::from(configured));
+        }
+    }
+}
+
 fn organized(member: &str) -> Snapshot {
     let mut s = snapshot((1..=3).map(route).collect());
     s.organization.collections = vec![

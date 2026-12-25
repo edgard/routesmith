@@ -1,7 +1,7 @@
 //! Provider boundary. Route text, account details and private annotations have
 //! no representation in the data transfer object sent for language analysis.
 use super::{Response, Result, Source, evidence, fold};
-use crate::{Preferences, Run, Snapshot, models::public_nominatim};
+use crate::{Preferences, Run, Snapshot};
 use reqwest::blocking::{Client, RequestBuilder};
 use routesmith_adapters::{
     komoot::{self, Highlight},
@@ -374,12 +374,7 @@ fn private(r: &Route) -> bool {
     !r.visibility.eq_ignore_ascii_case("public")
 }
 fn geocode_points<'a>(r: &'a Route, p: &Preferences, manual: bool, count: usize) -> Vec<&'a Point> {
-    let Ok(url) = Url::parse(&p.geocoder) else {
-        return vec![];
-    };
-    if (private(r) && (!p.private_points || public_nominatim(&url)))
-        || (public_nominatim(&url) && (!manual || !(1..=5).contains(&count)))
-    {
+    if !p.may_geocode(manual, count, private(r)) {
         return vec![];
     }
     let points = r.segments.iter().flatten().collect::<Vec<_>>();
@@ -406,7 +401,13 @@ fn geocode_points<'a>(r: &'a Route, p: &Preferences, manual: bool, count: usize)
     }
     result.retain(|point| {
         !p.home.as_ref().is_some_and(|h| {
-            (point.lat - h.lat).abs() < 0.00001 && (point.lon - h.lon).abs() < 0.00001
+            // Include the boundary even after subtracting longitudes near ±180°.
+            const LIMIT: f64 = 0.00001 + 360. * f64::EPSILON;
+            let delta = (point.lon - h.lon).abs();
+            (point.lat - h.lat).abs() <= LIMIT
+                && (point.lat.abs() == 90.
+                    || h.lat.abs() == 90.
+                    || delta.min(360. - delta) <= LIMIT)
         })
     });
     result
@@ -1006,16 +1007,16 @@ fn charge(run: &mut Run, usage: &Value, p: &Preferences, analyst: bool) {
     };
     run.input_tokens = run.input_tokens.saturating_add(input);
     run.output_tokens = run.output_tokens.saturating_add(output);
-    let rates = if analyst && !p.analyst.is_empty() && p.model != p.analyst {
-        (p.analyst_input, p.analyst_output)
-    } else {
-        (p.input_rate, p.output_rate)
+    let (Some(a), Some(b)) = p.ai_rates(analyst) else {
+        run.cost = None;
+        return;
     };
-    run.cost = match (run.cost, rates) {
-        (Some(prior), (Some(a), Some(b))) => {
-            Some(prior + (input as f64 * a + output as f64 * b) / 1e6).filter(|c| c.is_finite())
-        }
-        _ => None,
+    let amount = (input as f64 * a + output as f64 * b) / 1e6;
+    if let Some(prior) = run.cost {
+        run.cost = Some(prior + amount).filter(|c| c.is_finite());
+    } else {
+        run.partial_cost =
+            Some(run.partial_cost.unwrap_or_default() + amount).filter(|c| c.is_finite());
     }
 }
 fn titles(
@@ -1120,6 +1121,8 @@ fn library_titles(routes: &[Route], suggestions: &super::Proposals) -> BTreeMap<
 
 pub(super) struct Remote<'a> {
     transport: Transport,
+    checkpoint: fn(&Writer<'_>, &str, &Run, bool) -> Result<()>,
+    recording_failed: bool,
     fallback: fn(&str) -> Result<String>,
     client: Client,
     prefs: &'a Preferences,
@@ -1152,6 +1155,8 @@ impl<'a> Remote<'a> {
         let pace = store.read(&s.account, Record::Pacing)?.unwrap_or_default();
         Ok(Self {
             transport: Reply::receive,
+            checkpoint: crate::usage::record,
+            recording_failed: false,
             fallback: |account| {
                 vault::load_provider_key(account, "nextgis", NEXTGIS)?.ok_or(UNAVAILABLE.into())
             },
@@ -1218,13 +1223,32 @@ impl<'a> Remote<'a> {
                 return Err(CANCEL.into());
             }
             if let Some(run) = usage.as_deref_mut() {
-                run.requests += 1;
+                self.record_usage(run, true)?;
+                if stop() {
+                    self.record_usage(run, false)?;
+                    return Err(CANCEL.into());
+                }
             }
             let reply = match (self.transport)(request) {
                 Ok(r) => r,
+                Err(_) if usage.is_some() => {
+                    let run = usage.take().unwrap();
+                    run.uncertain_request = true;
+                    run.partial_cost = run
+                        .cost
+                        .take()
+                        .filter(|_| run.requests > 0)
+                        .or(run.partial_cost);
+                    return Err(format!(
+                        "{error} An AI request may have incurred charges. Total estimate unavailable."
+                    ));
+                }
                 Err(_) if attempt + 1 < attempts => continue,
                 Err(_) => return Err(error.into()),
             };
+            if let Some(run) = usage.as_deref_mut() {
+                run.requests += 1;
+            }
             if reply.status == 429 || reply.status >= 500 {
                 let backoff = reply.retry.unwrap_or(3).clamp(2, 86400);
                 self.pace.insert(service.into(), now() + backoff * 1000);
@@ -1239,6 +1263,15 @@ impl<'a> Remote<'a> {
         }
         Err(error.into())
     }
+    fn record_usage(&mut self, run: &Run, pending: bool) -> Result<()> {
+        if self.recording_failed
+            || (self.checkpoint)(self.writer, self.account, run, pending).is_err()
+        {
+            self.recording_failed = true;
+            return Err(crate::usage::RECORDING.into());
+        }
+        Ok(())
+    }
     fn ask(
         &mut self,
         task: &str,
@@ -1251,11 +1284,7 @@ impl<'a> Remote<'a> {
             return Err(CANCEL.into());
         }
         let p = self.prefs;
-        let model = if analyst && !p.analyst.is_empty() {
-            &p.analyst
-        } else {
-            &p.model
-        };
+        let model = p.ai_model(analyst);
         let body = json!({"model":model,"response_format":{"type":"json_object"},"messages":[{"role":"system","content":task},{"role":"user","content":payload.to_string()}]});
         let request = self
             .client
@@ -1263,18 +1292,34 @@ impl<'a> Remote<'a> {
             .bearer_auth(self.ai.as_ref().ok_or(KEY)?)
             .json(&body);
         let before = run.requests;
-        let result = self.send("AI", request, stop, Some(run)).inspect_err(|_| {
-            if run.requests != before {
+        let result = self.send("AI", request, stop, Some(run));
+        if run.requests != before {
+            let prior = run.cost;
+            if let Ok(value) = &result {
+                charge(run, &value["usage"], p, analyst);
+            } else {
                 run.cost = None;
             }
-        })?;
-        charge(run, &result["usage"], p, analyst);
+            if run.cost.is_none() && before > 0 && prior.is_some() {
+                run.partial_cost = prior;
+            }
+            self.record_usage(run, false)?;
+        }
+        let result = result?;
         serde_json::from_str(
             result["choices"][0]["message"]["content"]
                 .as_str()
                 .ok_or(AI_ERROR)?,
         )
         .map_err(|_| AI_ERROR.into())
+    }
+    fn reverse_request(&self, point: &Point) -> RequestBuilder {
+        self.client.get(&self.prefs.geocoder).query(&[
+            ("lat", point.lat.to_string()),
+            ("lon", point.lon.to_string()),
+            ("format", "jsonv2".into()),
+            ("zoom", "12".into()),
+        ])
     }
     fn places(
         &mut self,
@@ -1419,12 +1464,7 @@ impl Source for Remote<'_> {
                     points.clear();
                 }
                 for point in points {
-                    let request = self.client.get(&p.geocoder).query(&[
-                        ("lat", point.lat.to_string()),
-                        ("lon", point.lon.to_string()),
-                        ("format", "jsonv2".into()),
-                        ("zoom", "12".into()),
-                    ]);
+                    let request = self.reverse_request(point);
                     if let Ok(value) = self.request("geocoder", request, stop) {
                         for key in ["town", "village", "city", "municipality"] {
                             if let Some(name) =

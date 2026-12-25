@@ -6,7 +6,7 @@ const UNAVAILABLE: &str = "OpenStreetMap unavailable";
 const WEEK: i64 = 7 * 86400;
 
 fn load(
-    db: &Connection,
+    batch: &routesmith_adapters::store::TileBatch<'_>,
     keys: &[[u32; 3]],
     now: i64,
     mut fetch: impl FnMut([u32; 3]) -> Result<Vec<u8>>,
@@ -19,6 +19,7 @@ fn load(
     {
         return Err(INVALID.into());
     }
+    let mut db = batch.open()?;
     db.execute("DELETE FROM tiles WHERE saved < ?1", [now - WEEK])
         .map_err(|_| UNAVAILABLE)?;
     let mut budget = MAX_BATCH_BYTES;
@@ -35,6 +36,7 @@ fn load(
         let tile = match cached {
             Some(data) => raster(data)?,
             None => {
+                drop(db);
                 let bytes = fetch([z, x, y])?;
                 if bytes.len() > MAX_TILE_BYTES {
                     return Err(INVALID.into());
@@ -43,6 +45,7 @@ fn load(
                 if !matches!(tile.format, RasterFormat::Png) {
                     return Err(INVALID.into());
                 }
+                db = batch.open()?;
                 db.execute(
                     "INSERT OR REPLACE INTO tiles VALUES (?1,?2,?3,?4,?5)",
                     params![z, x, y, now, &tile.bytes],
@@ -68,12 +71,12 @@ impl Desktop {
             return Err(UNAVAILABLE.into());
         }
         let start = Instant::now();
+        let db = self.store.tile_batch(&scope.account)?;
         let s = self.checked(scope)?;
         if s.synthetic || s.preferences.disable_online_map || !s.preferences.map_path.is_empty() {
             return Err(UNAVAILABLE.into());
         }
         let scope_validation = start.elapsed();
-        let db = self.store.tile_cache(&scope.account)?;
         let client = reqwest::blocking::Client::builder()
             .user_agent(concat!(
                 "RoutesmithDesktop/",
@@ -101,6 +104,9 @@ impl Desktop {
                 .take(MAX_TILE_BYTES as u64 + 1)
                 .read_to_end(&mut bytes)
                 .map_err(|_| UNAVAILABLE)?;
+            if cancelled() || self.store.stamp(&scope.account)? != s.stamp {
+                return Err(UNAVAILABLE.into());
+            }
             Ok(bytes)
         })?;
         Ok(RasterBatch {
@@ -113,6 +119,30 @@ impl Desktop {
 }
 
 #[test]
+fn delayed_network_reply_cannot_repopulate_cleared_cache() {
+    use routesmith_adapters::store::Store;
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::at(tmp.path().join("data"), tmp.path().join("cache")).unwrap();
+    {
+        let writer = store.writer().unwrap();
+        writer.bootstrap("123").unwrap();
+        writer.set_account(Some("123")).unwrap();
+    }
+    let batch = store.tile_batch("123").unwrap();
+    let result = load(&batch, &[[1, 0, 0]], 100, |_| {
+        let size = store.download_bytes().unwrap();
+        store
+            .writer()
+            .unwrap()
+            .clear_reviewed(size, Instant::now())
+            .unwrap();
+        Ok(include_bytes!("tile.png").to_vec())
+    });
+    assert!(result.is_err_and(|e| e.contains("changed")));
+    assert_eq!(store.download_bytes().unwrap(), 0);
+}
+
+#[test]
 fn only_visible_valid_cells_are_fetched_and_reused_for_seven_days() {
     use routesmith_adapters::store::Store;
     let dir = tempfile::tempdir().unwrap();
@@ -121,7 +151,7 @@ fn only_visible_valid_cells_are_fetched_and_reused_for_seven_days() {
     writer.bootstrap("123").unwrap();
     writer.set_account(Some("123")).unwrap();
     drop(writer);
-    let db = store.tile_cache("123").unwrap();
+    let db = store.tile_batch("123").unwrap();
     let keys = [[2, 1, 1], [2, 1, 2]];
     let mut calls = vec![];
     let mut fetch = |k| {
@@ -167,12 +197,11 @@ fn connected_tiles_honor_cancellation_scope_and_the_account_off_switch() {
         version: s.version,
     };
     let keys = [[1, 0, 0]];
-    let db = app.store.tile_cache("123").unwrap();
+    let db = app.store.tile_batch("123").unwrap();
     load(&db, &keys, chrono::Utc::now().timestamp(), |_| {
         Ok(include_bytes!("tile.png").to_vec())
     })
     .unwrap();
-    drop(db);
     let batch = app.online_tiles(&scope, &keys, || false).unwrap();
     assert_eq!(batch.credit, "© OpenStreetMap contributors");
     assert_eq!(

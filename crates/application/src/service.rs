@@ -35,7 +35,7 @@ fn random() -> String {
 
 enum Intent {
     Replace(Organization),
-    Export(Vec<Route>),
+    Export(export::Batch),
     Grant,
     Mutation(Box<mutations::Plan>),
 }
@@ -92,6 +92,24 @@ impl Desktop {
         }
     }
 
+    /// Advisory read only. A writer may have reserved the profile without
+    /// publishing progress, so a missing progress row alone is insufficient.
+    pub fn daily_changed(&self, snapshot: &Snapshot) -> Result<Option<bool>> {
+        if self.store.writing()? {
+            return Ok(None);
+        }
+        if self.store.read_account()?.as_ref() != Some(&snapshot.account) {
+            return Ok(Some(true));
+        }
+        let current = schedule::status(&self.store, &snapshot.preferences)?;
+        if self.store.writing()? {
+            return Ok(None);
+        }
+        Ok(Some(
+            current != snapshot.schedule || self.stamp()? != snapshot.stamp,
+        ))
+    }
+
     pub fn stamp(&self) -> Result<String> {
         match self.store.read_account()? {
             Some(account) => self.store.stamp(&account),
@@ -119,13 +137,16 @@ impl Desktop {
             .unwrap_or_default();
         let pairs = exact_pairs(&inventory.routes, &org);
         let policy = self.store.policy(&account)?;
-        let history: Vec<Run> = self
-            .store
-            .read(&account, Record::Summary)?
-            .unwrap_or_default();
+        let history = crate::usage::history(&self.store, &account)?;
         let schedule = schedule::status(&self.store, &preferences)?;
-        let (suggestions, analyzed) =
-            analysis::current(&self.store, &account, &inventory, &preferences, &org)?;
+        let (suggestions, analyzed, evidence_boundary) = analysis::current(
+            &self.store,
+            &account,
+            &inventory,
+            &preferences,
+            &org,
+            Utc::now().timestamp_millis(),
+        )?;
         let mut hash = Sha256::new();
         serde_json::to_writer(
             &mut hash,
@@ -153,6 +174,7 @@ impl Desktop {
             schedule,
             suggestions,
             analyzed,
+            evidence_boundary,
             inventory,
             organization: org,
             preferences,
@@ -281,6 +303,8 @@ impl Desktop {
             let routes = komoot::refresh_cached(
                 &vault::load_session(&s.account)?,
                 &s.inventory.routes,
+                &self.store,
+                &p.job.clone(),
                 |done, total| {
                     p.sequence += 1;
                     p.completed = done;
@@ -307,7 +331,11 @@ impl Desktop {
         })();
         p.sequence += 1;
         p.finished = true;
-        p.failed = result.is_err();
+        if result.is_err() && self.is_stopped(&p.job) {
+            p.phase = "Stopped".into();
+        } else {
+            p.failed = result.is_err();
+        }
         self.publish(&p, &send);
         result
     }
@@ -353,10 +381,20 @@ impl Desktop {
         schedule::preferences(&self.store, &writer, &s.preferences, &prefs)?;
         writer.write(&s.account, Record::Preferences, &prefs)
     }
+    pub fn download_bytes(&self) -> Result<u64> {
+        self.store.download_bytes()
+    }
+
+    #[cfg(any(test, feature = "synthetic"))]
     pub fn clear(&self, scope: &Scope) -> Result<()> {
+        self.clear_reviewed(scope, self.download_bytes()?)
+    }
+
+    pub fn clear_reviewed(&self, scope: &Scope, bytes: u64) -> Result<()> {
+        let started = std::time::Instant::now();
         let (writer, _) = self.exclusive(scope)?;
         *self.pending.lock().unwrap() = None;
-        writer.clear_downloads()
+        writer.clear_reviewed(bytes, started)
     }
     pub fn revoke(&self, account: &str) -> Result<()> {
         if self.store.read_account()?.as_deref() != Some(account) {
@@ -403,6 +441,7 @@ impl Desktop {
         });
         Preview {
             token,
+            export_names: Vec::new(),
             title: None,
             message,
         }
@@ -432,27 +471,11 @@ impl Desktop {
     }
     pub fn prepare_export(&self, scope: Scope, ids: Vec<String>) -> Result<Preview> {
         let s = self.checked(&scope)?;
-        let routes: Vec<_> = s
-            .inventory
-            .routes
-            .into_iter()
-            .filter(|r| ids.contains(&r.id))
-            .collect();
-        if routes.len() != ids.len() || routes.is_empty() {
-            return Err(STALE.into());
-        }
-        let total: f64 = routes.iter().map(|r| r.distance).sum();
-        let distance = if s.preferences.imperial {
-            format!("{:.1} mi", total / 1.609344)
-        } else {
-            format!("{total:.1} km")
-        };
-        let message = format!(
-            "{} routes · {distance}\n\n{}\n\nFiles are verified before export. Existing files are kept.",
-            routes.len(),
-            export::preview(&routes).join("\n")
-        );
-        Ok(self.preview(scope, Intent::Export(routes), message))
+        let (batch, names, message) =
+            export::Batch::prepare(s.inventory.routes, ids, s.preferences.imperial).ok_or(STALE)?;
+        let mut preview = self.preview(scope, Intent::Export(batch), message);
+        preview.export_names = names;
+        Ok(preview)
     }
     pub fn cancel(&self, token: &str) {
         self.pending.lock().unwrap().take_if(|p| p.token == token);
@@ -473,17 +496,16 @@ impl Desktop {
         destination: Option<&Path>,
         send: impl Fn(Progress),
     ) -> Result<String> {
-        let plan = self
-            .pending
-            .lock()
-            .unwrap()
-            .take_if(|p| p.token == token)
-            .filter(|p| p.scope == *scope)
-            .ok_or(STALE)?;
-        let (writer, s) = self.exclusive(scope)?;
-        if destination.is_some() != matches!(plan.intent, Intent::Export(_)) {
-            return Err(STALE.into());
+        if let Some(path) = destination {
+            return Ok(self
+                .confirm_export(scope, token, path)?
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"));
         }
+        let plan = self.take_plan(scope, token)?;
+        let (writer, s) = self.exclusive(scope)?;
         match plan.intent {
             Intent::Mutation(plan) => {
                 let job = Job::new(self, &s.account, &send);
@@ -510,15 +532,34 @@ impl Desktop {
                     archived
                 ))
             }
-            Intent::Export(routes) => {
-                let path = destination.ok_or("Choose a destination first.")?;
-                let session = if cfg!(feature = "synthetic") {
-                    None
-                } else {
-                    Some(vault::load_session(&s.account)?)
-                };
-                Ok(export::write(&routes, path, session.as_ref())?.join("\n"))
-            }
+            Intent::Export(_) => Err(STALE.into()),
         }
+    }
+
+    fn take_plan(&self, scope: &Scope, token: &str) -> Result<Plan> {
+        self.pending
+            .lock()
+            .unwrap()
+            .take_if(|p| p.token == token)
+            .filter(|p| p.scope == *scope)
+            .ok_or_else(|| STALE.into())
+    }
+
+    pub fn confirm_export(
+        &self,
+        scope: &Scope,
+        token: &str,
+        path: &Path,
+    ) -> Result<Vec<export::Outcome>> {
+        let Intent::Export(batch) = self.take_plan(scope, token)?.intent else {
+            return Err(STALE.into());
+        };
+        let (_writer, s) = self.exclusive(scope)?;
+        let session = if cfg!(feature = "synthetic") {
+            None
+        } else {
+            Some(vault::load_session(&s.account)?)
+        };
+        export::write(batch, path, session.as_ref())
     }
 }

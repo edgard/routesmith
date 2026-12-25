@@ -78,7 +78,7 @@ pub(super) fn evidence(id: &str) -> Evidence {
 const TOUR_URL: &str = "https://api.komoot.de/v007/tours/7";
 
 fn wire(request: &Request, method: Method) -> Option<Value> {
-    let client = write_client().unwrap();
+    let client = async_client().unwrap();
     let account = Session::from_token("42", "fixture".into()).unwrap();
     let req = request.build(&client, &account).unwrap();
     assert_eq!(*req.method(), method);
@@ -555,7 +555,7 @@ fn connected_replacement_refuses_incomplete_unknown_or_conflicting_fields() {
     text.title = "Hill".into();
     let local = Request::fixture_edit("42", &source, &text, None).unwrap();
     let account = Session::from_token("42", "fixture".into()).unwrap();
-    assert!(local.build(&write_client().unwrap(), &account).is_err());
+    assert!(local.build(&async_client().unwrap(), &account).is_err());
 }
 
 #[test]

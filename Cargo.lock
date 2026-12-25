@@ -957,6 +957,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "caseless"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b6fd507454086c8edfd769ca6ada439193cdb209c7681712ef6275cccbfe5d8"
+dependencies = [
+ "unicode-normalization",
+]
+
+[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6432,6 +6441,7 @@ name = "routesmith-application"
 version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
+ "caseless",
  "chrono",
  "reqwest",
  "routesmith-adapters",
@@ -6441,6 +6451,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "unicode-normalization",
  "url",
  "uuid",
 ]

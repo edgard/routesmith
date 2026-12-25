@@ -191,8 +191,29 @@ impl Review {
                 (suggestion.is_some() || copies.contains(r.id.as_str())).then_some(i)
             }));
         self.drafts.retain(|id, draft| {
-            snapshot.suggestions.get(id) == Some(&draft.suggestion)
-                && revisions.get(id.as_str()).copied() == Some(&draft.revision)
+            let Some(current) = snapshot.suggestions.get(id) else {
+                return false;
+            };
+            if revisions.get(id.as_str()).copied() != Some(&draft.revision) {
+                return false;
+            }
+            // Preserve explicit opt-outs only when evidence was removed, not replaced.
+            if current.title.is_none() {
+                draft.suggestion.title = None;
+                draft.suggestion.alternate = None;
+                draft.choices.selected[0] = false;
+                draft.choices.alternate = false;
+            }
+            if current.description.is_none() {
+                draft.suggestion.description = None;
+                draft.choices.selected[1] = false;
+            }
+            if current.stop.is_none() && current.waypoint.is_none() {
+                draft.suggestion.stop = None;
+                draft.suggestion.waypoint = None;
+                draft.choices.selected[2] = false;
+            }
+            *current == draft.suggestion
         });
     }
 

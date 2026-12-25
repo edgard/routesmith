@@ -41,6 +41,12 @@ impl Selection {
         *self = Self::default();
     }
 
+    /// Narrow the existing selection, then intersect with fresh results and rebuild totals.
+    pub(crate) fn retain_failed(&mut self, failed: &HashSet<String>) {
+        Arc::make_mut(&mut self.ids).retain(|id| failed.contains(id));
+        self.totals = Totals::default();
+    }
+
     fn issue(&mut self, index: Arc<LibraryIndex>, query: &Query, sort: usize) -> Arc<Request> {
         if self
             .latest
@@ -149,6 +155,52 @@ impl Selection {
 mod tests {
     use super::*;
     use crate::model::{blank, tests::fixture};
+
+    #[test]
+    fn export_retry_only_keeps_still_matching_failed_routes() {
+        use crate::controller::ExportReport;
+        let index = Arc::new(LibraryIndex::new(Arc::new(fixture("standard"))));
+        for successes in 0..=2 {
+            let mut selection = Selection::default();
+            let all = selection.query(index.clone(), &blank("all"), 0);
+            let ids = ["997", "1000"];
+            for id in ids {
+                assert!(selection.toggle(&all, id));
+            }
+            let results = ids
+                .into_iter()
+                .enumerate()
+                .map(|(i, id)| routesmith_application::export::Outcome {
+                    id: id.into(),
+                    preview: format!("{i}.gpx"),
+                    published: if i < successes {
+                        Ok(format!("{i}.gpx"))
+                    } else {
+                        Err("Track unavailable".into())
+                    },
+                })
+                .collect();
+            let report = ExportReport::new(results);
+            assert_eq!(
+                report.summary,
+                format!("{successes} exported · {} skipped", 2 - successes)
+            );
+            assert_eq!(
+                report.details.matches("Track unavailable").count(),
+                2 - successes
+            );
+            selection.retain_failed(&report.failed);
+            let _ = selection.query(index.clone(), &blank("all"), 0);
+            assert_eq!(selection.ids().len(), 2 - successes);
+            let mut river = blank("all");
+            river.search = "River meadows".into();
+            let _ = selection.query(index.clone(), &river, 0);
+            selection.retain_failed(&report.failed);
+            let _ = selection.query(index.clone(), &blank("all"), 0);
+            assert!(!selection.ids().contains("997"));
+            assert_eq!(selection.ids().contains("1000"), successes < 2);
+        }
+    }
 
     #[test]
     fn late_pages_are_rejected_after_identical_reissue_reorder_or_snapshot_change() {

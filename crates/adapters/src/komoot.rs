@@ -15,6 +15,7 @@ use url::Url;
 
 #[cfg(test)]
 mod controlled;
+mod discovery;
 mod fingerprint;
 mod highlights;
 pub mod planner;
@@ -129,6 +130,21 @@ fn response_body(
     status: StatusCode,
     response: impl Read,
 ) -> Result<Option<Vec<u8>>, String> {
+    let Some(limit) = response_limit(resource, status)? else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    response
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| OFFLINE)?;
+    if bytes.len() > limit {
+        return Err(INCOMPLETE.into());
+    }
+    Ok(Some(bytes))
+}
+
+fn response_limit(resource: Resource, status: StatusCode) -> Result<Option<usize>, String> {
     match status {
         StatusCode::OK => {}
         StatusCode::NOT_FOUND if resource == Resource::Absence => return Ok(None),
@@ -151,15 +167,7 @@ fn response_body(
         Resource::Absence => return Err(CHANGED.into()),
         Resource::Detail | Resource::Gpx => 64 * 1024 * 1024,
     };
-    let mut bytes = Vec::new();
-    response
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| OFFLINE)?;
-    if bytes.len() as u64 > limit {
-        return Err(INCOMPLETE.into());
-    }
-    Ok(Some(bytes))
+    Ok(Some(limit))
 }
 
 fn url(parts: &[&str]) -> Url {
@@ -351,7 +359,22 @@ fn route(tour: &Value, account: &str) -> Result<Option<Route>, String> {
     }))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Note {
+    Omitted,
+    Null,
+    Text,
+}
+
+#[cfg(test)]
 fn list(reader: &impl Reader, session: &Session) -> Result<Vec<Route>, String> {
+    Ok(list_with_notes(reader, session)?
+        .into_iter()
+        .map(|(r, _)| r)
+        .collect())
+}
+
+fn list_with_notes(reader: &impl Reader, session: &Session) -> Result<Vec<(Route, Note)>, String> {
     let mut result = Vec::new();
     let mut seen = HashSet::new();
     let mut totals = None;
@@ -403,7 +426,13 @@ fn list(reader: &impl Reader, session: &Session) -> Result<Vec<Route>, String> {
                 return Err(INCOMPLETE.into());
             }
             if let Some(route) = route(&tour, &session.account)? {
-                result.push(route);
+                let note = match tour.get("description") {
+                    None => Note::Omitted,
+                    Some(Value::Null) => Note::Null,
+                    Some(Value::String(_)) => Note::Text,
+                    _ => return Err(INCOMPLETE.into()),
+                };
+                result.push((route, note));
             }
         }
         if number + 1 >= page.total_pages {
@@ -437,9 +466,16 @@ fn discover(
 pub fn refresh_cached(
     session: &Session,
     existing: &[Route],
+    store: &crate::store::Store,
+    job: &str,
     progress: impl FnMut(usize, usize),
 ) -> Result<Vec<Route>, String> {
-    discover_cached(&client()?, session, existing, progress)
+    let reader = discovery::Discovery::new(store, job)?;
+    let result = discover_cached(&reader, session, existing, progress);
+    if store.stopped(&session.account, job) {
+        return Err("Discovery stopped. The previous library was kept.".into());
+    }
+    result
 }
 
 /// Re-list all owned planned tours during a mutation. An unchanged locked
@@ -454,7 +490,7 @@ pub fn mutation_inventory(
     discover_with(&client()?, session, existing, Some(readback), |_, _| {})
 }
 
-fn reusable(item: &Route, cached: &Route, readback: Option<&[&str]>) -> bool {
+fn reusable(item: &Route, note: Note, cached: &Route, readback: Option<&[&str]>) -> bool {
     item.id == cached.id
         && item.revision == cached.revision
         && item.title == cached.title
@@ -463,7 +499,7 @@ fn reusable(item: &Route, cached: &Route, readback: Option<&[&str]>) -> bool {
         && item.visibility == cached.visibility
         && item.distance == cached.distance
         && item.ascent == cached.ascent
-        && (item.description.is_empty() || item.description == cached.description)
+        && (note == Note::Omitted || note == Note::Text && item.description == cached.description)
         && readback.is_none_or(|ids| !ids.contains(&item.id.as_str()))
         // A metadata-only entry might be a locked tour or a failed GPX
         // comparison. Recheck it even for unrelated mutation preflights.
@@ -496,7 +532,7 @@ fn discover_with(
     readback: Option<&[&str]>,
     mut report: impl FnMut(usize, usize),
 ) -> Result<Vec<Route>, String> {
-    let inventory = list(reader, session)?;
+    let inventory = list_with_notes(reader, session)?;
     // Mutation inventories, including preflight with no explicit targets,
     // must fail on contradictory evidence rather than downgrade the tour.
     let inspect = if readback.is_some() {
@@ -507,18 +543,27 @@ fn discover_with(
     let cached: HashMap<_, _> = existing.iter().map(|r| (r.id.as_str(), r)).collect();
     let mut routes = Vec::with_capacity(inventory.len());
     report(0, inventory.len());
-    for mut item in inventory.iter().cloned() {
+    for (mut item, note) in inventory.iter().cloned() {
         if let Some(previous) = cached
             .get(item.id.as_str())
-            .filter(|r| cached.len() == existing.len() && reusable(&item, r, readback))
+            .filter(|r| cached.len() == existing.len() && reusable(&item, note, r, readback))
         {
             item = (*previous).clone();
-        } else if let Some(evidence) = inspect(reader, session, &item)? {
-            item.segments = evidence.segments;
-            item.elevation_fingerprint = evidence.elevation_fingerprint;
-            item.stops = evidence.stops;
-            if let Some(description) = evidence.description {
-                item.description = description;
+        } else {
+            let evidence = inspect(reader, session, &item)?;
+            let text = evidence.as_ref().and_then(|e| e.description.as_deref());
+            if (note == Note::Null && text.is_none())
+                || (note == Note::Text && item.description.is_empty() && text != Some(""))
+            {
+                return Err(CHANGED.into());
+            }
+            if let Some(evidence) = evidence {
+                item.segments = evidence.segments;
+                item.elevation_fingerprint = evidence.elevation_fingerprint;
+                item.stops = evidence.stops;
+                if let Some(description) = evidence.description {
+                    item.description = description;
+                }
             }
         }
         routes.push(item);
@@ -548,7 +593,7 @@ fn discover_with(
     }
     // The server does not promise a snapshot across pages. Do not publish a
     // mixture of revisions, or infer a removal from an interrupted traversal.
-    if inventory != list(reader, session)? {
+    if inventory != list_with_notes(reader, session)? {
         return Err(CHANGED.into());
     }
     Ok(routes)

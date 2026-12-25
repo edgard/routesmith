@@ -169,15 +169,16 @@ pub(crate) fn current(
     inventory: &Inventory,
     p: &Preferences,
     org: &Organization,
-) -> Result<(Proposals, Vec<String>)> {
+    now: i64,
+) -> Result<(Proposals, Vec<String>, Option<i64>)> {
     let mut out = Proposals::default();
     let mut checked = vec![];
     if inventory.refreshed.is_none() {
-        return Ok((out, checked));
+        return Ok((out, checked, None));
     }
     let mut cached: Cached = store.read(account, Record::Evidence)?.unwrap_or_default();
     let seen: Seen = store.read(account, Record::Assessment)?.unwrap_or_default();
-    let now = chrono::Utc::now().timestamp_millis();
+    let mut next = None;
     let key = profile(p);
     let names = inventory.routes.iter().map(|r| fold(&r.title)).collect();
     for r in inventory.routes.iter().filter(|r| active(org, r)) {
@@ -210,6 +211,16 @@ pub(crate) fn current(
             continue;
         }
         for i in 0..3 {
+            if let Some(at) = item.checked[i] {
+                let boundary = if at > now {
+                    at
+                } else {
+                    at.saturating_add(MONTH)
+                };
+                if boundary > now {
+                    next = Some(next.map_or(boundary, |old: i64| old.min(boundary)));
+                }
+            }
             if item.due(now, i) {
                 item.invalidate(i)
             }
@@ -224,7 +235,7 @@ pub(crate) fn current(
             out.insert(r.id.clone(), proposal);
         }
     }
-    Ok((out, checked))
+    Ok((out, checked, next))
 }
 
 pub(crate) fn observe(
@@ -566,6 +577,7 @@ impl Context<'_> {
             if due.iter().any(|b| *b) {
                 let response = match source.fetch(r, due, run, self.stop) {
                     Ok(response) => response,
+                    Err(e) if e == crate::usage::RECORDING => return Err(e),
                     Err(e) => {
                         run.gaps
                             .entry(r.id.clone())

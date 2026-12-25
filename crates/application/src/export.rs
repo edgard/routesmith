@@ -1,6 +1,7 @@
 //! GPX is a user-directed copy, never a library input. The host resolves the
 //! selection and the native folder picker before calling this module.
 
+use caseless::Caseless;
 use routesmith_adapters::komoot::{Session, matches_output, verified_segments};
 use routesmith_domain::{Point, Route};
 use std::{
@@ -9,6 +10,7 @@ use std::{
     path::Path,
 };
 use tempfile::NamedTempFile;
+use unicode_normalization::UnicodeNormalization;
 
 const NO_TRACK: &str = "Track unavailable. Refresh before exporting.";
 const UNSAVED: &str = "Could not write a complete file in this folder.";
@@ -50,22 +52,87 @@ fn stem(title: &str) -> String {
     name.into()
 }
 
-/// Allocate in selection order, including case collisions on Windows and macOS.
-pub fn preview(routes: &[Route]) -> Vec<String> {
+fn key(name: &str) -> String {
+    name.nfd().default_case_fold().nfd().collect()
+}
+
+pub(crate) struct Batch(Vec<(Route, String)>);
+
+impl Batch {
+    pub(crate) fn prepare(
+        routes: Vec<Route>,
+        ids: Vec<String>,
+        imperial: bool,
+    ) -> Option<(Self, Vec<String>, String)> {
+        let count = ids.len();
+        let mut selected: HashSet<_> = ids.into_iter().collect();
+        if count == 0 || count != selected.len() {
+            return None;
+        }
+        let routes: Vec<_> = routes
+            .into_iter()
+            .filter(|r| selected.remove(&r.id))
+            .collect();
+        if !selected.is_empty() {
+            return None;
+        }
+        let total: f64 = routes.iter().map(|r| r.distance).sum();
+        let distance = if imperial {
+            format!("{:.1} mi", total / 1.609344)
+        } else {
+            format!("{total:.1} km")
+        };
+        let batch = Self::new(routes);
+        let names = batch.names();
+        let message = format!(
+            "{count} routes · {distance}\n\n{}\n\nFiles are verified before export. Existing files are kept.",
+            names.join("\n")
+        );
+        Some((batch, names, message))
+    }
+
+    fn new(routes: Vec<Route>) -> Self {
+        let names = preview(&routes);
+        Self(routes.into_iter().zip(names).collect())
+    }
+
+    pub(crate) fn names(&self) -> Vec<String> {
+        self.0.iter().map(|(_, name)| name.clone()).collect()
+    }
+}
+
+#[derive(Debug)]
+pub struct Outcome {
+    pub id: String,
+    pub preview: String,
+    pub published: Result<String, String>,
+}
+
+impl std::fmt::Display for Outcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.published {
+            Ok(name) if name == &self.preview => write!(f, "Exported {name}"),
+            Ok(name) => write!(f, "Exported {} → {name}", self.preview),
+            Err(reason) => write!(f, "Skipped {} · {reason}", self.preview),
+        }
+    }
+}
+
+fn preview(routes: &[Route]) -> Vec<String> {
     let mut used = HashSet::new();
     let mut next = HashMap::new();
     routes
         .iter()
         .map(|route| {
             let name = stem(&route.title);
-            let number = next.entry(name.to_lowercase()).or_insert(1);
+            let number = next.entry(key(&name)).or_insert(1);
             loop {
                 let candidate = match *number {
                     1 => format!("{name}.gpx"),
                     n => format!("{name} ({n}).gpx"),
                 };
                 *number += 1;
-                if used.insert(candidate.to_lowercase()) {
+                if used.insert(key(&candidate)) {
                     return candidate;
                 }
             }
@@ -114,6 +181,7 @@ fn save(
     route: &Route,
     destination: &Path,
     filename: &str,
+    reserved: &mut HashSet<String>,
     verify: &impl Fn(&Route) -> Result<Vec<Vec<Point>>, String>,
 ) -> Result<String, String> {
     if route.segments.is_empty()
@@ -149,6 +217,10 @@ fn save(
         } else {
             format!("{base} ({n}).gpx")
         };
+        // Only this entry can use its preview. Reserve retries before publication too.
+        if n != 1 && !reserved.insert(key(&name)) {
+            continue;
+        }
         match file.persist_noclobber(destination.join(&name)) {
             Ok(_) => return Ok(name),
             Err(error) if error.error.kind() == ErrorKind::AlreadyExists => file = error.file,
@@ -158,11 +230,11 @@ fn save(
     Err("Too many conflicting filenames. Choose a different folder.".into())
 }
 
-pub fn write(
-    routes: &[Route],
+pub(crate) fn write(
+    batch: Batch,
     destination: &Path,
     session: Option<&Session>,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<Outcome>, String> {
     if session.is_none() && !cfg!(any(feature = "synthetic", test)) {
         return Err("Reconnect Komoot before exporting.".into());
     }
@@ -176,15 +248,15 @@ pub fn write(
         #[cfg(not(any(feature = "synthetic", test)))]
         None => Err("Sign in to verify the track.".into()),
     };
-    Ok(routes
-        .iter()
-        .zip(preview(routes))
-        .map(
-            |(route, filename)| match save(route, destination, &filename, &verify) {
-                Ok(name) => format!("Exported {name}"),
-                Err(reason) => format!("Skipped {filename} · {reason}"),
-            },
-        )
+    let mut reserved = batch.0.iter().map(|(_, name)| key(name)).collect();
+    Ok(batch
+        .0
+        .into_iter()
+        .map(|(route, preview)| Outcome {
+            published: save(&route, destination, &preview, &mut reserved, &verify),
+            id: route.id,
+            preview,
+        })
         .collect())
 }
 
@@ -208,6 +280,120 @@ mod tests {
             title: name.into(),
             segments: vec![vec![a.clone(), b.clone()], vec![b, a]],
             ..Route::default()
+        }
+    }
+
+    #[test]
+    fn large_selection_preview() {
+        let bench = |count: usize| {
+            let routes: Vec<_> = (0..count)
+                .map(|i| Route {
+                    id: i.to_string(),
+                    title: "Ride".into(),
+                    distance: 2.5,
+                    ..Route::default()
+                })
+                .collect();
+            let ids: Vec<_> = routes.iter().rev().map(|r| r.id.clone()).collect();
+            for invalid in [
+                vec!["1".into(), "1".into()],
+                vec!["1".into(), "missing".into()],
+            ] {
+                assert!(Batch::prepare(routes.clone(), invalid, false).is_none());
+            }
+            let trial = || {
+                let (input, selection) = (routes.clone(), ids.clone());
+                let start = std::time::Instant::now();
+                let (batch, names, message) = Batch::prepare(input, selection, false).unwrap();
+                let elapsed = start.elapsed().as_secs_f64() * 1000.;
+                assert_eq!(names.len(), count);
+                assert_eq!(names.last().unwrap(), &format!("Ride ({count}).gpx"));
+                assert_eq!(
+                    message.lines().next().unwrap(),
+                    format!("{count} routes · {:.1} km", count as f64 * 2.5)
+                );
+                assert!(
+                    batch
+                        .0
+                        .iter()
+                        .enumerate()
+                        .all(|(i, (r, name))| r.id == i.to_string() && name == &names[i])
+                );
+                elapsed
+            };
+            trial();
+            let mut times = [0.; 10];
+            for t in &mut times {
+                *t = trial();
+            }
+            times.sort_by(f64::total_cmp);
+            let median = (times[4] + times[5]) / 2.;
+            eprintln!(
+                "{count} preview median {median:.2} ms, max {:.2} ms",
+                times[9]
+            );
+            median
+        };
+        let small = bench(5000);
+        let large = bench(10000);
+        if std::env::var_os("ROUTESMITH_CHECK_PREVIEW_BUDGET").is_some() {
+            assert!(large <= 250. && large <= 3. * small);
+        }
+    }
+
+    #[test]
+    fn reservations_include_skips_case_and_unicode_equivalents() {
+        let destination = tempfile::tempdir().unwrap();
+        let mut routes = [
+            "Ride",
+            "Ride",
+            "RIDE",
+            "Café",
+            "Cafe\u{301}",
+            "CAFÉ",
+            "Straße",
+            "STRASSE",
+        ]
+        .map(example);
+        for (i, route) in routes.iter_mut().enumerate() {
+            route.id = (i + 1).to_string();
+            route.segments[0][0].lat = i as f64;
+        }
+        routes[1].segments.clear();
+        let batch = Batch::new(routes.to_vec());
+        let names = batch.names();
+        let folder = destination.path();
+        fs::write(folder.join("Ride.gpx"), "previous").unwrap();
+        let results = write(batch, folder, None).unwrap();
+        assert_eq!(results.len(), routes.len());
+        for (i, outcome) in results.iter().enumerate() {
+            assert_eq!(outcome.id, routes[i].id);
+            assert_eq!(outcome.preview, names[i]);
+        }
+        assert_eq!(results[1].published.as_deref(), Err(&NO_TRACK.to_owned()));
+        assert!(!folder.join("Ride (2).gpx").exists(), "{results:?}");
+        assert_eq!(
+            fs::read_to_string(folder.join("Ride.gpx")).unwrap(),
+            "previous"
+        );
+        assert_eq!(
+            names,
+            [
+                "Ride.gpx",
+                "Ride (2).gpx",
+                "RIDE (3).gpx",
+                "Café.gpx",
+                "Cafe\u{301} (2).gpx",
+                "CAFÉ (3).gpx",
+                "Straße.gpx",
+                "STRASSE (2).gpx"
+            ]
+        );
+        for (i, route) in routes.iter().enumerate().filter(|(i, _)| *i != 1) {
+            let name = if i == 0 { "Ride (4).gpx" } else { &names[i] };
+            assert_eq!(results[i].published.as_ref().unwrap(), name);
+            let file = fs::File::open(folder.join(name)).unwrap();
+            assert!(matches_output(BufReader::new(file), &route.segments));
         }
     }
 
@@ -253,15 +439,21 @@ mod tests {
         let names = preview(std::slice::from_ref(&route));
         assert_eq!(fs::read_dir(destination.path()).unwrap().count(), 0);
         for change in 0..3 {
-            let result = save(&route, destination.path(), &names[0], &|r| {
-                let mut pts = r.segments.clone();
-                match change {
-                    0 => pts[0].reverse(),
-                    1 => pts = vec![pts.into_iter().flatten().collect()],
-                    _ => pts[0][0].ele = Some(0.0),
-                }
-                Ok(pts)
-            });
+            let result = save(
+                &route,
+                destination.path(),
+                &names[0],
+                &mut HashSet::new(),
+                &|r| {
+                    let mut pts = r.segments.clone();
+                    match change {
+                        0 => pts[0].reverse(),
+                        1 => pts = vec![pts.into_iter().flatten().collect()],
+                        _ => pts[0][0].ele = Some(0.0),
+                    }
+                    Ok(pts)
+                },
+            );
             assert_eq!(result.unwrap_err(), CHANGED);
         }
         assert_eq!(fs::read_dir(destination.path()).unwrap().count(), 0);
@@ -273,9 +465,12 @@ mod tests {
         let routes = [Route::default(), example("Up & <down>")];
         let occupied = destination.path().join("Up & _down_.gpx");
         fs::write(&occupied, "previous copy").unwrap();
-        let results = write(&routes, destination.path(), None).unwrap();
-        assert!(results[0].starts_with("Skipped"));
-        assert_eq!(results[1], "Exported Up & _down_ (2).gpx");
+        let results = write(Batch::new(routes.into()), destination.path(), None).unwrap();
+        assert!(results[0].to_string().starts_with("Skipped"));
+        assert_eq!(
+            results[1].to_string(),
+            "Exported Up & _down_.gpx → Up & _down_ (2).gpx"
+        );
         assert_eq!(fs::read_to_string(occupied).unwrap(), "previous copy");
         assert_eq!(fs::read_dir(destination.path()).unwrap().count(), 2);
         let gpx = fs::read_to_string(destination.path().join("Up & _down_ (2).gpx")).unwrap();

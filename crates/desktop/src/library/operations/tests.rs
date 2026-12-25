@@ -450,8 +450,22 @@ fn compact_history_and_library_actions_fit_the_smallest_window(cx: &mut TestAppC
 
 #[gpui_kit::test]
 fn history_explains_a_checks_only_update(cx: &mut TestAppContext) {
+    checks_only(cx, false);
+}
+
+#[gpui_kit::test]
+fn checks_only_overrides_automatic_default(cx: &mut TestAppContext) {
+    checks_only(cx, true);
+}
+
+fn checks_only(cx: &mut TestAppContext, automatic: bool) {
     let p = Preview::open(1440., 940., cx);
     cx.update(|cx| cx.set_reduce_motion(true));
+    p.update(cx, |_, cx| {
+        p.view.read(cx).controller.clone().update(cx, |c, cx| {
+            c.save_preferences(|prefs| prefs.automatic_updates = automatic, cx)
+        })
+    });
     for id in [
         "select-all",
         "update",
@@ -463,7 +477,11 @@ fn history_explains_a_checks_only_update(cx: &mut TestAppContext) {
     ] {
         click(&p, id, cx);
     }
-    p.check(cx, |w, _| {
+    p.check(cx, |w, cx| {
+        let s = p.view.read(cx).controller.read(cx).snapshot().unwrap();
+        let run = &s.history[0];
+        assert_eq!(s.preferences.automatic_updates, automatic);
+        assert_eq!((run.requests, run.updated, run.deleted), (0, 0, 0));
         assert_eq!(
             w.find("status").label(),
             Some("No changes were sent to Komoot.")

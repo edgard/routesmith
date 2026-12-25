@@ -157,6 +157,37 @@ fn all_sort_ties_use_numeric_ids_without_changing_default_order() {
 }
 
 #[test]
+fn spherical_limits_and_shorter_arcs() {
+    let edge = |lat, lon, a, b| {
+        let home = Home {
+            name: "Home".into(),
+            lat,
+            lon,
+            radius: 50,
+        };
+        let mut r = route(1);
+        r.segments = vec![vec![a, b]];
+        thumbnails::near_home(&r, &home)
+    };
+    let at = |lat, lon| Point {
+        lat,
+        lon,
+        ele: None,
+    };
+    assert!(edge(89.8, 0., at(89.8, 150.), at(89.8, 151.)));
+    for (km, expected) in [(50., true), (50.001, false)] {
+        let lat = (km / 6371.0088_f64).to_degrees();
+        assert_eq!(edge(lat, 0., at(0., -2.), at(0., 2.)), expected);
+        assert_eq!(edge(lat, 0., at(0., 0.), at(0., 0.)), expected);
+    }
+    assert!(!edge(0., 90., at(0., 0.), at(0., 180.)));
+    assert!(!edge(0., 90., at(90., 30.), at(-90., 20.)));
+    assert!(edge(0., 90., at(0., 0.), at(0., 179.999999999)));
+    assert!(!edge(0., -90., at(0., 0.), at(0., 179.999999999)));
+    assert!(edge(90., 0., at(20., 0.), at(-19.999999999, 180.)));
+}
+
+#[test]
 fn near_home_uses_real_edges_only_and_the_short_antimeridian_crossing() {
     let mut home = snapshot(vec![]).preferences.home.unwrap();
     let within = |segments| {

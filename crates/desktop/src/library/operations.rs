@@ -16,6 +16,7 @@ pub(super) struct Operations {
     dialog: Option<(u64, DialogId, Intent)>,
     pub(super) updating: Option<routesmith_application::RouteUpdate>,
     pub(super) update: FocusHandle,
+    pub(super) export: FocusHandle,
     review: FocusHandle,
     pub(super) duplicates: FocusHandle,
     pub(super) restore: FocusHandle,
@@ -37,6 +38,7 @@ impl Operations {
             dialog: None,
             updating: None,
             update: button(),
+            export: button(),
             review: button(),
             duplicates: button(),
             restore: button(),
@@ -208,6 +210,31 @@ impl Library {
                     );
                     return;
                 }
+            } else if matches!(submitted, Some(Intent::Export(..)))
+                && let Some(result) = &self.controller.read(cx).export_report
+            {
+                let report = result.details.clone();
+                let summary = result.summary.clone();
+                // The selection toolbar disappears after a successful export.
+                window.focus(&self.search.focus_handle(cx), cx);
+                self.notice(
+                    "LIBRARY   /   GPX FILES",
+                    summary,
+                    move |_| {
+                        div().pb(px(12.)).child(
+                            div()
+                                .id("export-report")
+                                .test_support()
+                                .role(gpui_kit::Role::Label)
+                                .aria_label(report.clone())
+                                .child(report.clone()),
+                        )
+                    },
+                    |_| sheet_footer().child(style::dismiss("Done")),
+                    window,
+                    cx,
+                );
+                return;
             } else if connecting {
                 self.ready_notice(window, cx);
                 return;
@@ -280,6 +307,7 @@ impl Library {
         let cancel_focus = cx.focus_handle();
         let initial = cancel_focus.clone();
         let details_focus = cx.focus_handle().tab_stop(true);
+        let confirm_focus = cx.focus_handle().tab_stop(true);
         let scroll = gpui_kit::ScrollHandle::new();
         let owner = cx.weak_entity();
         let dialog = window.open_dialog(cx, move |dialog, window, cx| {
@@ -295,6 +323,7 @@ impl Library {
                     window.close_dialog(cx);
                 });
             let mut footer = sheet_footer().child(cancel_button);
+            let mut dialog = dialog;
             let mut details = div()
                 .id("change-details")
                 .map(|el| prompt::keyboard_scroll(el, &scroll))
@@ -322,20 +351,65 @@ impl Library {
                     ),
                     Intent::Grant => ("Allow automatic deletion", true),
                     Intent::Replace(_) => ("Replace organization", true),
+                    Intent::ChooseFolder(_) => ("Choose folder", false),
                     Intent::Export(..) => (if p.name_conflict { "Keep both" } else { "Export GPX" }, false),
                 };
+                let activate = move |window: &mut Window, cx: &mut App| {
+                    if !submit.read(cx).pending.as_ref().is_some_and(|p| p.id == id) {
+                        return;
+                    }
+                    if let Intent::ChooseFolder(ids) | Intent::Export(ids, _) = &request {
+                        let valid = owner.update(cx, |v, _| {
+                            ids.len() == v.selection.ids().len()
+                                && ids.iter().all(|id| v.selection.ids().contains(id))
+                        }).unwrap_or(false);
+                        if !valid {
+                            submit.update(cx, |c, cx| {
+                                c.cancel(id, cx);
+                                c.error = Some("Selection changed. Preview the GPX files again.".into());
+                            });
+                            window.close_dialog(cx);
+                            return;
+                        }
+                        if matches!(request, Intent::ChooseFolder(_)) {
+                            let choosing = submit.update(cx, |c, _| c.choose_folder(id));
+                            window.close_dialog(cx);
+                            if choosing {
+                                let _ = owner.update(cx, |v, cx| {
+                                    v.ops.dialog = None;
+                                    v.pick_export(ids.clone(), id, window, cx);
+                                });
+                            }
+                            return;
+                        }
+                    }
+                    let _ = owner.update(cx, |v, _| v.ops.submitted = Some(request.clone()));
+                    submit.update(cx, |c, cx| c.confirm(id, cx));
+                    window.close_dialog(cx);
+                };
+                // Dialog consumes Enter before Button. Never submit from Cancel or the details.
+                let enter = activate.clone();
+                let focused = confirm_focus.clone();
+                let cancel = cancel_focus.clone();
+                let dismiss = controller.clone();
+                dialog = dialog.on_ok(move |_, window, cx| {
+                    if cancel.is_focused(window) {
+                        dismiss.update(cx, |c, cx| c.cancel(id, cx));
+                        window.close_dialog(cx);
+                        return false;
+                    }
+                    if focused.is_focused(window) {
+                        enter(window, cx);
+                    }
+                    false // activate owns closing, including the folder-picker transition
+                });
                 footer = footer.child(
                     Button::new("confirm-change")
+                        .track_focus(&confirm_focus)
                         .main_action()
                         .when(danger, |b| b.danger().px(px(25.)))
                         .label(action)
-                        .on_click(move |_, window, cx| {
-                            if submit.read(cx).pending.as_ref().is_some_and(|p| p.id == id) {
-                                let _ = owner.update(cx, |v, _| v.ops.submitted = Some(request.clone()));
-                                submit.update(cx, |c, cx| c.confirm(id, cx));
-                            }
-                            window.close_dialog(cx);
-                        }),
+                        .on_click(move |_, window, cx| activate(window, cx)),
                 );
                 let warning = match p.intent {
                     Intent::Remove { .. } => Some("Permanent removal"),

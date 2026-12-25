@@ -5,6 +5,38 @@ use std::{path::Path, sync::mpsc, time::Duration};
 
 const LAKESIDE: &str = "997";
 
+#[test]
+fn disclosures_match_models_and_reverse_geocoder_limits() {
+    let app = Desktop::open_fixture("standard").unwrap();
+    app.connect(None, String::new(), String::new()).unwrap();
+    let mut s = app.snapshot().unwrap().unwrap();
+    s.synthetic = false;
+    s.preferences.model = "editor-model".into();
+    s.preferences.analyst = "analyst-model".into();
+    s.preferences.geocoder = "https://nominatim.openstreetmap.org/reverse".into();
+    for (manual, count, allowed) in [
+        (true, 5, true),
+        (true, 6, false),
+        (false, 1, false),
+        (false, 0, false),
+    ] {
+        let text = disclosure(&s, [true, false, false], manual, count);
+        assert!(
+            text.contains("editor-model")
+                && text.contains("analyst-model")
+                && text.contains("unavailable")
+        );
+        assert_eq!(text.contains(&s.preferences.geocoder), allowed);
+        assert!(!disclosure(&s, [false; 3], manual, count).contains("model"));
+    }
+    s.preferences.analyst = s.preferences.model.clone();
+    s.preferences.geocoder = "https://example.org/reverse".into();
+    s.preferences.private_points = true;
+    let daily = disclosure(&s, [true; 3], false, 0);
+    assert_eq!(daily.matches("editor-model").count(), 1);
+    assert!(daily.contains("may be included"));
+}
+
 fn ready(cx: &mut TestAppContext) -> Entity<Controller> {
     let controller = cx.new(|cx| Controller::for_fixture("standard", cx));
     let idle = cx.read(|cx| {

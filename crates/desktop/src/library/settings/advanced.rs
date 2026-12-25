@@ -2,6 +2,23 @@ use super::{Home, Preferences, Snapshot};
 use crate::library::*;
 use routesmith_domain::library::fold;
 
+fn daily_policy(fields: [bool; 3], deletion: bool) -> String {
+    let mut lines = ["Titles", "Descriptions", "Stops"]
+        .into_iter()
+        .zip(fields)
+        .map(|(name, on)| format!("{name}: {}", if on { "automatic" } else { "off" }))
+        .collect::<Vec<_>>();
+    lines.push(
+        if deletion {
+            "Older exact copies can be permanently deleted."
+        } else {
+            "Automatic deletion is off."
+        }
+        .into(),
+    );
+    lines.join("\n")
+}
+
 fn home(value: &str, radius: u8) -> Result<Option<Home>, String> {
     let value = value.trim();
     if value.is_empty() {
@@ -169,10 +186,16 @@ impl Library {
     ) -> impl IntoElement {
         use super::controls::{compact_row, section};
         let path = s.data.clone();
-        let size = if s.bytes < 1_000_000 {
-            format!("{} kB", s.bytes / 1000)
-        } else {
-            format!("{:.1} MB", s.bytes as f64 / 1e6)
+        let service = self.controller.read(cx);
+        let bytes = service
+            .cache_bytes
+            .as_ref()
+            .map_or(Some(s.bytes), |n| n.as_ref().ok().copied());
+        let size = match bytes {
+            _ if service.measuring_cache.is_some() => "Checking downloads…".into(),
+            None => "Size unavailable".into(),
+            Some(n) if n < 1_000_000 => format!("{} kB", n / 1000),
+            Some(n) => format!("{:.1} MB", n as f64 / 1e6),
         };
         div()
             .child(div().flex().items_center().justify_between().child(section("On this device")).child(self.backup_buttons(disabled, cx)))
@@ -184,9 +207,10 @@ impl Library {
             .child(compact_row(
                 "Downloaded data",
                 format!("{size} · Cached GPX files, route data and street maps for all accounts on this device."),
-                Button::new("clear-cache").inline_action().tooltip(s.cache.clone()).label("Clear downloads").disabled(disabled || s.bytes == 0).on_click(cx.listener(move |v, _, w, cx| {
+                Button::new("clear-cache").inline_action().tooltip(s.cache.clone()).label("Clear downloads").disabled(disabled || service.measuring_cache.is_some() || bytes.unwrap_or_default() == 0).on_click(cx.listener(move |v, _, w, cx| {
                     let Some(current) = v.controller.read(cx).snapshot() else { return };
-                    let version = (current.account.clone(), current.version.clone(), current.bytes);
+                    let Some(reviewed) = bytes else {return};
+                    let version = (current.account.clone(), current.version.clone(), reviewed);
                     let focus = cx.focus_handle();
                     let initial = focus.clone();
                     v.notice(
@@ -194,7 +218,7 @@ impl Library {
                         format!("Clear {size} of downloads?"),
                         |_| {
                             div()
-                                .child("Remove cached GPX files and route data for all accounts. Refresh to download them again from Komoot.")
+                                .child("Remove cached GPX files, route data and street maps for all accounts. Refresh to download them again from Komoot.")
                                 .child(style::detail_line("What stays", "Your routes in Komoot, folders, tags, favorites, logins, permissions, preferences, History and backups are kept."))
                         },
                         move |cx| {
@@ -202,12 +226,13 @@ impl Library {
                             sheet_footer().child(Button::new("cancel").track_focus(&focus).secondary_action().label("Cancel").on_click(|_, w, cx| w.close_dialog(cx))).child(Button::new("submit").main_action().label("Clear downloads").on_click(cx.listener(move |v, _, w, cx| {
                                 w.close_dialog(cx);
                                 v.controller.update(cx, |c, cx| {
-                                    if c.busy || c.revoking || c.snapshot().is_none_or(|s| s.account != version.0 || s.version != version.1 || s.bytes != version.2) {
+                                    if c.busy || c.revoking || c.measuring_cache.is_some() || c.snapshot().is_none_or(|s| s.account != version.0 || s.version != version.1 || c.cache_bytes.as_ref().map_or(Some(s.bytes), |n| n.as_ref().ok().copied()) != Some(version.2)) {
                                         c.error = Some("Downloads changed. Review the current size and try again.".into());
                                         cx.notify();
                                         return;
                                     }
-                                    c.write(cx, |d, s| d.clear(s))
+                                    c.tiles.stop_online(cx);
+                                    c.write(cx, move |d, s| d.clear_reviewed(s,reviewed))
                                 })
                             })))
                         },
@@ -230,7 +255,7 @@ impl Library {
                 let p = &v.controller.read(cx).snapshot().unwrap().preferences;
                 v.prompt(
                     Prompt { title: "Analyst and pricing", action: "Save overrides", danger: false },
-                    "Optional title analyst and USD rates per million tokens. Leave overrides blank to use provider defaults. Changing the analyst can pause daily sync.",
+                    "Optional title analyst and USD rates per million tokens. Blank rates make estimates unavailable for that model. Enter 0 only for a free rate. Changing the analyst can pause daily sync.",
                     [
                         ("Title analyst", p.analyst.clone(), false),
                         ("Input rate", rate_text(p.input_rate), false),
@@ -322,6 +347,8 @@ impl Library {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let schedule = &s.schedule;
+        let service = self.controller.read(cx);
+        let checking = service.daily_pending || service.busy;
         let time = &s.preferences.time;
         let mut controls = div().flex().items_center().flex_wrap().gap(px(8.)).child(
             Button::new("time")
@@ -357,6 +384,7 @@ impl Library {
                 .on_click(cx.listener(|v, _, w, cx| {
                     let controller = v.controller.clone();
                     let actions = controller.clone();
+                    controller.update(cx, Controller::inspect_daily);
                     let checked = std::rc::Rc::new(std::cell::Cell::new(false));
                     let refresh = checked.clone();
                     let Some(s) = controller.read(cx).snapshot() else { return };
@@ -370,11 +398,11 @@ impl Library {
                             let p = &s.preferences;
                             let activity = format!(
                                 "{} local time · {} · {}", p.time,
-                                schedule.next.as_deref().map_or_else(|| "No next run".into(), |next| format!("Next {next}")),
+                                schedule.next.as_deref().filter(|_| !service.busy && !service.daily_pending && service.error.is_none()).map_or_else(|| "No next run".into(), |next| format!("Next {next}")),
                                 schedule.latest.as_deref().map_or_else(|| "No recent run".into(), |last| format!("Last {last}"))
                             );
-                            let registration = service.error.as_deref().filter(|_| checked.get()).unwrap_or(if service.busy {
-                                "Checking this Mac"
+                            let registration = service.error.as_deref().filter(|_| checked.get()).unwrap_or(if service.busy || service.daily_pending {
+                                "Checking this device"
                             } else {
                                 &schedule.message
                             });
@@ -384,12 +412,12 @@ impl Library {
                                 "Off. Enabling daily sync does not grant deletion permission."
                             };
                             let provider = if p.titles {
-                                format!("{} · {}. Requests may incur charges.", p.ai, p.model)
+                                format!("{} · {}. Requests may incur charges.", p.ai, p.ai_models())
                             } else {
                                 "Titles are off. Daily sync won’t make AI requests.".into()
                             };
                             div()
-                                .child("Daily sync checks all active routes, including private rides, and applies enabled edits without review. Library filters don’t apply. Your Mac must be on and signed in.")
+                                .child("Daily sync checks all active routes, including private rides, and applies enabled edits without review. Library filters don’t apply. This device must be on and signed in.")
                                 .child(style::detail_line("Device registration", registration.to_owned())
                                     .id("schedule-state").test_support().role(gpui_kit::Role::Status).aria_label(registration.to_owned()))
                                 .child(style::detail_line("AI provider", provider))
@@ -434,25 +462,20 @@ impl Library {
                 Button::new(label)
                     .inline_action()
                     .label(label)
-                    .disabled(disabled || (enable && !schedule.available))
+                    .disabled(disabled || checking || (enable && !schedule.available))
                     .on_click(cx.listener(move |v, _, w, cx| {
                         let service = v.controller.read(cx);
                         let s = service.snapshot().unwrap();
                         let detail = if enable {
                             let fields = [s.preferences.titles, s.preferences.descriptions, s.preferences.stops];
-                            let edits = if fields.contains(&true) {
-                                "Enabled edits will be saved without review."
-                            } else {
-                                "Titles, descriptions and stops will stay unchanged."
-                            };
                             format!(
-                                "At {} local time, Routesmith will check all active routes, including private rides, even when the app is closed. {edits} {}{}",
-                                s.preferences.time,
-                                if service.deletion_enabled() { "Older exact copies can be permanently deleted." } else { "Automatic deletion is off." },
-                                crate::controller::disclosure(s, fields)
+                                "Account {} · {} local time on this device. Routesmith checks all active routes, including private rides, even when the app is closed. Automatic edits are saved without review.\n\n{}\n{}",
+                                s.account, s.preferences.time,
+                                daily_policy(fields, service.deletion_enabled()),
+                                crate::controller::disclosure(s, fields, false, 0)
                             )
                         } else {
-                            "Stop scheduled updates on this Mac. Your saved time and deletion permission stay unchanged.".into()
+                            "Stop scheduled updates on this device. Your saved time and deletion permission stay unchanged.".into()
                         };
                         v.prompt(Prompt { title: label, action: label, danger: false }, detail, [], w, cx, move |v, [], cx| {
                             v.controller.update(cx, |c, cx| c.write(cx, move |d, s| d.schedule(s, enable)));
@@ -469,7 +492,11 @@ impl Library {
         } else {
             "Off · Applies saved edits to all active routes without review.".to_owned()
         };
-        if let Some(next) = &schedule.next {
+        if checking {
+            detail = "Checking daily sync on this device…".into();
+        } else if service.error.is_some() {
+            detail = "Check daily sync status before continuing.".into();
+        } else if let Some(next) = &schedule.next {
             detail.push_str(&format!(" · Next {next}"));
         }
         if let Some(last) = &schedule.latest {
@@ -478,6 +505,23 @@ impl Library {
         div()
             .child(details)
             .child(super::controls::compact_row("Daily sync", detail, controls))
+    }
+}
+
+#[test]
+fn category_combinations_are_independent_of_permanent_deletion() {
+    for mask in 0..8 {
+        let fields = [mask & 1 != 0, mask & 2 != 0, mask & 4 != 0];
+        for deletion in [false, true] {
+            let text = daily_policy(fields, deletion);
+            for (name, on) in ["Titles", "Descriptions", "Stops"].into_iter().zip(fields) {
+                assert!(
+                    text.contains(&format!("{name}: {}", if on { "automatic" } else { "off" }))
+                );
+            }
+            assert_eq!(text.contains("permanently deleted"), deletion);
+            assert_eq!(text.contains("deletion is off"), !deletion);
+        }
     }
 }
 

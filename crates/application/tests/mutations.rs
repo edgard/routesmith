@@ -1206,7 +1206,15 @@ fn review_only_issues_approved_fields_once_and_restores_them_separately() -> Tes
         false,
     )?;
     app.confirm(&scope(&partial), &rest.token, None)?;
-    let final_state = state(&app);
+    let final_state = state(&app.reopen());
+    let source = final_state.history.iter().find(|r| r.id == run).unwrap();
+    assert_eq!(source.changes.len(), 3);
+    assert!(
+        source
+            .changes
+            .iter()
+            .all(|c| c.status == "restored" && !c.restorable)
+    );
     let restored = route(&final_state, id);
     assert_eq!(restored.stops, before.stops);
     assert_eq!(restored.description, before.description);
