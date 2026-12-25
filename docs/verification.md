@@ -13,7 +13,7 @@ Run `make setup`, `make check`, then `make verify-mac` in an existing unlocked A
 - Check both the connected executable and the worker for unintended test features. Inspect signatures, architecture, minimum OS, dependencies and the bundle contents.
 - Exercise a fresh home, saved Library, restricted profile, damaged records and repeated launch. Reopen interrupted operations after each journal checkpoint and verify that no request is replayed.
 - Test unavailable storage, a missing session, a restricted item and dummy credentials in a disposable Keychain. Verify the default and sole search entry belong to the temporary home. Verify Preview cannot see the connected profile.
-- Check keyboard navigation, focus, cancellation, visible counts, native window controls, marked text and momentum scrolling. Check nine layouts at three window sizes, two unit systems and two text sizes.
+- Check keyboard navigation, focus, cancellation, visible counts, native window controls, marked text and momentum scrolling. Check ten scenes at three window sizes, two unit systems and two text sizes.
 - Use a dedicated temporary directory for the workflow, layout and benchmark drivers. On this Mac the preview can leave synthetic profile databases behind after exit. Remove only the disposable run directory once the drivers have exited and the evidence is saved.
 - Run `make benchmark` last. [Measurement details](../crates/desktop/bench/README.md) explain the traces and replay. Network latency and live providers are outside this score.
 

@@ -1,21 +1,23 @@
-installation
-native e86f554927cc29404a89cf485426ae248f45fca4e61dfb7ef96f56043ac986de {'routesmith-native': '481218de9617aaa3ffb0407a2f8ab7e34efac38b8bf22678acb7f7acd4b467ac', 'routesmith-worker': 'e97f1819131cb489a5ef7813fb473282ee5e741d45f3b5870735373f30b32061'}
-Verified worker handoff, stale registration refusal and no window or database
+Signed arm64 preview, macOS 14.0, 21 system dependencies
+Executable SHA-256 6c496c67a00a62e34f3d1689275c08ec4273ca411f54d8d0b02c7a651d282b23
+Archive SHA-256 78b41fff9b53f67205b4a0b4e774e1c3ea45a506c43dfe99f9442adcef7003ba 16932489 bytes
+Stable window, temporary SQLite store, no unexpected open files, sockets or children
+Stable window, temporary SQLite store, no unexpected open files, sockets or children
+Removed extracted app and temporary profiles.
 Found Connect Komoot
-Repeated launches restored one original window
-Concurrent relaunch acquired the same profile exactly once after exit
 Found All routes, 9
 Found All routes, 9
-saved unchanged
 Found Retry
-locked unchanged
 Found Retry
-damaged unchanged
 Found All routes, 9
 Verified map header and expanded fallback, shared opt-out and return
-
-vault
-Installed 1.1.0 e86f554927cc29404a89cf485426ae248f45fca4e61dfb7ef96f56043ac986de
+native 2d371d0ac82f4db47974a2dc7cd4948d512d8da5e41aff2eae21f4f9c29f7e3d {'routesmith-native': 'bb0d0166d27ea3a244988e94af08072f415b45ce966d371d2643eb9bea6f21bc', 'routesmith-worker': '4f60b3712884098161161a92930e6675dda3c38c2abd6cc648dfe5a6a39c0236'}
+Verified worker handoff, stale registration refusal and no window or database
+Repeated launches restored one original window
+Concurrent relaunch acquired the same profile exactly once after exit
+saved unchanged
+locked unchanged
+damaged unchanged
 Found All routes, 9
 Unavailable vault reported
 Inspected and cancelled Edit provider
@@ -30,10 +32,11 @@ Verified credential operation remove
 Verified credential operation absent
 Missing session distinguished from restricted access
 Restricted credential returned to Connections without a system prompt
+Installed 1.2.0 2d371d0ac82f4db47974a2dc7cd4948d512d8da5e41aff2eae21f4f9c29f7e3d
 Only temporary refresh progress changed
 Verified native save, Preview isolation, native restart, removal and cleanup
+    Finished `release` profile [optimized] target(s) in 0.13s
 
-reopen
 running 1 test
 Found Refresh
 Found Refresh
@@ -44,10 +47,12 @@ Verified native Refresh
 Verified native Favorite Lakeside gravel
 test desktop_reopen_preserves_the_profile_and_one_registration_without_replaying_work ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.08s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s
 
-recovery
-running 11 tests
+    Finished `release` profile [optimized] target(s) in 0.10s
+
+running 12 tests
+test recovery::authority::all_active_update_is_closed_over_displayed_inventory ... ok
 test recovery::authority::cancel_reopen_replacement_and_external_changes_never_authorize_a_send ... ok
 test recovery::authority::double_submit_during_edit_and_restore_consumes_each_token_once ... ok
 test recovery::authority::plans_enforce_the_confirmed_operation_and_selected_ids ... ok
@@ -72,19 +77,19 @@ Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-before original run 207ac9b9-d06d-43f6-b7c8-6edf97ca249e, unchanged, dispatches 0
+before original run c0f7665e-10da-491e-aca1-ea05e8782002, unchanged, dispatches 0
 Interrupted accepted
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-accepted original run 2464b3dd-0c99-4d91-b4ed-927166756718, completed, dispatches 1
+accepted original run 98acedfa-e4dd-4601-8ba2-c15edec010ef, completed, dispatches 1
 Interrupted verified
 Found Refresh
 Found Refresh
 Verified native Refresh
 Verified native Refresh
-verified original run 8ac9fcd0-bb13-499f-ab8f-523674231fd3, completed, dispatches 1
+verified original run eee1639d-c8ce-422e-9041-de5fbaa2118e, completed, dispatches 1
 ok
 test recovery::process::interrupted_restore_keeps_the_source_link_and_protected_title ... Interrupted restore
 Found Refresh
@@ -93,14 +98,28 @@ Verified native Refresh
 Verified native Refresh
 ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 16.74s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 84 filtered out; finished in 17.96s
 
-upgrade
-Installed 1.0.0 46a55db3bfdd37a34d837ab6441273bef1fcf674e87364decba23aed5a6d7dd4
+   Compiling ring v0.17.14
+   Compiling libsqlite3-sys v0.39.1
+   Compiling rustls v0.23.49
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.11
+   Compiling reqwest v0.12.28
+   Compiling rusqlite v0.41.1
+    Finished `release` profile [optimized] target(s) in 28.85s
+
+
+Published v1.1.0 Apple silicon ZIP: signed manifest verified with cosign, release workflow on master at 574d35c511c71a4a0477cd8ac777692f8d24cbe3.
+native 2d371d0ac82f4db47974a2dc7cd4948d512d8da5e41aff2eae21f4f9c29f7e3d {'routesmith-native': 'bb0d0166d27ea3a244988e94af08072f415b45ce966d371d2643eb9bea6f21bc', 'routesmith-worker': '4f60b3712884098161161a92930e6675dda3c38c2abd6cc648dfe5a6a39c0236'}
+Installed 1.2.0 2d371d0ac82f4db47974a2dc7cd4948d512d8da5e41aff2eae21f4f9c29f7e3d
+Routesmith_1.1.0_arm64.zip: OK
+Installed 1.1.0 7a174bf5e4fe9bb0e2a7e100e6ac3b240dcc9bca0b8d57496ed3f91adf5a3e65
 Found All routes, 9
 Found Refresh
 Verified native Refresh
-Installed 1.1.0 47e0b5781bfd612edbd3a0c9fe08262f102f3a0b5ecfe58dbd4298f3c394b0bb
+Installed 1.2.0 2d371d0ac82f4db47974a2dc7cd4948d512d8da5e41aff2eae21f4f9c29f7e3d
 Verified worker handoff, stale registration refusal and no window or database
 Found Unfavorite Lakeside gravel
 Verified native Unfavorite Lakeside gravel
@@ -124,6 +143,3 @@ Missing session distinguished from restricted access
 Restricted credential returned to Connections without a system prompt
 Only temporary refresh progress changed
 Verified native save, Preview isolation, native restart, removal and cleanup
-
-Final local package 47e0b5781bfd612edbd3a0c9fe08262f102f3a0b5ecfe58dbd4298f3c394b0bb
-All eight files and their modes match the installed test bundle. Verified the extracted signature and ZIP checksum.
