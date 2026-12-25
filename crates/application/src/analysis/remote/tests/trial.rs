@@ -66,9 +66,9 @@ fn urban_trial() {
                 .unwrap()
             };
             let km = (r.distance * 10.).round() / 10.;
-            let Discovery { points, preserve } = if matches!(mode.as_str(), "maps" | "fallback")
-                && !path("map").exists()
-            {
+            let Discovery {
+                points, preserve, ..
+            } = if matches!(mode.as_str(), "maps" | "fallback") && !path("map").exists() {
                 let (provider, endpoint) = if mode == "fallback" {
                     assert!(prefs.nextgis);
                     if fallback.is_none() {

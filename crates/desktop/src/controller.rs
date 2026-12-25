@@ -2,6 +2,8 @@
 //! foreground thread. The engine and the index only receive owned Rust data.
 
 mod actions;
+mod credentials;
+pub(crate) use credentials::CredentialState;
 mod maps;
 mod observer;
 
@@ -19,11 +21,12 @@ type Publication = (Arc<Desktop>, Option<Arc<LibraryIndex>>);
 enum Outcome {
     Snapshot,
     Notice(String),
-    AiCredential {
+    Credentials(routesmith_application::CredentialReport),
+    Credential {
         account: String,
         endpoint: String,
-        present: bool,
-        message: String,
+        service: &'static str,
+        access: Result<bool, String>,
     },
     Bulk(String),
     Export(String, Vec<routesmith_application::export::Outcome>),
@@ -178,7 +181,7 @@ pub(crate) struct Controller {
     pub(crate) index: Option<Arc<LibraryIndex>>,
     pub(crate) busy: bool,
     pub(crate) notice: Option<String>,
-    ai_credential: Option<(String, String, bool)>,
+    credentials: credentials::Access,
     pub(crate) selection_effect: SelectionEffect,
     pub(crate) export_report: Option<ExportReport>,
     pub(crate) undo: Option<LocalChange>,
@@ -260,7 +263,7 @@ impl Controller {
             index: None,
             busy: false,
             notice: None,
-            ai_credential: None,
+            credentials: Default::default(),
             selection_effect: SelectionEffect::Reconcile,
             export_report: None,
             undo: None,
@@ -477,19 +480,14 @@ impl Controller {
     }
 
     pub(crate) fn remember_ai(&mut self, present: bool) {
-        self.ai_credential = self
-            .snapshot()
-            .map(|s| (s.account.clone(), s.preferences.ai.clone(), present));
+        if let Some(s) = self.snapshot().cloned() {
+            self.credentials.set(&s, "ai", Ok(present));
+        }
     }
 
     pub(crate) fn needs_ai_key(&self) -> bool {
-        self.snapshot().is_some_and(|s| {
-            self.ai_credential
-                .as_ref()
-                .is_some_and(|(account, endpoint, present)| {
-                    account == &s.account && (!present || endpoint != &s.preferences.ai)
-                })
-        })
+        self.snapshot()
+            .is_some_and(|s| self.credentials.needs_ai_key(s))
     }
 
     pub(crate) fn provider(
@@ -504,40 +502,19 @@ impl Controller {
         };
         let current = scope(snapshot);
         let endpoint = snapshot.preferences.ai.clone();
+        if self.busy || self.revoking {
+            return;
+        }
+        self.credentials.begin(provider);
         self.command(cx, move |_| {
-            let name = match provider {
-                "komoot" => "Komoot",
-                "ai" => "AI",
-                _ => "NextGIS",
-            };
-            let present = match desktop.provider(&current, provider, change, key) {
-                Ok(value) => value,
-                Err(message) if provider == "ai" => {
-                    return Ok((
-                        desktop,
-                        Outcome::AiCredential {
-                            account: current.account,
-                            endpoint,
-                            present: false,
-                            message: format!("AI · {message}"),
-                        },
-                    ));
-                }
-                Err(message) => return Err(format!("{name} · {message}")),
-            };
-            let status = if present { "saved" } else { "not set" };
-            let message = format!("{name} credential {status}");
+            let access = desktop.provider(&current, provider, change, key);
             Ok((
                 desktop,
-                if provider == "ai" {
-                    Outcome::AiCredential {
-                        account: current.account,
-                        endpoint,
-                        present,
-                        message,
-                    }
-                } else {
-                    Outcome::Notice(message)
+                Outcome::Credential {
+                    account: current.account,
+                    endpoint,
+                    service: provider,
+                    access,
                 },
             ))
         });
@@ -740,12 +717,13 @@ impl Controller {
                 if generation == this.generation && matches!(outcome, Outcome::Session(_)) {
                     this.index = None;
                     this.export_report = None;
-                    this.ai_credential = None;
+                    this.credentials = Default::default();
                     this.withdrawn_revision = None;
                     this.awaiting_run = None;
                 }
                 if this.publish(generation, result) {
                     this.reconcile_outcome(outcome, previous.map(|p| p.0));
+                    this.check_profile_access(cx);
                     if this.error.is_some() && this.index.is_some() {
                         this.measure_cache(cx);
                     }
@@ -802,7 +780,7 @@ impl Controller {
         match result {
             Err(Failure::AccountChanged) => {
                 self.export_report = None;
-                self.ai_credential = None;
+                self.credentials = Default::default();
                 self.index = None;
                 self.desktop = None;
                 self.withdrawn_revision = None;

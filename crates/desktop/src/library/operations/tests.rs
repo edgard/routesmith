@@ -829,7 +829,10 @@ fn changed_selection_cannot_confirm_the_open_update(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn successive_results_replace_the_receipt_not_recovery_or_attention(cx: &mut TestAppContext) {
     let p = Preview::open(1024., 720., cx);
-    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        set_text_scale(1.5, cx);
+    });
     let controller = cx.read(|cx| p.view.read(cx).controller.clone());
     let mut s = snapshot(&p, cx);
     for (id, status) in [
@@ -866,10 +869,22 @@ fn successive_results_replace_the_receipt_not_recovery_or_attention(cx: &mut Tes
         p.check(cx, |w, _| {
             assert_eq!(w.try_find("result-status").is_some(), id != "pending");
             assert!(w.try_find("sheet-heading").is_none());
+            if id == "clean" {
+                let earlier = w.find("attention-results").bounds();
+                assert!(w.find("result-history").bounds().right() <= earlier.left());
+                assert!(earlier.right() <= w.find("result-strip").bounds().right());
+                assert!(
+                    w.find("result-strip").bounds().bottom() <= w.find("footer").bounds().top()
+                );
+            }
             if matches!(id, "clean" | "pending") {
                 assert_eq!(
                     w.find("attention-results").label(),
-                    Some("Needs attention · 2")
+                    Some(if id == "clean" {
+                        "2 earlier runs need attention"
+                    } else {
+                        "2 runs need attention"
+                    })
                 );
             }
         });

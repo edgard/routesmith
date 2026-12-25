@@ -118,6 +118,7 @@ if ["vault", "street-map"].contains(args[3]) {
                                        ("Advanced", "Service addresses", "Allow and save"),
                                        ("Connect", "Connect NextGIS", "Save credential")] {
             press(page)
+            if page == "Configure" { press("Advanced") }
             press(button)
             _ = waitFor(submit)
             press("Cancel")

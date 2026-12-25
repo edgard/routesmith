@@ -30,6 +30,7 @@ impl Source for Fixture {
         }
         Ok(Response {
             deferred: self.deferred,
+            stop_gap: None,
             title_gap: self.deferred[0].then(|| "Title · Final review scored 72/100 (minimum 80). Too generic to distinguish this route.".into()),
             suggestion: Suggestion {
                 title: Some("New proposal".into()),
@@ -158,6 +159,32 @@ fn idle_expiry_rejects_an_open_approval_without_analysis() {
         .unwrap();
     assert_ne!(fresh.token, plan.token);
     app.cancel(&fresh.token);
+}
+
+#[test]
+fn legacy_stop_evidence_requires_planner_preflight_without_expiring_text() {
+    let (_, s) = library();
+    let r = &s.inventory.routes[0];
+    let mut entry = Assessment {
+        checked: [Some(10); 3],
+        stop_preflight: true,
+        ..Default::default()
+    };
+    entry.proposed.waypoint = Some(r.stops[0].clone());
+    entry.proposed.stop = Some(r.stops[0].name.clone());
+    entry.proposed.description = Some("Retain this note".into());
+    assert!(!entry.due(11, 2));
+    let mut old = serde_json::to_value(entry).unwrap();
+    old.as_object_mut().unwrap().remove("stop_preflight");
+    let mut old: Assessment = serde_json::from_value(old).unwrap();
+    assert!(old.due(11, 2));
+    assert!(!old.due(11, 0) && !old.due(11, 1));
+    old.invalidate(2);
+    assert!(old.proposed.waypoint.is_none() && old.proposed.stop.is_none());
+    assert_eq!(
+        old.proposed.description.as_deref(),
+        Some("Retain this note")
+    );
 }
 
 #[test]

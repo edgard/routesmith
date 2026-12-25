@@ -225,6 +225,9 @@ pub struct Run {
     pub uncertain_request: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partial_cost: Option<f64>,
+    /// A model actually used in this run lacked a configured rate at request time.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing_rates: bool,
     pub cost: Option<f64>,
     pub gaps: std::collections::BTreeMap<String, Vec<String>>,
     pub deferred: usize,

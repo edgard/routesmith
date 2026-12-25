@@ -89,6 +89,10 @@ fn run_title(run: &Run) -> String {
 pub(super) fn estimated_cost(run: &Run) -> String {
     match run.cost {
         Some(cost) => format!("${cost:.4}"),
+        None if run.missing_rates => match run.partial_cost {
+            Some(amount) => format!("Rates missing · ${amount:.4} partial"),
+            None => "Unavailable · rates missing".into(),
+        },
         None if run.partial_cost.is_some() => {
             format!("Unavailable · ${:.4} partial", run.partial_cost.unwrap())
         }
@@ -272,11 +276,14 @@ impl Library {
             run.proposed,
             run.deferred
         );
-        let tokens = format!(
+        let mut tokens = format!(
             "{} · {}",
             counted(run.input_tokens, "input token"),
             counted(run.output_tokens, "output token")
         );
+        if run.missing_rates {
+            tokens.push_str("\nThis run lacked AI prices. For future estimates, set input and output rates in Connections → AI → Advanced → Analyst and pricing.");
+        }
         let account = snapshot.account.clone();
         let source = snapshot.clone();
         let detail_id = id.clone();
@@ -1065,6 +1072,11 @@ fn restored_fields_and_unpriced_requests_are_distinct() {
     run.requests = 1;
     assert_eq!(field_status(&run, "applied"), "applied");
     assert_eq!(estimated_cost(&run), "Unavailable");
+    run.missing_rates = true;
+    assert_eq!(estimated_cost(&run), "Unavailable · rates missing");
+    run.partial_cost = Some(0.25);
+    assert_eq!(estimated_cost(&run), "Rates missing · $0.2500 partial");
+    run.missing_rates = false;
     for (cost, partial, label) in [
         (Some(0.), None, "$0.0000"),
         (None, Some(0.25), "Unavailable · $0.2500 partial"),

@@ -24,6 +24,8 @@ const AI_ERROR: &str =
 const KEY: &str = "Set up an AI key for this destination in Connections before analyzing titles.";
 const CANCEL: &str = "Stopped before the next provider request.";
 const NODE_LIMIT: usize = 65;
+const STOP_NODE_LIMIT: usize = 256;
+const VERIFY_LIMIT: usize = 40;
 const CELL_LIMIT: usize = 12;
 const SAMPLES: usize = 6;
 const SHORT_KM: f64 = 30.;
@@ -307,7 +309,12 @@ fn local_cells(r: &Route) -> BTreeSet<(i32, i32)> {
     cells
 }
 
+#[cfg(test)]
 fn query(r: &Route, titles: bool) -> String {
+    map_query(r, titles, false)
+}
+
+fn map_query(r: &Route, titles: bool, stops: bool) -> String {
     let mut out = "[out:json][timeout:18];(".to_owned();
     let mut regions = String::new();
     let limit = cell_limit(r);
@@ -363,7 +370,12 @@ fn query(r: &Route, titles: bool) -> String {
             );
         }
     }
-    out += &format!(");out body {NODE_LIMIT};{regions}");
+    if stops {
+        // Count the same union before output, without sending more cells or track samples.
+        out += &format!(");out count;out body {STOP_NODE_LIMIT};{regions}");
+    } else {
+        out += &format!(");out body {NODE_LIMIT};{regions}");
+    }
     if titles && r.distance >= SHORT_KM {
         corridor::append(r, &mut out);
     }
@@ -436,11 +448,66 @@ fn map_point(node: &Value) -> Option<Point> {
 }
 
 struct Discovery {
+    capped: bool,
     points: Vec<(String, Place)>,
     preserve: bool,
 }
+#[cfg(test)]
 fn discover(r: &Route, value: &Value) -> Result<Discovery> {
+    map_results(r, value, false)
+}
+
+// The count covers only the leading node union, not the title-only region and
+// corridor sections. A short, duplicated or malformed response proves no visit.
+fn counted_nodes(elements: &[Value]) -> Result<(&[Value], bool)> {
+    let (count, rows) = elements.split_first().ok_or(UNAVAILABLE)?;
+    let tags = &count["tags"];
+    let total = tags["nodes"]
+        .as_str()
+        .and_then(|n| n.parse::<usize>().ok())
+        .ok_or(UNAVAILABLE)?;
+    if count["type"] != "count"
+        || tags["total"] != tags["nodes"]
+        || tags["ways"] != "0"
+        || tags["relations"] != "0"
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    let mut ids = BTreeSet::new();
+    let nodes = rows.iter().take_while(|v| v["type"] == "node");
+    for node in nodes {
+        let id = node["id"]
+            .as_u64()
+            .filter(|id| *id != 0)
+            .ok_or(UNAVAILABLE)?;
+        if ids.len() == STOP_NODE_LIMIT
+            || !ids.insert(id)
+            || map_point(node).is_none()
+            || !node["tags"]["name"].is_string()
+            || !node["tags"]["wikidata"].is_string()
+        {
+            return Err(UNAVAILABLE.into());
+        }
+    }
+    if ids.len() != total.min(STOP_NODE_LIMIT)
+        || rows[ids.len()..]
+            .iter()
+            .take_while(|v| v["type"] != "count")
+            .any(|v| v["type"] == "node")
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    Ok((rows, total > STOP_NODE_LIMIT))
+}
+
+fn map_results(r: &Route, value: &Value, stops: bool) -> Result<Discovery> {
     let elements = value["elements"].as_array().ok_or(UNAVAILABLE)?;
+    let (elements, truncated) = if stops {
+        counted_nodes(elements)?
+    } else {
+        (elements.as_slice(), false)
+    };
+    let node_limit = if stops { STOP_NODE_LIMIT } else { NODE_LIMIT };
     let (elements, groups) = corridor::split(r, elements)?;
     let short = r.distance < SHORT_KM;
     let start = r.segments.iter().flatten().next();
@@ -454,7 +521,7 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
         .map(|start| furthest(r, start));
     let region = |v: &Value| matches!(v["type"].as_str(), Some("way" | "relation" | "area"));
     let max_features = cell_limit(r) + if short { CELL_LIMIT } else { 0 };
-    if value.get("remark").is_some() || elements.len() > NODE_LIMIT + SAMPLES * (max_features + 1) {
+    if value.get("remark").is_some() || elements.len() > node_limit + SAMPLES * (max_features + 1) {
         return Err(UNAVAILABLE.into());
     }
     // Each count terminates one distinct map cell, including empty cells.
@@ -491,11 +558,11 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
             nodes += 1;
         }
     }
-    if nodes > NODE_LIMIT || section > SAMPLES {
+    if nodes > node_limit || section > SAMPLES {
         return Err(UNAVAILABLE.into());
     }
     // A capped sample can support verified names, but not an unambiguous stop.
-    let capped = nodes == NODE_LIMIT;
+    let capped = truncated || (!stops && nodes == NODE_LIMIT);
     let mut ranked = elements
         .iter()
         .filter_map(|node| {
@@ -579,6 +646,13 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Keep potential stops in proximity order. Capped samples cannot supply stops.
     let stops = ranked.partition_point(|(d, _, _)| !capped && *d <= evidence::VISIT_RADIUS_METRES);
+    // A dense cluster must not hide a competing stop beyond the Wikidata budget.
+    let capped = capped || stops > VERIFY_LIMIT;
+    if capped {
+        for (_, _, place) in &mut ranked {
+            place.point = None;
+        }
+    }
     let original = title_words(&r.title);
     ranked[stops..].sort_by_cached_key(|(_, _, p)| {
         (
@@ -604,15 +678,16 @@ fn discover(r: &Route, value: &Value) -> Result<Discovery> {
                 }
                 continue;
             }
-            if result.len() < 40 {
+            if result.len() < VERIFY_LIMIT {
                 regions.insert(key, result.len());
             }
         }
-        if result.len() < 40 {
+        if result.len() < VERIFY_LIMIT {
             result.push((id.into(), p));
         }
     }
     Ok(Discovery {
+        capped,
         points: result,
         preserve,
     })
@@ -656,7 +731,36 @@ fn local_label(place: &Place, entity: &Value, lang: &str, label: &str) -> bool {
             && name.split_whitespace().count() == stem.split_whitespace().count() + 1)
 }
 
+// Aliases can corroborate an exact map point name, never provide a new name
+// or broaden the set of facts sent for title generation.
+fn stop_alias(id: &str, place: &Place, entity: &Value) -> bool {
+    place.point.is_some()
+        && entity["id"] == id
+        && entity["type"] == "item"
+        && entity["aliases"].as_object().is_some_and(|aliases| {
+            aliases.iter().any(|(lang, items)| {
+                let label = &entity["labels"][lang];
+                label["language"] == *lang
+                    && label["value"]
+                        .as_str()
+                        .is_some_and(|s| !s.trim().is_empty())
+                    && items.as_array().is_some_and(|a| {
+                        a.iter()
+                            .any(|alias| alias["language"] == *lang && alias["value"] == place.name)
+                    })
+            })
+        })
+}
+
 fn verified_names(points: Vec<(String, Place)>, reply: &Value) -> Vec<Place> {
+    verified_places(points, reply, false)
+}
+
+fn verified_places(
+    points: Vec<(String, Place)>,
+    reply: &Value,
+    include_stop_aliases: bool,
+) -> Vec<Place> {
     points
         .into_iter()
         .filter_map(|(id, mut place)| {
@@ -680,7 +784,9 @@ fn verified_names(points: Vec<(String, Place)>, reply: &Value) -> Vec<Place> {
                 })
                 .map(|(lang, _)| lang.clone())
                 .collect();
-            (!place.languages.is_empty()).then_some(place)
+            (!place.languages.is_empty()
+                || (include_stop_aliases && stop_alias(&id, &place, entity)))
+            .then_some(place)
         })
         .collect()
 }
@@ -855,6 +961,24 @@ fn title_names(
     selected
 }
 
+const MAP_FAILED: &str = "Overpass lookup failed. Retry later.";
+const FALLBACK_ACCESS: &str = "Overpass failed. Check NextGIS access in Connections.";
+const FALLBACK_FAILED: &str = "Overpass and NextGIS lookups failed. Retry later.";
+const WIKI_FAILED: &str = "Wikidata verification failed. Retry later.";
+const CAPPED: &str =
+    "Map results reached the safety limit. No stop inferred from partial coverage.";
+const NO_VISIT: &str = "No mapped point matched a unique interior visit away from existing stops.";
+const UNVERIFIED: &str = "No eligible point had a matching Wikidata name.";
+const AMBIGUOUS: &str = "No distinct new stop could be placed unambiguously.";
+
+struct Lookup {
+    places: Vec<Place>,
+    waypoint: Option<Stop>,
+    fallback: bool,
+    preserve: bool,
+    stop_gap: &'static str,
+}
+
 fn candidate(r: &Route, places: &[Place]) -> Option<Stop> {
     let mut stops = places
         .iter()
@@ -867,9 +991,10 @@ fn candidate(r: &Route, places: &[Place]) -> Option<Stop> {
     stops
         .iter()
         .find(|p| {
-            !stops
-                .iter()
-                .any(|other| p != &other && other.lat == p.lat && other.lon == p.lon)
+            !r.stops.iter().any(|s| fold(&s.name) == fold(&p.name))
+                && !stops
+                    .iter()
+                    .any(|other| p != &other && other.lat == p.lat && other.lon == p.lon)
         })
         .cloned()
 }
@@ -1008,6 +1133,7 @@ fn charge(run: &mut Run, usage: &Value, p: &Preferences, analyst: bool) {
     run.input_tokens = run.input_tokens.saturating_add(input);
     run.output_tokens = run.output_tokens.saturating_add(output);
     let (Some(a), Some(b)) = p.ai_rates(analyst) else {
+        run.missing_rates = true;
         run.cost = None;
         return;
     };
@@ -1124,6 +1250,8 @@ pub(super) struct Remote<'a> {
     checkpoint: fn(&Writer<'_>, &str, &Run, bool) -> Result<()>,
     recording_failed: bool,
     fallback: fn(&str) -> Result<String>,
+    highlights: fn(&str, &Route) -> Result<Vec<Highlight>>,
+    check_stop: fn(&str, &Route, &Route) -> Result<()>,
     client: Client,
     prefs: &'a Preferences,
     library: BTreeMap<String, String>,
@@ -1159,6 +1287,18 @@ impl<'a> Remote<'a> {
             recording_failed: false,
             fallback: |account| {
                 vault::load_provider_key(account, "nextgis", NEXTGIS)?.ok_or(UNAVAILABLE.into())
+            },
+            highlights: |account, route| {
+                komoot::fetch_highlights(&vault::load_session(account)?, route)
+            },
+            // GET only. Build and discard the exact replacement locally. Save must
+            // still obtain fresh evidence and perform its own independent readback.
+            check_stop: |account, before, desired| {
+                let session = vault::load_session(account)?;
+                let proof = komoot::transport::Evidence::read(&session, before).map_err(
+                    |_| "Komoot detail or GPX could not be verified. Refresh and retry.",
+                )?;
+                komoot::transport::Request::edit(account, &proof, desired, None).map(drop)
             },
             client: provider_client(&s.preferences)?,
             prefs: &s.preferences,
@@ -1326,40 +1466,76 @@ impl<'a> Remote<'a> {
         r: &Route,
         [titles, _, stops]: [bool; 3],
         stop: &dyn Fn() -> bool,
-    ) -> Result<(Vec<Place>, bool, bool)> {
+    ) -> std::result::Result<Lookup, &'static str> {
         let p = self.prefs;
-        let query = query(r, titles);
+        let query = map_query(r, titles, stops);
         let primary = self.client.post(&p.overpass).form(&[("data", &query)]);
         let (landmarks, fallback) = match self
             .request("Overpass", primary, stop)
-            .and_then(|response| discover(r, &response))
+            .and_then(|response| map_results(r, &response, stops))
         {
             Ok(nodes) => (nodes, false),
             Err(_) if p.nextgis && !stop() => {
-                let link = (self.fallback)(self.account)?;
-                let req = self
-                    .client
-                    .post(fallback_url(&link)?)
-                    .form(&[("data", &query)]);
-                let response = self.request("NextGIS", req, stop)?;
-                (discover(r, &response)?, true)
+                let url = (self.fallback)(self.account)
+                    .and_then(|link| fallback_url(&link))
+                    .map_err(|_| FALLBACK_ACCESS)?;
+                let req = self.client.post(url).form(&[("data", &query)]);
+                let found = self
+                    .request("NextGIS", req, stop)
+                    .and_then(|response| map_results(r, &response, stops))
+                    .map_err(|_| if stop() { CANCEL } else { FALLBACK_FAILED })?;
+                (found, true)
             }
-            Err(e) => return Err(e),
+            Err(_) if stop() => return Err(CANCEL),
+            Err(_) => return Err(MAP_FAILED),
         };
-        if landmarks.points.is_empty() || (landmarks.preserve && !stops) {
-            return Ok((vec![], fallback, landmarks.preserve));
+        let eligible = |p: &Place| {
+            p.point
+                .as_ref()
+                .and_then(|x| evidence::attachment(r, x, &p.name))
+                .is_some()
+        };
+        let possible_visit = stops && landmarks.points.iter().any(|(_, p)| eligible(p));
+        let mut result = Lookup {
+            places: vec![],
+            waypoint: None,
+            fallback,
+            preserve: landmarks.preserve,
+            stop_gap: if landmarks.capped {
+                CAPPED
+            } else if possible_visit {
+                UNVERIFIED
+            } else {
+                NO_VISIT
+            },
+        };
+        // Stop-only checks need no remote name verification without a possible visit.
+        if landmarks.points.is_empty() || ((!titles || landmarks.preserve) && !possible_visit) {
+            return Ok(result);
         }
         let data = match self.wikidata(&landmarks.points, titles, stop) {
-            Ok(data) => data,
+            Ok(data) if data["entities"].is_object() && data.get("error").is_none() => data,
+            _ if stop() => return Err(CANCEL),
             // A failed stop verification must not undo the local waterway match.
-            Err(_) if landmarks.preserve && !stop() => return Ok((vec![], fallback, true)),
-            Err(e) => return Err(e),
+            _ if landmarks.preserve => {
+                result.stop_gap = WIKI_FAILED;
+                return Ok(result);
+            }
+            _ => return Err(WIKI_FAILED),
         };
-        Ok((
-            verified_names(landmarks.points, &data),
-            fallback,
-            landmarks.preserve,
-        ))
+        result.places = if possible_visit {
+            let mut verified = verified_places(landmarks.points, &data, true);
+            result.waypoint = candidate(r, &verified);
+            if verified.iter().any(eligible) {
+                result.stop_gap = AMBIGUOUS;
+            }
+            // Alias-only evidence is never a title input, even in a combined run.
+            verified.retain(|p| !p.languages.is_empty());
+            verified
+        } else {
+            verified_names(landmarks.points, &data)
+        };
+        Ok(result)
     }
     fn wikidata(
         &mut self,
@@ -1381,7 +1557,7 @@ impl<'a> Remote<'a> {
                 if titles {
                     "labels|aliases|sitelinks"
                 } else {
-                    "labels"
+                    "labels|aliases"
                 },
             ),
             ("languages", "en|pl|de|fr|es|it"),
@@ -1416,9 +1592,15 @@ impl Source for Remote<'_> {
         let mut attribution = vec!["Recorded route · Komoot"];
         if due[0] || due[2] {
             let mut lookup_failed = false;
-            let (mut places, preserve) = match self.places(r, due, stop) {
-                Ok((places, fallback, preserve)) => {
-                    attribution.push(if places.is_empty() {
+            let (mut places, preserve, waypoint, stop_gap) = match self.places(r, due, stop) {
+                Ok(Lookup {
+                    places,
+                    waypoint,
+                    fallback,
+                    preserve,
+                    stop_gap,
+                }) => {
+                    attribution.push(if places.is_empty() && waypoint.is_none() {
                         "© OpenStreetMap contributors"
                     } else {
                         "© OpenStreetMap contributors · Wikidata"
@@ -1426,30 +1608,64 @@ impl Source for Remote<'_> {
                     if fallback {
                         attribution.push("NextGIS");
                     }
-                    (places, preserve)
+                    (places, preserve, waypoint, stop_gap)
                 }
                 Err(_) if stop() => return Err(CANCEL.into()),
-                Err(_) => {
+                Err(error) => {
                     lookup_failed = true;
-                    res.deferred[2] = due[2];
-                    (vec![], false)
+                    (vec![], false, None, error)
                 }
             };
             if due[2] {
                 if stop() {
                     return Err(CANCEL.into());
                 }
-                let options = vault::load_session(self.account)
-                    .and_then(|session| komoot::fetch_highlights(&session, r));
-                let linked = options.ok().and_then(|items| {
-                    existing_highlight(r, &items, chrono::Utc::now().timestamp_millis())
-                });
-                if linked.is_some() {
+                let options = (self.highlights)(self.account, r);
+                let highlights_failed = options.is_err();
+                let linked = options
+                    .ok()
+                    .and_then(|items| {
+                        existing_highlight(r, &items, chrono::Utc::now().timestamp_millis())
+                    })
+                    .filter(|p| !r.stops.iter().any(|s| fold(&s.name) == fold(&p.name)));
+                if stop() {
+                    return Err(CANCEL.into());
+                }
+                let mut reason = stop_gap.to_owned();
+                if let Some(point) = linked.or(waypoint) {
+                    let mut desired = r.clone();
+                    match evidence::insert_stop(&mut desired, point.clone())
+                        .map_err(|_| {
+                            "The existing stop order could not be verified against the track."
+                                .to_owned()
+                        })
+                        .and_then(|_| (self.check_stop)(self.account, r, &desired))
+                    {
+                        Ok(()) => res.suggestion.waypoint = Some(point),
+                        Err(message) => reason = message,
+                    }
+                    if stop() {
+                        return Err(CANCEL.into());
+                    }
+                }
+                if res
+                    .suggestion
+                    .waypoint
+                    .as_ref()
+                    .is_some_and(|p| p.highlight.is_some())
+                {
                     attribution.push("Verified point Highlight · Komoot");
                 }
-                res.suggestion.waypoint = linked.or_else(|| candidate(r, &places));
                 res.suggestion.stop = res.suggestion.waypoint.as_ref().map(|p| p.name.clone());
                 res.deferred[2] = res.suggestion.stop.is_none();
+                if res.deferred[2] {
+                    let extra = if highlights_failed {
+                        " Komoot Highlights unavailable."
+                    } else {
+                        ""
+                    };
+                    res.stop_gap = Some(format!("Stops · {reason}{extra}"));
+                }
             }
             if due[0] {
                 // Never send precise points when the map already settles the title.

@@ -115,6 +115,9 @@ pub(super) fn apply_usage(run: &mut Run, usage: &Run) {
         run.checked = usage.checked;
     }
     run.cost = usage.cost;
+    run.partial_cost = usage.partial_cost;
+    run.missing_rates = usage.missing_rates;
+    run.uncertain_request = usage.uncertain_request;
     run.requests = usage.requests;
     run.gaps.clone_from(&usage.gaps);
     run.input_tokens = usage.input_tokens;

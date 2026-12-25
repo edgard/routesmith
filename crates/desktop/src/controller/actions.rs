@@ -138,7 +138,7 @@ pub(crate) fn disclosure(
             let (input, output) = p.ai_rates(analyst);
             input.is_none() || output.is_none()
         }) {
-            text.push_str(" Missing rates can make the total estimate unavailable.");
+            text.push_str(" Missing rates can make the total estimate unavailable. Set prices in Connections → AI → Advanced → Analyst and pricing.");
         }
         if p.may_geocode(manual, count, false) {
             text.push_str(&format!(
@@ -387,21 +387,37 @@ impl Controller {
                 self.notice = Some(message);
                 self.selection_effect = super::SelectionEffect::OrganizationReplaced;
             }
-            Outcome::AiCredential {
+            Outcome::Credentials(report) if self.error.is_none() => {
+                if let Some(s) = self.snapshot().cloned() {
+                    self.credentials.accept(&s, report);
+                }
+            }
+            Outcome::Credential {
                 account,
                 endpoint,
-                present,
-                message,
-            } if self.error.is_none()
-                && self
+                service,
+                access,
+            } if self.error.is_none() => {
+                if let Some(s) = self
                     .snapshot()
-                    .is_some_and(|s| s.account == account && s.preferences.ai == endpoint) =>
-            {
-                self.remember_ai(present);
-                if message.starts_with("AI · ") {
-                    self.error = Some(message);
-                } else {
-                    self.notice = Some(message);
+                    .cloned()
+                    .filter(|s| s.account == account && s.preferences.ai == endpoint)
+                {
+                    self.credentials.set(&s, service, access.clone());
+                    let name = match service {
+                        "komoot" => "Komoot",
+                        "ai" => "AI",
+                        _ => "NextGIS",
+                    };
+                    match access {
+                        Ok(present) => {
+                            self.notice = Some(format!(
+                                "{name} credential {}",
+                                if present { "saved" } else { "not set" }
+                            ))
+                        }
+                        Err(message) => self.error = Some(format!("{name} · {message}")),
+                    }
                 }
             }
             Outcome::Notice(message) if self.error.is_none() => self.notice = Some(message),
@@ -454,7 +470,7 @@ impl Controller {
             return;
         };
         self.export_report = None;
-        self.ai_credential = None;
+        self.credentials = Default::default();
         self.sandbox.get_or_insert_with(|| desktop.clone());
         self.submit(cx, move |_| Ok(Arc::new(desktop.reopen())));
     }

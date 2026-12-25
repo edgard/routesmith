@@ -1,4 +1,4 @@
-//! Render the same nine views in every local size, unit and Kit text setting.
+//! Render the same ten views in every local size, unit and Kit text setting.
 use super::*;
 use gpui_kit::{px, size};
 
@@ -42,6 +42,7 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                     ("back-map", ""),
                     ("Settings", ""),
                     ("update-preferences", "preferences"),
+                    ("connections", "connections"),
                     ("library-data", ""),
                     ("History", "history"),
                     ("Settings", "settings"),
@@ -148,7 +149,10 @@ pub(super) async fn run(handle: AnyWindowHandle, view: &Entity<Library>, cx: &mu
                                 let left = w.find("filters").bounds().left();
                                 assert!(f32::from(left - px(622.)).abs() <= 8., "{key} {left:?}");
                             }
-                            if matches!(scene, "settings" | "preferences" | "history") {
+                            if matches!(
+                                scene,
+                                "settings" | "preferences" | "connections" | "history"
+                            ) {
                                 assert_eq!(w.find("footer").bounds().size.height, px(84.), "{key}");
                             }
                             if scene == "duplicates" && width == 1024 {

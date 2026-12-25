@@ -81,16 +81,25 @@ fn validate_annotations(name: &str, items: &[Value], samples: usize) -> Result<(
 fn project(doc: &Value, route: &Route, account: &str) -> Result<Value> {
     let source = doc.as_object().ok_or(INCOMPLETE)?;
     let embedded = doc["_embedded"].as_object().ok_or(INCOMPLETE)?;
+    if doc
+        .get("potential_route_update")
+        .is_some_and(|update| update != false)
+    {
+        return Err("Komoot reports a possible route update. Check the route in Komoot before adding stops.".into());
+    }
     if source
         .keys()
         .any(|k| !FIELDS.contains(&k.as_str()) && !NON_EDITABLE.contains(&k.as_str()))
-        || embedded.len() != SECTIONS.len() + 2
-        || !embedded.contains_key("timeline")
-        || komoot::id(&doc["_embedded"]["creator"]["username"])? != account
+    {
+        return Err(
+            "The route has additional Komoot fields that a stop edit might overwrite.".into(),
+        );
+    }
+    if embedded.len() != SECTIONS.len() + 2 || !embedded.contains_key("timeline") {
+        return Err("Komoot returned an incomplete or unsupported set of planner sections.".into());
+    }
+    if komoot::id(&doc["_embedded"]["creator"]["username"])? != account
         || !doc["id"].is_u64()
-        || doc
-            .get("potential_route_update")
-            .is_some_and(|update| update != false)
         || doc
             .get("description")
             .is_some_and(|v| !v.is_null() && !v.is_string())
@@ -104,7 +113,7 @@ fn project(doc: &Value, route: &Route, account: &str) -> Result<Value> {
     observed.elevation_fingerprint = route.elevation_fingerprint;
     observed.stops = komoot::itinerary(doc)?;
     if observed != *route {
-        return Err(INCOMPLETE.into());
+        return Err("Komoot's route details differ from the library. Refresh and retry.".into());
     }
     let mut body = Value::Object(
         source
@@ -123,7 +132,9 @@ fn project(doc: &Value, route: &Route, account: &str) -> Result<Value> {
         track::complete_page(section, items)?;
         // Planner::from_document checks each coordinate against the route.
         if name != "coordinates" {
-            validate_annotations(name, items, samples)?;
+            validate_annotations(name, items, samples).map_err(
+                |_| "Komoot's route directions or surface intervals do not match the track.",
+            )?;
         }
         // A navigation link is not part of this replacement.
         if section.as_object().is_none_or(|o| {
@@ -238,7 +249,13 @@ fn bind(mut planner: Planner, body: &Value) -> Result<Planner> {
 pub(super) fn capture(doc: &Value, route: &Route, account: &str) -> Result<Planner> {
     let body = project(doc, route, account)?;
     let planner = Planner::from_document(doc, route)?;
-    verify_timeline(doc)?;
+    verify_timeline(doc).map_err(|reason| {
+        if reason == INCOMPLETE {
+            "Komoot's timeline could not be matched to the complete route path.".to_owned()
+        } else {
+            reason
+        }
+    })?;
     bind(planner, &body)
 }
 

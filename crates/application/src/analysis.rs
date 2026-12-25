@@ -45,6 +45,8 @@ struct Assessment {
     checked: [Option<i64>; 3],
     #[serde(default)]
     title_version: u8,
+    #[serde(default)]
+    stop_preflight: bool,
 }
 impl Assessment {
     // Measurements are deterministic local renderings. Changing units must
@@ -74,7 +76,10 @@ impl Assessment {
         }
     }
     fn due(&self, at: i64, category: usize) -> bool {
-        !self.checked[category].is_some_and(|t| (0..MONTH).contains(&at.saturating_sub(t)))
+        // Older suggestions checked geography but not whether Komoot's planner
+        // can preserve this specific route. Never present them as ready to save.
+        (category == 2 && self.proposed.waypoint.is_some() && !self.stop_preflight)
+            || !self.checked[category].is_some_and(|t| (0..MONTH).contains(&at.saturating_sub(t)))
     }
     fn invalidate(&mut self, category: usize) {
         self.checked[category] = None;
@@ -85,6 +90,7 @@ impl Assessment {
             }
             1 => self.proposed.description = None,
             _ => {
+                self.stop_preflight = false;
                 self.proposed.stop = None;
                 self.proposed.waypoint = None;
             }
@@ -156,7 +162,8 @@ fn without_missing(
         s.description = None;
     }
     if s.waypoint.as_ref().is_some_and(|p| {
-        r.stops.iter().any(|e| fold(&e.name) == fold(&p.name)) || !evidence::original_stop(r, p)
+        r.stops.iter().any(|e| fold(&e.name) == fold(&p.name))
+            || evidence::insertion_slot(r, p).is_err()
     }) {
         s.stop = None;
         s.waypoint = None;
@@ -426,6 +433,7 @@ pub(crate) fn selected_for(
 struct Response {
     suggestion: Suggestion,
     title_gap: Option<String>,
+    stop_gap: Option<String>,
     deferred: [bool; 3],
 }
 trait Source {
@@ -645,7 +653,10 @@ impl Context<'_> {
                                 "Title · Couldn’t verify a distinctive name for this route.",
                             ),
                             "Description · Route measurements are incomplete.",
-                            "Stops · Couldn’t verify a new stop along the track.",
+                            response
+                                .stop_gap
+                                .as_deref()
+                                .unwrap_or("Stops · Couldn’t verify a new stop along the track."),
                         ][i];
                         run.gaps
                             .entry(r.id.clone())
@@ -667,6 +678,7 @@ impl Context<'_> {
                         }
                         1 => item.proposed.description = q.description.take(),
                         _ => {
+                            item.stop_preflight = q.waypoint.is_some();
                             item.proposed.stop = q.stop.take();
                             item.proposed.waypoint = q.waypoint.take();
                         }

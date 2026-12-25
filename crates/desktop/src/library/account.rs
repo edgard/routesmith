@@ -254,17 +254,45 @@ impl Library {
                 .disabled(busy)
                 .on_click(cx.listener(move |v, _, w, cx| v.manage_connection(id, title, w, cx)))
         };
-        let status = |name: &str| {
-            state
-                .notice
-                .as_deref()
-                .and_then(|message| message.strip_prefix(name)?.strip_prefix(" credential "))
-                .unwrap_or(if crate::PREVIEW {
-                    "Offline sample"
+        let service_row =
+            |service: &'static str, name: &'static str, mut detail: String, control: Button| {
+                use crate::controller::CredentialState::*;
+                let status = state.credential_state(service);
+                let (label, background, color) = if crate::PREVIEW {
+                    ("Offline sample", TINT, SLATE)
                 } else {
-                    "Credential not checked"
-                })
-        };
+                    match status {
+                        Available => (status.label(), SOFT, MOSS),
+                        Unavailable(message) => {
+                            detail = format!("{message} · {detail}");
+                            (status.label(), 0xffefd0, 0x754408)
+                        }
+                        _ => (status.label(), TINT, SLATE),
+                    }
+                };
+                let heading = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(name)
+                    .child(
+                        div()
+                            .id(format!("access-{service}"))
+                            .test_support()
+                            .role(gpui_kit::Role::Label)
+                            .aria_label(format!("{name} · {label}"))
+                            .rounded(px(7.))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .bg(rgb(background))
+                            .text_color(rgb(color))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(text_units(13.))
+                            .child(label),
+                    );
+                row(heading, detail, control)
+            };
         div()
             .child(
                 div()
@@ -277,38 +305,29 @@ impl Library {
                             .disabled(busy).on_click(cx.listener(|v, _, w, cx| v.service_setup(w, cx))))
                         .child(action("advanced", "Advanced", "Advanced preferences"))),
             )
-            .child(row(
-                "Komoot",
-                format!(
-                    "Account {} · {}",
-                    snapshot.account,
-                    if crate::PREVIEW {
-                        "Offline sample"
-                    } else {
-                        "Includes your private planned routes."
-                    }
-                ),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(20.))
-                    .when(!crate::PREVIEW, |el| el.child("Connected"))
-                    .child(action("manage-komoot", "Manage", "Komoot account")),
+            .when(!crate::PREVIEW, |el| el.child(row(
+                "Saved credentials",
+                "Checks local access only. Your system may ask once per saved item. No provider requests or charges.",
+                Button::new("check-all-credentials").secondary_action()
+                    .label(if state.checking_credentials(){"Checking…"}else{"Check all"})
+                    .disabled(busy).on_click(cx.listener(|v,_,_,cx|v.controller.update(cx,|c,cx|c.check_all_credentials(cx)))),
+            )))
+            .child(service_row(
+                "komoot", "Komoot",
+                if crate::PREVIEW {format!("Account {}", snapshot.account)} else {format!("Account {} · Includes your private planned routes.", snapshot.account)},
+                action("manage-komoot", "Manage", "Komoot account"),
             ))
-            .child(row(
-                "AI provider",
+            .child(service_row(
+                "ai", "AI provider",
                 format!(
-                    "{} · {} · {} · Route details and place names may be shared. Charges may apply.",
-                    status("AI"), prefs.ai, prefs.model
+                    "{} · {} · Route details and place names may be shared. Charges may apply.",
+                    prefs.ai, prefs.model
                 ),
                 action("manage-ai", "Configure", "AI provider"),
             ))
-            .child(row(
-                "NextGIS",
-                format!(
-                    "{} · Optional backup map service. Approximate locations may include private routes.",
-                    status("NextGIS")
-                ),
+            .child(service_row(
+                "nextgis", "NextGIS",
+                "Optional backup map service. Approximate locations may include private routes.".into(),
                 action("manage-nextgis", if prefs.nextgis { "Configure" } else { "Connect" }, "NextGIS"),
             ))
             .child(Self::street_map_setting(prefs.disable_online_map, busy, cx))
@@ -379,11 +398,11 @@ impl Library {
                         .label("Check")
                         .disabled(disabled)
                         .on_click(cx.listener(move |v, _, _, cx| v.controller.update(cx, |c, cx| c.provider(service, false, None, cx))));
-                    let status = state.error.as_ref()
-                        .filter(|s| s.starts_with(&format!("{name} · ")))
-                        .or_else(|| state.notice.as_ref().filter(|s| s.starts_with(&format!("{name} credential "))))
-                        .cloned()
-                        .unwrap_or_else(|| if crate::PREVIEW { "Offline sample".into() } else { "Check access to your saved credential. Your system may ask for permission.".into() });
+                    let status = if crate::PREVIEW { "Offline sample".into() } else {
+                        state.error.as_ref().filter(|s| s.starts_with(&format!("{name} · ")))
+                            .or_else(|| state.notice.as_ref().filter(|s| s.starts_with(&format!("{name} credential "))))
+                            .cloned().unwrap_or_else(|| state.credential_status(service))
+                    };
                     row("Saved credential", status.clone(), check).id("credential-state").test_support().role(gpui_kit::Role::Status).aria_label(status)
                 };
                 match id {

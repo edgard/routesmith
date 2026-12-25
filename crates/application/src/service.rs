@@ -31,6 +31,49 @@ const STALE: &str = "The active account or library has changed. Reopen this view
 pub const UPDATE_CHANGED: &str = "Selected routes changed on Komoot. The library has been refreshed. Review the current selection before continuing.";
 const NO_CACHE: &str = "Refresh the complete library first.";
 const NEXTGIS: &str = "https://api.nextgis.com";
+/// Local vault access only. A readable key need not be valid at the provider.
+#[derive(Clone)]
+pub struct CredentialReport {
+    pub account: String,
+    pub endpoint: String,
+    pub komoot: Result<bool>,
+    pub ai: Result<bool>,
+    pub nextgis: Result<bool>,
+}
+
+impl CredentialReport {
+    fn collect(
+        account: &str,
+        endpoint: &str,
+        check: impl Fn(&str, &str, &str) -> Result<bool>,
+    ) -> Self {
+        Self {
+            account: account.into(),
+            endpoint: endpoint.into(),
+            komoot: check(account, "komoot", ""),
+            ai: check(account, "ai", endpoint),
+            nextgis: check(account, "nextgis", NEXTGIS),
+        }
+    }
+}
+
+#[test]
+fn access_checks_continue_after_denial_and_bind_the_ai_destination() {
+    let ai = "https://example.org/v1";
+    let report = CredentialReport::collect("42", ai, |account, service, endpoint| {
+        assert_eq!(account, "42");
+        match (service, endpoint) {
+            ("komoot", "") => Err("locked".into()),
+            ("ai", destination) if destination == ai => Ok(true),
+            ("nextgis", NEXTGIS) => Ok(false),
+            _ => panic!("wrong credential slot"),
+        }
+    });
+    assert_eq!(report.komoot, Err("locked".into()));
+    assert_eq!(report.ai, Ok(true));
+    assert_eq!(report.nextgis, Ok(false));
+}
+
 fn random() -> String {
     Uuid::new_v4().to_string()
 }
@@ -409,6 +452,42 @@ impl Desktop {
         self.store.revoke(account)?;
         Ok(())
     }
+    /// Check independently so one denied item never hides the other results.
+    /// Only a deliberate Settings action can request interactive access.
+    pub fn credentials(&self, scope: &Scope, interactive: bool) -> Result<CredentialReport> {
+        if cfg!(feature = "synthetic") {
+            return Err("The offline account never accesses credentials.".into());
+        }
+        if interactive {
+            let _writer = self.store.writer()?;
+            let s = self.checked(scope)?;
+            return Ok(CredentialReport::collect(
+                &s.account,
+                &s.preferences.ai,
+                vault::check_credential,
+            ));
+        }
+        // A quiet probe only depends on the active account and saved endpoint.
+        // Don't load every track again or fail because a favorite changed.
+        let account = &scope.account;
+        if self.store.read_account()?.as_ref() != Some(account) {
+            return Err(STALE.into());
+        }
+        let preferences: Preferences = self
+            .store
+            .read(account, Record::Preferences)?
+            .unwrap_or_default();
+        preferences.validate()?;
+        if self.store.read_account()?.as_ref() != Some(account) {
+            return Err(STALE.into());
+        }
+        Ok(CredentialReport::collect(
+            account,
+            &preferences.ai,
+            vault::credential_access,
+        ))
+    }
+
     pub fn provider(
         &self,
         scope: &Scope,

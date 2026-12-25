@@ -198,6 +198,17 @@ fn connections_keep_each_confirmation_scoped(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
     p.click("Settings", cx);
     p.click("Connections", cx);
+    p.check(cx, |w, _| {
+        for (service, name) in [
+            ("komoot", "Komoot"),
+            ("ai", "AI provider"),
+            ("nextgis", "NextGIS"),
+        ] {
+            let id = format!("access-{service}");
+            let label = format!("{name} · Offline sample");
+            assert_eq!(w.find(id).label(), Some(label.as_str()));
+        }
+    });
     p.click("Manage", cx);
     p.click("Disconnect", cx);
     p.check(cx, |w, _| {

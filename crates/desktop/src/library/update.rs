@@ -242,7 +242,7 @@ impl Library {
                 },
             ),
         };
-        let needs_key = state.needs_ai_key();
+        let controller = self.controller.clone();
         let draft = cx.new(|_| choices);
         let owner = cx.weak_entity();
         window.focus(&self.ops.update, cx);
@@ -299,8 +299,21 @@ impl Library {
                         }),
                 );
             }
-            let blocked = fields[0] && needs_key;
-            if blocked {
+            let state=controller.read(cx);
+            let missing=fields[0] && state.needs_ai_key();
+            let checking=state.checking_profile();
+            let problem=state.access_problem(fields);
+            let blocked=missing || checking;
+            if checking {
+                options=options.child("Checking saved credentials…");
+            } else if let Some(reason)=problem {
+                let owner=owner.clone();
+                options=options.child(reason).child(Button::new("update-connections").inline_action().label("Open Connections").on_click(move |_,w,cx|{
+                    w.close_dialog(cx);
+                    let _=owner.update(cx,|v,cx|v.connection_settings(w,cx));
+                }));
+            }
+            if missing {
                 let owner=owner.clone();
                 let ids=ids.clone();
                 let current=current.clone();
@@ -445,6 +458,8 @@ impl Library {
                             return;
                         }
                         let (fields, automatic) = *draft.read(cx);
+                        let state=view.controller.read(cx);
+                        if state.checking_profile() || (fields[0] && state.needs_ai_key()) { return; }
                         let request = RouteUpdate {
                             all_active,
                             ids: ids.iter().cloned().collect(),

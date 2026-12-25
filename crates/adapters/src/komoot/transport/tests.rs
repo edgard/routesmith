@@ -544,9 +544,17 @@ fn connected_replacement_refuses_incomplete_unknown_or_conflicting_fields() {
             .remove(key);
         assert!(Request::edit("42", &bad, &desired, None).is_err());
     }
+    let mut pending = evidence("7");
+    pending.document["potential_route_update"] = json!(true);
+    let pending_error = Request::edit("42", &pending, &desired, None).err().unwrap();
+    assert!(pending_error.contains("possible route update"));
     let mut undocumented = evidence("7");
     undocumented.document["new_field"] = json!(false);
-    assert!(Request::edit("42", &undocumented, &desired, None).is_err());
+    let unsupported = Request::edit("42", &undocumented, &desired, None)
+        .err()
+        .unwrap();
+    assert!(unsupported.contains("additional Komoot fields"));
+    assert!(!unsupported.contains("new_field"));
     let mut edited_before_send = evidence("7");
     edited_before_send.document["summary"]["new_field"] = json!(true);
     assert!(Request::edit("42", &edited_before_send, &desired, None).is_err());

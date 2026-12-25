@@ -18,6 +18,8 @@ pub(crate) struct Checkpoint {
     output_tokens: u64,
     cost: Option<f64>,
     partial_cost: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    missing_rates: bool,
 }
 
 #[cfg(any(not(feature = "synthetic"), test))]
@@ -37,6 +39,7 @@ pub(crate) fn record(
         output_tokens: run.output_tokens,
         cost: run.cost,
         partial_cost: run.partial_cost,
+        missing_rates: run.missing_rates,
     };
     writer
         .write(account, Record::Usage, &evidence)
@@ -60,6 +63,7 @@ impl Checkpoint {
             output_tokens: self.output_tokens,
             cost: self.cost,
             partial_cost: self.partial_cost,
+            missing_rates: self.missing_rates,
             status: status.into(),
             message: match status {
                 "active" => "AI analysis in progress. Usage is provisional.",

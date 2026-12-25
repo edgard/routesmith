@@ -1268,10 +1268,10 @@ impl Library {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.controller.update(cx, |c, _| c.remember_ai(false));
         let with_title = request.clone();
         request.fields[0] = false;
         let title = if message.starts_with("Set up an AI key for this destination") {
+            self.controller.update(cx, |c, _| c.remember_ai(false));
             "Choose an AI provider"
         } else {
             "Suggestions unavailable"

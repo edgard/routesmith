@@ -26,6 +26,29 @@ fn run() -> Run {
 }
 
 #[test]
+fn pricing_evidence_survives_recovery_and_older_checkpoints_remain_readable() {
+    let app = owner();
+    let writer = app.store.writer().unwrap();
+    let mut usage = run();
+    usage.requests = 2;
+    usage.cost = None;
+    usage.partial_cost = Some(0.1);
+    usage.missing_rates = true;
+    record(&writer, ACCOUNT, &usage, false).unwrap();
+    let checkpoint = load(&app.store, ACCOUNT).unwrap().unwrap();
+    let mut legacy = serde_json::to_value(&checkpoint).unwrap();
+    legacy.as_object_mut().unwrap().remove("missing_rates");
+    assert!(
+        !serde_json::from_value::<Checkpoint>(legacy)
+            .unwrap()
+            .missing_rates
+    );
+    let projected = checkpoint.project("interrupted");
+    assert!(projected.missing_rates);
+    assert_eq!((projected.cost, projected.partial_cost), (None, Some(0.1)));
+}
+
+#[test]
 fn matching_lease_only_and_unreadable_owner() {
     let app = owner();
     let observer = app.reopen();

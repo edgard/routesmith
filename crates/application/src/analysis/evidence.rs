@@ -62,8 +62,8 @@ pub(super) fn original_stop(r: &Route, p: &Stop) -> bool {
         .and_then(|i| r.segments.iter().flatten().nth(i))
         .is_some_and(|s| s.lat == p.lat && s.lon == p.lon)
 }
-pub(super) fn insert_stop(r: &mut Route, stop: Stop) -> Result<()> {
-    if !original_stop(r, &stop) {
+pub(super) fn insertion_slot(r: &Route, stop: &Stop) -> Result<usize> {
+    if !original_stop(r, stop) {
         return Err("The proposed stop no longer has a unique interior visit.".into());
     }
     let order = |s: &Stop| {
@@ -72,7 +72,7 @@ pub(super) fn insert_stop(r: &mut Route, stop: Stop) -> Result<()> {
             .flatten()
             .position(|point| point.lat == s.lat && point.lon == s.lon)
     };
-    let at = order(&stop).ok_or("Stop is absent from the source track.")?;
+    let at = order(stop).ok_or("Stop is absent from the source track.")?;
     let mut prior = None;
     let mut slot = 0;
     for p in &r.stops {
@@ -85,6 +85,11 @@ pub(super) fn insert_stop(r: &mut Route, stop: Stop) -> Result<()> {
             slot += 1;
         }
     }
+    Ok(slot)
+}
+
+pub(super) fn insert_stop(r: &mut Route, stop: Stop) -> Result<()> {
+    let slot = insertion_slot(r, &stop)?;
     r.stops.insert(slot, stop);
     Ok(())
 }
@@ -145,6 +150,10 @@ mod tests {
         r.stops = vec![a.clone(), c.clone()];
         let b = attachment(&r, &point(0.00208), "Brook").unwrap();
         assert_eq!(b.lat, 0.002);
+        assert_eq!(insertion_slot(&r, &b), Ok(1));
+        r.stops.reverse();
+        assert!(insertion_slot(&r, &b).is_err());
+        r.stops.reverse();
         insert_stop(&mut r, b.clone()).unwrap();
         assert_eq!(r.stops, vec![a, b.clone(), c]);
         assert!(insert_stop(&mut r, b.clone()).is_err());

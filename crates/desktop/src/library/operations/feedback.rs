@@ -194,22 +194,55 @@ impl Library {
             })
             .map(|r| r.id.clone())
             .collect::<Vec<_>>();
+        let strip = div()
+            .id("result-strip")
+            .test_support()
+            .flex_none()
+            .h(px(RESULT_HEIGHT))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .border_t_1()
+            .border_color(rgb(RULE))
+            .bg(rgb(TINT));
         let button = (!attention.is_empty()).then(|| {
+            let count = attention.len();
+            let scope = if visible.is_some() { " earlier" } else { "" };
+            let label = if count == 1 {
+                format!("1{scope} run needs attention")
+            } else {
+                format!("{count}{scope} runs need attention")
+            };
             Button::new("attention-results")
                 .inline_action()
-                .label(format!("Needs attention · {}", attention.len()))
+                .icon(IconName::TriangleAlert)
+                .rounded(px(8.))
+                .px(px(10.))
+                .bg(rgb(0xffefd0))
+                .text_color(rgb(0x754408))
+                .label(label)
                 .on_click(cx.listener(move |v, _, w, cx| v.attention_details(&attention, w, cx)))
         });
         let Some((receipt, result)) = visible else {
-            return button.map(|button| {
-                div()
-                    .flex_none()
-                    .h(px(RESULT_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .px(px(20.))
-                    .child(button)
-            });
+            let access = controller
+                .access_warning()
+                .filter(|_| self.page == Page::Library)
+                .map(|warning| {
+                    Button::new("access-warning")
+                        .inline_action()
+                        .icon(IconName::CircleAlert)
+                        .text_color(rgb(0x754408))
+                        .label(format!("{warning} · Open Connections"))
+                        .on_click(cx.listener(|v, _, w, cx| {
+                            v.exit_review();
+                            v.connection_settings(w, cx);
+                        }))
+                });
+            if button.is_none() && access.is_none() {
+                return None;
+            }
+            return Some(strip.children(access).children(button));
         };
         let mut title = receipt.title.clone();
         let run = result.run;
@@ -229,27 +262,27 @@ impl Library {
             }
         }
         let target = receipt.id.clone();
+        let (icon, color) = match result.disposition {
+            RunDisposition::Clean | RunDisposition::Unchanged => (IconName::CircleCheck, MOSS),
+            RunDisposition::Partial | RunDisposition::Stopped => (IconName::CircleAlert, 0x754408),
+            RunDisposition::Failed | RunDisposition::Recovery => (IconName::TriangleAlert, RISK),
+        };
         Some(
-            div()
-                .flex_none()
-                .h(px(RESULT_HEIGHT))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(20.))
-                .py(px(4.))
+            strip
+                .child(Icon::new(icon).with_size(px(18.)).text_color(rgb(color)))
                 .child(
                     div()
                         .id("result-status")
                         .test_support()
                         .role(gpui_kit::Role::Status)
                         .aria_label(title.clone())
+                        .text_size(text_units(14.))
+                        .font_weight(FontWeight::MEDIUM)
                         .flex_1()
                         .min_w_0()
                         .truncate()
                         .child(title),
                 )
-                .children(button)
                 .when(
                     matches!(receipt.details, Details::Verified(Intent::Remove { .. }))
                         && self.review.pair_count() > 0
@@ -300,7 +333,8 @@ impl Library {
                                 })),
                         )
                     },
-                ),
+                )
+                .children(button),
         )
     }
 }

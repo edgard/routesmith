@@ -669,6 +669,7 @@ impl Library {
             _ if self.filters && self.query == blank(&self.query.base) => {
                 "Choose a filter or search, then save the smart folder.".into()
             }
+            _ if service.checking_profile() => "Checking saved credentials…".into(),
             _ if service.notice.is_some() => service.notice.clone().unwrap(),
             _ if crate::PREVIEW => "Offline preview · Changes last until you quit".to_string(),
             _ => self.refresh_time(cx),

@@ -318,7 +318,7 @@ pub(in crate::library) fn section(title: &'static str) -> impl IntoElement {
 }
 
 pub(in crate::library) fn row(
-    title: &'static str,
+    title: impl IntoElement,
     detail: impl Into<String>,
     control: impl IntoElement,
 ) -> impl IntoElement {
@@ -326,7 +326,7 @@ pub(in crate::library) fn row(
 }
 
 pub(in crate::library) fn compact_row(
-    title: &'static str,
+    title: impl IntoElement,
     detail: impl Into<String>,
     control: impl IntoElement,
 ) -> gpui_kit::Div {

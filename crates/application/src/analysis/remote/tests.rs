@@ -341,6 +341,12 @@ fn exercise(p: &Preferences, transport: Transport, test: impl FnOnce(&mut Remote
         selected: 1,
         ai: Some("private-key".into()),
         fallback: |_| Ok("https://api.nextgis.com/personal/overpass".into()),
+        highlights: |_, _| Ok(vec![]),
+        check_stop: |_, before, desired| {
+            assert_eq!(before.stops.len() + 1, desired.stops.len());
+            assert_eq!(before.segments, desired.segments);
+            Ok(())
+        },
     };
     test(&mut service, &store)
 }
@@ -675,7 +681,12 @@ fn approximate_cells_fallback_only_after_opt_in_and_explicit_primary_failure() {
             |service, _| {
                 let result = service.places(&track(), [true, false, false], &|| false);
                 assert_eq!(result.is_ok(), nextgis);
-                if let Ok((names, fallback, _)) = result {
+                if let Ok(Lookup {
+                    places: names,
+                    fallback,
+                    ..
+                }) = result
+                {
                     assert!(names.is_empty() && fallback);
                 }
                 assert_eq!(service.pace.contains_key("NextGIS"), nextgis);
@@ -742,7 +753,11 @@ fn capped_overpass_and_nextgis_samples_keep_verified_names_without_suggesting_st
         (|req| reply(req, true), true),
     ] {
         exercise(&prefs, transport, |service, _| {
-            let (names, fallback, _) = service
+            let Lookup {
+                places: names,
+                fallback,
+                ..
+            } = service
                 .places(&track(), [true, false, false], &|| false)
                 .unwrap();
             assert!(service.pace.contains_key("Overpass"));
@@ -775,7 +790,11 @@ fn overpass_timeout_in_successful_json_uses_nextgis_but_empty_results_do_not() {
         (|_| json_reply(json!({"elements": []})), false),
     ] {
         exercise(&prefs, transport, |service, _| {
-            let (names, fallback, _) = service
+            let Lookup {
+                places: names,
+                fallback,
+                ..
+            } = service
                 .places(&track(), [true, false, false], &|| false)
                 .unwrap();
             assert!(names.is_empty());
@@ -783,6 +802,329 @@ fn overpass_timeout_in_successful_json_uses_nextgis_but_empty_results_do_not() {
             assert_eq!(service.pace.contains_key("NextGIS"), expected);
         });
     }
+}
+
+fn count_row(n: usize) -> Value {
+    json!({"type":"count","tags":{"nodes":n.to_string(),"total":n.to_string(),"ways":"0","relations":"0"}})
+}
+
+fn counted(mut map: Value, total: usize) -> Value {
+    let rows = map["elements"].as_array_mut().unwrap();
+    for (i, node) in rows
+        .iter_mut()
+        .take_while(|v| v["type"] == "node")
+        .enumerate()
+    {
+        node["id"] = json!(i + 1);
+    }
+    rows.insert(0, count_row(total));
+    map
+}
+
+fn dense_nodes(n: usize) -> Value {
+    let mut nodes = vec![
+        json!({"type":"node","lat":-51.018,"lon":-1.018,"tags":{"name":"Hill","wikidata":"Q5"}});
+        n.min(STOP_NODE_LIMIT)
+    ];
+    *nodes.last_mut().unwrap() = json!({"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Brook","wikidata":"Q1"}});
+    counted(json!({"elements":nodes}), n)
+}
+
+#[test]
+fn dense_stop_search_requires_complete_distinct_nodes_in_the_same_cells() {
+    let r = track();
+    for titles in [true, false] {
+        assert_eq!(
+            map_query(&r, titles, true),
+            query(&r, titles).replace("out body 65;", "out count;out body 256;")
+        );
+    }
+    for n in [65, 126, STOP_NODE_LIMIT, STOP_NODE_LIMIT + 1] {
+        let map = dense_nodes(n);
+        let d = map_results(&r, &map, true).unwrap();
+        assert_eq!(d.capped, n > STOP_NODE_LIMIT);
+        assert_eq!(d.points.len(), VERIFY_LIMIT);
+        let names = verified_names(
+            d.points,
+            &json!({"entities":{"Q1":{"labels":{"en":{"value":"Brook"}}}}}),
+        );
+        assert_eq!(candidate(&r, &names).is_some(), n <= STOP_NODE_LIMIT);
+    }
+    let mut bad = dense_nodes(100);
+    bad["elements"][0] = count_row(101);
+    assert!(map_results(&r, &bad, true).is_err());
+    bad["elements"][0] = count_row(100);
+    bad["elements"][1]["id"] = json!(2);
+    assert!(map_results(&r, &bad, true).is_err());
+    bad["elements"].as_array_mut().unwrap().remove(0);
+    assert!(map_results(&r, &bad, true).is_err());
+    let mut clustered = dense_nodes(VERIFY_LIMIT + 1);
+    for row in clustered["elements"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .skip(1)
+    {
+        row["lat"] = json!(-51.011111);
+        row["lon"] = json!(-1.012345);
+    }
+    let d = map_results(&r, &clustered, true).unwrap();
+    assert!(d.capped && d.points.iter().all(|(_, p)| p.point.is_none()));
+}
+
+#[test]
+fn exact_stop_alias_requires_the_same_entity_and_language_and_never_supplies_a_title() {
+    let r = track();
+    let map = dense_nodes(1);
+    let points = map_results(&r, &map, true).unwrap().points;
+    let wiki = json!({"entities":{"Q1":{"id":"Q1","type":"item","labels":{"en":{"language":"en","value":"Town Brook"}},"aliases":{"en":[{"language":"en","value":"Brook"}]}}}});
+    assert!(verified_names(points.clone(), &wiki).is_empty());
+    assert_eq!(
+        candidate(&r, &verified_places(points.clone(), &wiki, true))
+            .unwrap()
+            .name,
+        "Brook"
+    );
+    for (path, value) in [
+        ("/entities/Q1/id", "Q2"),
+        ("/entities/Q1/aliases/en/0/language", "fr"),
+        ("/entities/Q1/labels/en/language", "fr"),
+        ("/entities/Q1/aliases/en/0/value", "Bróok"),
+        ("/entities/Q1/aliases/en/0/value", "Brook Road"),
+    ] {
+        let mut bad = wiki.clone();
+        *bad.pointer_mut(path).unwrap() = json!(value);
+        assert!(verified_places(points.clone(), &bad, true).is_empty());
+    }
+    exercise(
+        &Preferences::default(),
+        |req| {
+            if req.build().unwrap().method() == reqwest::Method::POST {
+                json_reply(dense_nodes(100))
+            } else {
+                json_reply(
+                    json!({"entities":{"Q1":{"id":"Q1","type":"item","labels":{"en":{"language":"en","value":"Town Brook"}},"aliases":{"en":[{"language":"en","value":"Brook"}]}}}}),
+                )
+            }
+        },
+        |service, _| {
+            let result = service.places(&r, [true, false, true], &|| false).unwrap();
+            assert!(result.places.is_empty());
+            assert_eq!(result.waypoint.unwrap().name, "Brook");
+        },
+    );
+}
+
+#[test]
+fn counted_fallback_rejects_a_short_primary_and_accepts_a_verified_interior_stop() {
+    let mut r = track();
+    r.stops.clear();
+    let prefs = Preferences {
+        nextgis: true,
+        ..Default::default()
+    };
+    exercise(
+        &prefs,
+        |req| {
+            let request = req.build().unwrap();
+            match request.url().host_str().unwrap() {
+                "overpass-api.de" => {
+                    let mut map = dense_nodes(100);
+                    map["elements"][0] = count_row(120);
+                    json_reply(map)
+                }
+                "api.nextgis.com" => json_reply(dense_nodes(100)),
+                "www.wikidata.org" => {
+                    assert!(
+                        request
+                            .url()
+                            .query_pairs()
+                            .any(|(k, v)| k == "props" && v == "labels|aliases")
+                    );
+                    json_reply(
+                        json!({"entities":{"Q1":{"id":"Q1","type":"item","labels":{"en":{"language":"en","value":"Town Brook"}},"aliases":{"en":[{"language":"en","value":"Brook"}]}}}}),
+                    )
+                }
+                _ => panic!(),
+            }
+        },
+        |service, _| {
+            let mut run = Run::default();
+            let response = service
+                .fetch(&r, [false, false, true], &mut run, &|| false)
+                .unwrap();
+            assert_eq!(run.requests, 0);
+            assert_eq!(response.suggestion.stop.as_deref(), Some("Brook"));
+            assert!(
+                response.suggestion.reason.contains("NextGIS")
+                    && response.suggestion.reason.contains("Wikidata")
+            );
+            assert!(!response.deferred[2]);
+        },
+    );
+}
+
+#[test]
+fn planner_refusal_defers_only_the_stop_before_review() {
+    let mut r = track();
+    r.stops.clear();
+    r.description.clear();
+    exercise(
+        &Preferences::default(),
+        |req| {
+            if req.build().unwrap().method() == reqwest::Method::POST {
+                json_reply(dense_nodes(1))
+            } else {
+                json_reply(json!({"entities":{"Q1":{"labels":{"en":{"value":"Brook"}}}}}))
+            }
+        },
+        |service, _| {
+            service.check_stop = |_, _, _| Err("Incomplete planner.".into());
+            let mut run = Run::default();
+            let res = service
+                .fetch(&r, [false, true, true], &mut run, &|| false)
+                .unwrap();
+            assert_eq!(res.deferred, [false, false, true]);
+            assert_eq!(res.stop_gap.as_deref(), Some("Stops · Incomplete planner."));
+            assert!(res.suggestion.waypoint.is_none() && res.suggestion.stop.is_none());
+            assert!(res.suggestion.description.is_some());
+            assert_eq!(run.requests, 0);
+        },
+    );
+}
+
+#[test]
+fn stop_coverage_and_name_checks_are_independent_of_titles() {
+    fn nodes() -> Result<Reply> {
+        json_reply(dense_nodes(1))
+    }
+    for (transport, expected) in [
+        (
+            (|_| json_reply(counted(json!({"elements":[]}), 0))) as Transport,
+            NO_VISIT,
+        ),
+        (|_| json_reply(dense_nodes(STOP_NODE_LIMIT + 1)), CAPPED),
+        (
+            |_| {
+                Ok(Reply {
+                    status: 403,
+                    retry: None,
+                    body: vec![],
+                })
+            },
+            MAP_FAILED,
+        ),
+        (
+            |req| {
+                if req.build().unwrap().method() == reqwest::Method::POST {
+                    nodes()
+                } else {
+                    json_reply(json!({"error":{"code":"busy"}}))
+                }
+            },
+            WIKI_FAILED,
+        ),
+        (
+            |req| {
+                if req.build().unwrap().method() == reqwest::Method::POST {
+                    nodes()
+                } else {
+                    json_reply(json!({"entities":{"Q1":{"labels":{"en":{"value":"Other"}}}}}))
+                }
+            },
+            UNVERIFIED,
+        ),
+    ] {
+        exercise(&Preferences::default(), transport, |service, _| {
+            let mut run = Run::default();
+            let response = service
+                .fetch(&track(), [false, false, true], &mut run, &|| false)
+                .unwrap();
+            assert!(response.stop_gap.as_deref().unwrap().contains(expected));
+            assert_eq!(response.deferred, [false, false, true]);
+            assert_eq!(run.requests, 0);
+            assert_eq!(
+                service.pace.contains_key("Wikidata"),
+                matches!(expected, WIKI_FAILED | UNVERIFIED)
+            );
+        });
+    }
+}
+
+#[test]
+fn stop_provider_failures_are_actionable_and_redacted() {
+    let prefs = Preferences {
+        nextgis: true,
+        ..Default::default()
+    };
+    for expected in [FALLBACK_ACCESS, FALLBACK_FAILED] {
+        exercise(
+            &prefs,
+            |_| {
+                Ok(Reply {
+                    status: 403,
+                    retry: None,
+                    body: vec![],
+                })
+            },
+            |service, _| {
+                if expected == FALLBACK_ACCESS {
+                    service.fallback = |_| Err("private link".into());
+                }
+                service.highlights = |_, _| Err("private details".into());
+                let response = service
+                    .fetch(&track(), [false, false, true], &mut Run::default(), &|| {
+                        false
+                    })
+                    .unwrap();
+                assert_eq!(
+                    response.stop_gap,
+                    Some(format!("Stops · {expected} Komoot Highlights unavailable."))
+                );
+                assert!(response.deferred[2] && response.suggestion.waypoint.is_none());
+            },
+        );
+    }
+}
+
+#[test]
+fn an_existing_stop_name_does_not_hide_the_next_verified_visit() {
+    let mut r = track();
+    r.segments[0].push(point(-51.009));
+    exercise(
+        &Preferences::default(),
+        |req| {
+            if req.build().unwrap().method() == reqwest::Method::POST {
+                json_reply(counted(
+                    json!({"elements":[
+                        {"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Home Label","wikidata":"Q1"}},
+                        {"type":"node","lat":-51.010001,"lon":-1.012345,"tags":{"name":"Brook","wikidata":"Q2"}}
+                    ]}),
+                    2,
+                ))
+            } else {
+                json_reply(
+                    json!({"entities":{"Q1":{"labels":{"en":{"value":"Home Label"}}},"Q2":{"labels":{"en":{"value":"Brook"}}}}}),
+                )
+            }
+        },
+        |service, _| {
+            service.highlights = |_, _| Err("unavailable".into());
+            let blocked = service
+                .fetch(&r, [false, false, true], &mut Run::default(), &|| false)
+                .unwrap();
+            assert!(blocked.deferred[2] && blocked.suggestion.waypoint.is_none());
+            assert!(blocked.stop_gap.unwrap().contains("stop order"));
+            r.stops[0].lat = r.segments[0][0].lat;
+            r.stops[0].lon = r.segments[0][0].lon;
+            service.pace.clear();
+            let response = service
+                .fetch(&r, [false, false, true], &mut Run::default(), &|| false)
+                .unwrap();
+            assert_eq!(response.suggestion.stop.as_deref(), Some("Brook"));
+            assert!(response.stop_gap.is_none() && !response.deferred[2]);
+        },
+    );
 }
 
 #[test]
@@ -842,7 +1184,7 @@ fn stop_during_pacing_write_prevents_transmission_and_charges() {
             assert_eq!(result.err().as_deref(), Some(CANCEL));
             assert_eq!((run.requests, run.cost), (0, Some(0.)));
             let result = service.places(&track(), [true, false, false], &|| stopped("Overpass"));
-            assert_eq!(result.err().as_deref(), Some(CANCEL));
+            assert_eq!(result.err(), Some(CANCEL));
         },
     );
 }
@@ -862,7 +1204,9 @@ fn free_rates_unused_models_partial_and_offline_usage() {
     };
     charge(&mut run, &tokens, &p, false);
     assert_eq!(run.cost, Some(0.));
+    assert!(!run.missing_rates);
     charge(&mut run, &tokens, &p, true);
+    assert!(run.missing_rates);
     assert_eq!(run.cost, None);
     charge(&mut run, &tokens, &p, false);
     assert_eq!(run.partial_cost, Some(0.));
@@ -1471,22 +1815,34 @@ fn extra_settlements_are_title_only_and_cannot_leak_into_stops_on_partial_output
 #[test]
 fn local_waterway_match_survives_unavailable_stop_verification() {
     fn provider(req: RequestBuilder) -> Result<Reply> {
-        match req.build().unwrap().url().host_str().unwrap() {
-            "overpass-api.de" => json_reply(extended_map(
-                &track(),
-                [
-                    vec![
-                        json!({"type":"node","lat":-51.011,"lon":-1.012345,"tags":{"place":"town","name":"Town","wikidata":"Q1"}}),
+        let request = req.build().unwrap();
+        match request.url().host_str().unwrap() {
+            "overpass-api.de" => {
+                let mut map = extended_map(
+                    &track(),
+                    [
+                        vec![
+                            json!({"type":"node","lat":-51.011,"lon":-1.012345,"tags":{"place":"town","name":"Town","wikidata":"Q1"}}),
+                        ],
+                        vec![],
+                        vec![
+                            json!({"type":"way","id":9,"tags":{"waterway":"canal"},"geometry":[point(-51.012),point(-51.011)]}),
+                        ],
+                        vec![
+                            json!({"type":"relation","tags":{"type":"waterway","waterway":"canal","name":"Blue Canal"},"members":[{"type":"way","ref":9,"role":"main_stream"}]}),
+                        ],
                     ],
-                    vec![],
-                    vec![
-                        json!({"type":"way","id":9,"tags":{"waterway":"canal"},"geometry":[point(-51.012),point(-51.011)]}),
-                    ],
-                    vec![
-                        json!({"type":"relation","tags":{"type":"waterway","waterway":"canal","name":"Blue Canal"},"members":[{"type":"way","ref":9,"role":"main_stream"}]}),
-                    ],
-                ],
-            )),
+                );
+                // Corridor settlements are title-only. Include a genuine visit to exercise failed verification.
+                map["elements"].as_array_mut().unwrap().insert(0, json!({"type":"node","lat":-51.011111,"lon":-1.012345,"tags":{"name":"Bridge","wikidata":"Q2"}}));
+                let body =
+                    std::str::from_utf8(request.body().unwrap().as_bytes().unwrap()).unwrap();
+                json_reply(if body.contains("out+body+256") {
+                    counted(map, 1)
+                } else {
+                    map
+                })
+            }
             "www.wikidata.org" => Ok(Reply {
                 status: 403,
                 retry: None,
@@ -1510,7 +1866,11 @@ fn local_waterway_match_survives_unavailable_stop_verification() {
         assert_eq!(response.title_gap.as_deref(), Some(KEPT));
         assert!(!service.pace.contains_key("Wikidata"));
         service.pace.clear();
-        let (places, _, keep) = service.places(&r, [true, false, true], &|| false).unwrap();
+        let Lookup {
+            places,
+            preserve: keep,
+            ..
+        } = service.places(&r, [true, false, true], &|| false).unwrap();
         assert!(places.is_empty() && keep && service.pace.contains_key("Wikidata"));
     });
 }

@@ -61,9 +61,9 @@ pub fn unattended() -> Result<(), String> {
     Ok(())
 }
 
-fn read_slot(slot: &str) -> Result<Option<String>, String> {
+fn read_slot(slot: &str, _quiet: bool) -> Result<Option<String>, String> {
     #[cfg(target_os = "linux")]
-    if UNATTENDED.load(Ordering::SeqCst) {
+    if _quiet || UNATTENDED.load(Ordering::SeqCst) {
         // keyring's interactive search can request Unlock. Search for the
         // exact desktop attributes and read only an already-unlocked item.
         use dbus_secret_service::{EncryptionType, SecretService};
@@ -194,7 +194,8 @@ pub fn load_session(account: &str) -> Result<Session, String> {
     if !valid_id(account) {
         return Err(INVALID.into());
     }
-    let token = read_slot(&format!("komoot/{account}"))?.ok_or("Sign in to Komoot again.")?;
+    let token =
+        read_slot(&format!("komoot/{account}"), false)?.ok_or("Sign in to Komoot again.")?;
     Session::from_token(account, token)
 }
 
@@ -239,6 +240,15 @@ pub fn save_provider_key(
     replace(&provider_entry(account, provider, endpoint)?, key)
 }
 
+/// Non-interactive profile check. Return only availability, never a secret.
+pub fn credential_access(account: &str, service: &str, endpoint: &str) -> Result<bool, String> {
+    let slot = match service {
+        "komoot" if valid_id(account) => format!("komoot/{account}"),
+        _ => provider_slot(account, service, endpoint)?,
+    };
+    Ok(read_slot(&slot, true)?.is_some())
+}
+
 /// Only an explicit Settings check may prompt for access to an existing item.
 pub fn check_credential(account: &str, service: &str, endpoint: &str) -> Result<bool, String> {
     if UNATTENDED.load(Ordering::SeqCst) {
@@ -273,7 +283,7 @@ pub fn load_provider_key(
     provider: &str,
     endpoint: &str,
 ) -> Result<Option<String>, String> {
-    read_slot(&provider_slot(account, provider, endpoint)?)
+    read_slot(&provider_slot(account, provider, endpoint)?, false)
 }
 
 pub fn remove_provider_key(account: &str, provider: &str, endpoint: &str) -> Result<(), String> {

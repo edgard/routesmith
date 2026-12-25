@@ -55,6 +55,75 @@ fn ready(cx: &mut TestAppContext) -> Entity<Controller> {
 }
 
 #[gpui_kit::test]
+fn inaccessible_credentials_have_an_actionable_library_warning(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt;
+    let p = crate::tests::Preview::open(1024., 720., cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let controller = cx.read(|cx| p.view.read(cx).controller.clone());
+    controller.update(cx, |v, cx| {
+        let s = v.snapshot().unwrap().clone();
+        v.credentials.set(&s, "komoot", Err("locked".into()));
+        v.credentials.set(&s, "ai", Ok(false));
+        cx.notify();
+    });
+    p.check(cx, |w, cx| {
+        assert_eq!(
+            w.find("access-warning").label(),
+            Some("Check access: Komoot · Open Connections")
+        );
+        w.click("access-warning", cx);
+    });
+    p.check(cx, |w, cx| {
+        assert!(w.find("manage-komoot").visible());
+        assert!(w.try_find("check-all-credentials").is_none());
+        assert!(controller.read(cx).snapshot().unwrap().history.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn credential_results_are_independent_and_scoped(cx: &mut TestAppContext) {
+    let controller = ready(cx);
+    controller.update(cx, |v, cx| {
+        let s = v.snapshot().unwrap().clone();
+        let report = routesmith_application::CredentialReport {
+            account: s.account.clone(),
+            endpoint: s.preferences.ai.clone(),
+            komoot: Ok(true),
+            ai: Err("locked".into()),
+            nextgis: Ok(false),
+        };
+        v.credentials.begin("all");
+        assert_eq!(v.credential_status("ai"), "Checking access…");
+        v.reconcile_outcome(Outcome::Credentials(report.clone()), None);
+        v.check_profile_access(cx);
+        assert_eq!(v.credential_status("komoot"), "Available");
+        assert_eq!(v.credential_status("nextgis"), "Not set");
+        assert!(v.credential_status("ai").contains("locked"));
+        assert_eq!(v.access_warning().as_deref(), Some("Check access: AI"));
+        assert!(!v.needs_ai_key());
+        assert!(v.access_problem([false, true, false]).is_none());
+        v.reconcile_outcome(Outcome::Notice("unrelated".into()), None);
+        assert!(v.credential_status("ai").contains("locked"));
+        v.remember_ai(true);
+        for stale in [
+            routesmith_application::CredentialReport {
+                account: "different".into(),
+                ..report.clone()
+            },
+            routesmith_application::CredentialReport {
+                endpoint: "https://other.invalid".into(),
+                ..report
+            },
+        ] {
+            v.reconcile_outcome(Outcome::Credentials(stale), None);
+        }
+        assert_eq!(v.credential_status("ai"), "Available");
+        assert_eq!(v.credential_status("komoot"), "Available");
+        assert!(v.access_warning().is_none());
+    });
+}
+
+#[gpui_kit::test]
 fn offline_account_and_reopen_use_only_the_disposable_store(cx: &mut TestAppContext) {
     let controller = ready(cx);
     cx.read(|cx| {
@@ -75,6 +144,15 @@ fn offline_account_and_reopen_use_only_the_disposable_store(cx: &mut TestAppCont
         let desktop = state.desktop.as_ref().unwrap();
         let reopened = desktop.reopen();
         assert_eq!(read(&reopened).unwrap().version, s.version);
+        for interactive in [false, true] {
+            assert!(
+                desktop
+                    .credentials(&scope(s), interactive)
+                    .err()
+                    .unwrap()
+                    .contains("never accesses credentials")
+            );
+        }
         for service in ["komoot", "ai", "nextgis"] {
             let refusal = desktop
                 .provider(&scope(s), service, false, None)
