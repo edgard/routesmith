@@ -23,11 +23,12 @@ Routine desktop CI SHALL check formatting, locked workspace resolution, workflow
 - **THEN** the push itself starts neither routine checks nor a release build
 
 ### Requirement: Code scanning
-CodeQL SHALL scan Actions, Python and Rust on pull requests targeting master. Weekly and manually dispatched scans SHALL also cover the Swift probes independently of desktop packaging.
+CodeQL SHALL scan Actions, Python, Rust and Swift on pull requests targeting master, weekly scans and manual dispatches. All runs SHALL use the same language categories independently of desktop packaging.
 
 #### Scenario: Scan a pull request
 - **WHEN** a pull request targets master
-- **THEN** CodeQL analyzes Actions, Python and Rust on Linux without building Swift probes or desktop installers
+- **THEN** CodeQL analyzes Actions, Python and Rust on Linux and builds only the Swift probes on macOS
+- **AND** scans produce no desktop builds or installers
 
 #### Scenario: Verify all languages
 - **WHEN** the weekly or manual scan runs
@@ -73,6 +74,11 @@ A release SHALL require one verified installer per supported target from the sam
 
 ### Requirement: Verified draft and manual publication
 Automation SHALL deliver a GitHub draft containing exactly the four checked installers, their `SHA256SUMS` and its Sigstore bundle. It MUST verify the signature against the release workflow and commit and compare uploaded files with the originals before reporting success. Only a maintainer publishing the reviewed draft in GitHub Releases SHALL make the release public.
+
+#### Scenario: Bind evidence to verified installers
+- **WHEN** all four uploaded installers have been validated
+- **THEN** automation SHALL attest their build provenance and the source dependency inventory from Cargo.lock before creating a draft
+- **AND** changed installers or missing attestations MUST fail verification
 
 #### Scenario: Detect conflicts with draft visibility
 - **WHEN** the final job finds a draft for the requested version, a tag or published release has appeared since preflight, or the job cannot verify that the version is available

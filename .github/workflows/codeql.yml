@@ -19,8 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Swift probes require a macOS build. Keep PR analysis on Linux.
-        language: ${{ fromJSON(github.event_name == 'pull_request' && '["actions","python","rust"]' || '["actions","python","rust","swift"]') }}
+        # Match the protected branch's language set on every PR.
+        language: [actions, python, rust, swift]
     runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:

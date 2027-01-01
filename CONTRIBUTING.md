@@ -59,7 +59,7 @@ For workflow changes, run `python3 -B -m unittest discover -s .github/scripts` w
 
 ## Security scans
 
-[CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python and Rust on Linux for PRs targeting `master`. The Monday 04:23 UTC scan of `master` and manual runs also build and scan the Swift probes on macOS. Keep GitHub default setup disabled while this workflow handles code scanning. CodeQL runs independently of Quality Gate.
+[CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python and Rust on Linux and the three Swift probes on macOS. Pull requests targeting `master`, weekly scans and manual runs use the same languages so merge protection can compare the results. Only the Swift probes need a build. Keep GitHub default setup disabled while this workflow handles code scanning. CodeQL runs independently of Quality Gate.
 
 ## Check workflows
 
