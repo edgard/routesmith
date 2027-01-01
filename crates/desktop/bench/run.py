@@ -47,6 +47,11 @@ def command(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
 
 
+def macos_minimum(binary):
+    return next(line.split()[1] for line in command("otool", "-l", binary).splitlines()
+                if line.strip().startswith("minos "))
+
+
 def check_dependencies():
     tree = command("cargo", "tree", "--manifest-path", PREVIEW / "Cargo.toml", "--frozen",
                    "-p", "routesmith-native", "-p", "routesmith-worker", "-e", "normal,build", "--format", "{p} [{f}]")

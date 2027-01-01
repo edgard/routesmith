@@ -4,7 +4,7 @@ import plistlib
 import subprocess
 import tempfile
 
-from run import ROOT, TARGET, command, digest
+from run import ROOT, TARGET, command, digest, macos_minimum
 
 APP = TARGET / "Routesmith Native Preview.app"
 POLICY = """(version 1)
@@ -72,18 +72,18 @@ def verify():
         contents = base / APP.name / "Contents"
         info = plistlib.loads((contents / "Info.plist").read_bytes())
         binary = contents / "MacOS/routesmith-native-preview"
+        minimum = info["LSMinimumSystemVersion"]
         if (info["CFBundleIdentifier"] != "org.routesmith.desktop.gpui-preview"
                 or info["CFBundleExecutable"] != binary.name
-                or info["LSMinimumSystemVersion"] != "14.0"
                 or command("lipo", "-archs", binary) != "arm64"
-                or "minos 14.0" not in command("otool", "-l", binary)):
+                or macos_minimum(binary) != minimum):
             raise RuntimeError("Unexpected preview identity, architecture or deployment target")
         command("codesign", "--verify", "--strict", contents.parent)
         links = command("otool", "-L", binary).splitlines()[1:]
         if not links or any(not line.strip().startswith(("/System/Library/", "/usr/lib/"))
                             or "WebKit" in line or "JavaScriptCore" in line for line in links):
             raise RuntimeError("Unexpected linked libraries")
-        print("Signed arm64 preview, macOS 14.0,", len(links), "system dependencies")
+        print(f"Signed arm64 preview, macOS {minimum},", len(links), "system dependencies")
         print("Executable SHA-256", digest(binary))
         print("Archive SHA-256", digest(archive), archive.stat().st_size, "bytes")
         probe = base / "visible-window"

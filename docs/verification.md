@@ -21,9 +21,9 @@ Local measurements and historical readiness scores are not release gates. There 
 
 ## Release checks
 
-Only the [manual workflow](../.github/workflows/release.yml) packages the app on GitHub. All four targets must pass [installer checks](../.github/scripts/check-install.py) on disposable runners. Each opens the installed app, checks its visible window, licenses and worker, then stops the app. No Preview build or general regression suite runs here.
+Only the [manual workflow](../.github/workflows/release.yml) packages the app on GitHub. All three targets must pass [installer checks](../.github/scripts/check-install.py) on disposable runners. Each opens the installed app, checks its visible window, licenses and worker, then stops the app. No Preview build or general regression suite runs here.
 
-- Apple silicon and Intel Macs: check ZIP architecture and signatures. Apple silicon also exercises a temporary launchd registration.
+- On Apple silicon, check the ZIP architecture, deployment target, signatures and a temporary launchd registration.
 - Windows x64: validate all 35 daily task definitions without registering a task, install and remove the per-user NSIS package.
 - Ubuntu 24.04 amd64: install and verify the Debian package, launch under Xvfb and check removal.
 

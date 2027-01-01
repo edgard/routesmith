@@ -28,7 +28,7 @@ Use `task --list` for the available commands.
 
 ## Run the app
 
-Use Rust 1.100.1 with rustfmt, Python 3, Make and Git. The reference Mac uses Xcode with the Metal toolchain, Swift and jq. Run `make setup` once to cache locked dependencies. The release executable needs none of these developer tools.
+Use Rust 1.100.1 with rustfmt, Python 3, Make and Git. The reference Mac uses Apple silicon, macOS 26 or later, Xcode with the Metal toolchain, Swift and jq. Run `make setup` once to cache locked dependencies. The release executable needs none of these developer tools.
 
 | Command | Result |
 | --- | --- |
@@ -53,7 +53,7 @@ Build Preview in its own Cargo invocation. It enables synthetic providers. Do no
 
 Before merging code, run `make setup` for new dependencies, then `make check` and `make test` locally. For desktop, profile or packaging changes, also run `make verify-mac` on Apple silicon and the relevant [upgrade checks](docs/release.md#check-an-upgrade). See the [verification guide](docs/verification.md). Benchmarking is optional.
 
-Every PR runs Rust formatting, locked workspace dependency resolution, dependency review, domain library tests and offline release tests on Linux. Run `cargo test --locked -p routesmith-domain --lib` to reproduce the domain checks. Quality Gate combines these results with the title and workflow checks. Run the full application suite locally. Only a [manual release](docs/release.md) builds and verifies all four installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
+Every PR runs Rust formatting, locked workspace dependency resolution, dependency review, domain library tests and offline release tests on Linux. Run `cargo test --locked -p routesmith-domain --lib` to reproduce the domain checks. Quality Gate combines these results with the title and workflow checks. Run the full application suite locally. Only a [manual release](docs/release.md) builds and verifies all three installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
 
 For workflow changes, run `python3 -B -m unittest discover -s .github/scripts` with Python 3.11 or newer and run the [workflow checks](#check-workflows). The release tests use offline Cargo fixtures and simulated GitHub and signing operations. Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.
 
