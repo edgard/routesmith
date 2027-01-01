@@ -29,7 +29,17 @@ setting. Continue to verify the signed manifest above for every version.
 
 ```sh
 gh release verify-asset "$TAG" "$FILE" --repo edgard/routesmith
+for predicate in https://slsa.dev/provenance/v1 https://spdx.dev/Document/v2.3; do
+  gh attestation verify "$FILE" --repo edgard/routesmith --source-digest "$COMMIT" \
+    --cert-identity https://github.com/edgard/routesmith/.github/workflows/release.yml@refs/heads/master \
+    --predicate-type "$predicate"
+done
 ```
+
+The SPDX inventory describes the source dependencies in `Cargo.lock`.
+It can include crates used on other platforms and excludes system libraries.
+For a machine-readable inventory add `--format json` to the SPDX check and
+read `verificationResult.statement.predicate` from the verified result.
 
 See [recovery](recovery.md) for profile locations and removal. Back up your profile before replacing an older installation. Verify the installed app before enabling a schedule.
 
@@ -86,13 +96,19 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
 shasum -a 256 -c SHA256SUMS
 ```
 
-Require four successful checks. If anything changed, failed or is missing, **do not publish**. Inspect and discard the affected draft before retrying. Otherwise click **Publish release** in GitHub Releases without changing the tag, target or assets. GitHub creates the tag at the reviewed commit. Never move or reuse a tag. After publication use [tag-based verification](#verify-a-download), including for prereleases.
+Confirm all four installer checks. Before publication, also run the two
+`gh attestation verify` checks above on each installer with the reviewed
+run commit. The draft job validates the four uploads before attesting the
+digests and rechecks the files before signing. If attestation fails before
+draft creation, retry the failed job while the build artifacts are available.
+If anything changed, failed or is missing, **do not publish**. Inspect and discard the affected draft before retrying. Otherwise click **Publish release** in GitHub Releases without changing the tag, target or assets. GitHub creates the tag at the reviewed commit. Never move or reuse a tag. After publication use [tag-based verification](#verify-a-download), including for prereleases.
 
 Confirm that GitHub marks the release **Immutable** and that
 [Verify published desktop release](../.github/workflows/verify-release.yml)
 passes. This read-only workflow runs after manual publication, including for
 release candidates. It checks the tagged commit, GitHub's attestations for
-all six assets, the signing workflow and all four installer checksums.
+all six assets, the signing workflow, all four installer checksums and each
+installer’s build provenance and SPDX inventory.
 
 Repeat the check from a checkout with Python 3.11+, GitHub CLI and Cosign.
 Use the published tag. Older releases such as `v1.2.0` lack immutable release

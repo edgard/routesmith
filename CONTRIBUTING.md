@@ -7,25 +7,24 @@ Search [existing issues](https://github.com/edgard/routesmith/issues) first. Use
 for public feedback. For a suspected vulnerability, follow the
 [security policy](SECURITY.md) and report it privately.
 
-Follow the [code of conduct](CODE_OF_CONDUCT.md) in project discussions.
+Follow the [code of conduct](https://github.com/edgard/.github/blob/master/CODE_OF_CONDUCT.md) in project discussions.
 
 ## Open a pull request
 
-Use a [Conventional Commit](https://www.conventionalcommits.org/) title such as
-`fix(api): handle missing inputs` or `docs: explain setup`. The title becomes the
-squash commit subject. Choose `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`,
-`refactor`, `revert`, `style` or `test`. A scope is optional. Put `!` before
-the colon for a breaking change. CI checks the title again after edits.
-
-Work on a branch based on `master`. Keep the change focused, explain why
-it helps and link any related issue. Open the PR against `master`. In the PR
-template, record what you tested and any checks you could not run.
+Follow the [shared PR and title guidelines](https://github.com/edgard/.github/blob/master/CONTRIBUTING.md#open-a-pull-request).
+The PR title becomes the squash commit subject. CI checks it again after edits.
 
 Before merging, bring the branch up to date, resolve review conversations
 and wait for the [required `Quality Gate`](.github/workflows/ci.yml) to pass.
 
 Use the offline sample for screenshots and reproduction steps. For desktop changes,
 include the operating system and architecture you tested.
+
+## Developer commands
+
+Install [Task](https://taskfile.dev/installation/) (`brew install go-task` on macOS).
+Run `task setup` to cache dependencies and `task check` to reproduce the lightweight Linux PR checks. Use `make check` and `task test` for full local coverage. The existing Make targets remain available.
+Use `task --list` for the available commands.
 
 ## Run the app
 
@@ -64,7 +63,6 @@ For workflow changes, run `python3 -B -m unittest discover -s .github/scripts` w
 
 ## Check workflows
 
-Run `actionlint -shellcheck shellcheck` and
-`zizmor --offline --min-severity medium .github` from the repository root.
-Quality Gate requires both checks. The [PR workflow](.github/workflows/ci.yml)
-pins the tool images by digest.
+Follow the [shared workflow checks](https://github.com/edgard/.github/blob/master/CONTRIBUTING.md#check-workflows).
+The [PR workflow](.github/workflows/ci.yml) pins the shared checks and keeps
+this project’s tests and Quality Gate local.

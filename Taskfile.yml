@@ -1,0 +1,37 @@
+---
+version: '3'
+tasks:
+  default:
+    cmds: [task --list]
+
+  setup:
+    desc: Cache locked dependencies
+    cmds: [make setup]
+  fmt:
+    desc: Format Rust sources
+    cmds: [cargo fmt --all]
+  lint:
+    desc: Check formatting and locked dependency resolution for Linux
+    cmds:
+      - cargo fmt --all -- --check
+      - cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
+  test:
+    desc: Run the full local test suite
+    cmds:
+      - make test
+      - task: test:release
+  test:release:
+    desc: Exercise release safeguards offline
+    cmds: [python3 -B -m unittest discover -s .github/scripts]
+  check:
+    desc: Run the lightweight PR suite
+    cmds:
+      - task: lint
+      - cargo test --locked -p routesmith-domain --lib
+      - task: test:release
+  build:
+    desc: Build the release workspace
+    cmds: [make build]
+  clean:
+    desc: Remove Cargo build outputs
+    cmds: [cargo clean]
