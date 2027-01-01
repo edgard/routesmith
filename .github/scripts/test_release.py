@@ -263,3 +263,58 @@ class Artifacts(ReleaseTest):
         self.assertIn('overwrite: true', workflow)
         for target in release.TARGETS:
             self.assertIn(f'target: {target}', workflow)
+
+
+class PublishedTest(unittest.TestCase):
+    def setUp(self):
+        self.tag = 'v1.5.0-rc.1'
+        self.sha = 'a' * 40
+        self.packages = [f'Routesmith_1.5.0-rc.1_{t}' for t in release.TARGETS]
+        self.files = {name: name.encode() for name in self.packages}
+        self.files['SHA256SUMS'] = ''.join(
+            f'{sha256(data).hexdigest()}  {name}\n' for name, data in self.files.items()
+        ).encode()
+        self.files['SHA256SUMS.sigstore.json'] = b'signature'
+        self.metadata = dict(tag_name=self.tag, target_commitish=self.sha, draft=False, immutable=True,
+                             prerelease=True, assets=[dict(name=n, state='uploaded') for n in self.files])
+        self.verified = []
+        api = patch.object(release, 'api', self.read)
+        run = patch.object(release.subprocess, 'run', self.command)
+        for mock in (api, run):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def read(self, path):
+        result = {f'releases/tags/{self.tag}': self.metadata, f'commits/{self.tag}': {'sha': self.sha}}[path]
+        return json.dumps(result).encode()
+
+    def command(self, cmd, check):
+        self.assertTrue(check)
+        if cmd[:4] == ['gh', 'release', 'download', self.tag]:
+            for name, data in self.files.items():
+                (Path(cmd[cmd.index('--dir') + 1]) / name).write_bytes(data)
+        elif cmd[:4] == ['gh', 'release', 'verify-asset', self.tag]:
+            self.verified.append(cmd[4].name)
+        else:
+            self.assertEqual(cmd[:2], ['cosign', 'verify-blob'])
+            self.assertEqual(cmd[cmd.index('--certificate-github-workflow-sha') + 1], self.sha)
+            self.verified.append('cosign')
+
+    def test_all_assets_and_signature_checked(self):
+        release.verify_published(self.tag)
+        self.assertCountEqual(self.verified, [*self.files, 'cosign'])
+
+    def test_reject_invalid_publication_before_download(self):
+        with patch.object(release.subprocess, 'run') as run:
+            with self.assertRaises(ValueError):
+                release.verify_published('--latest')
+            for change in (dict(immutable=False), dict(target_commitish='master'), dict(prerelease=False),
+                           dict(assets=self.metadata['assets'] * 2)):
+                with patch.dict(self.metadata, change), self.assertRaises(ValueError):
+                    release.verify_published(self.tag)
+            run.assert_not_called()
+
+    def test_mismatch_with_signed_manifest(self):
+        self.files[self.packages[0]] = b'modified'
+        with self.assertRaises(ValueError):
+            release.verify_published(self.tag)
