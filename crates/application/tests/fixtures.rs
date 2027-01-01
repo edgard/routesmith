@@ -31,9 +31,9 @@ fn refreshed(name: &str) -> Snapshot {
 }
 
 fn hash(value: impl serde::Serialize) -> String {
-    let mut sha = Sha256::new();
+    let mut sha = digest_io::IoWrapper(Sha256::new());
     serde_json::to_writer(&mut sha, &value).unwrap();
-    format!("{:x}", sha.finalize())
+    hex::encode(sha.0.finalize())
 }
 
 fn totals<'a>(routes: impl Iterator<Item = &'a Route>) -> (u32, u32) {
