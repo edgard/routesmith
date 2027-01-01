@@ -11,7 +11,6 @@ concurrency:
 
 env:
   RUSTUP_TOOLCHAIN: '1.100.1'
-  MACOSX_DEPLOYMENT_TARGET: '14.0'
 
 jobs:
   preflight:
@@ -36,7 +35,6 @@ jobs:
       matrix:
         include:
           - {os: macos-latest, target: arm64.zip}
-          - {os: macos-26-intel, target: x86_64.zip}
           - {os: windows-2025, target: x64-setup.exe}
           - {os: ubuntu-24.04, target: amd64.deb}
     runs-on: ${{ matrix.os }}

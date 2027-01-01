@@ -8,7 +8,7 @@ import shutil
 import sys
 import tempfile
 
-from bench.run import ROOT, TARGET, PREVIEW, check_dependencies, command, digest
+from bench.run import ROOT, TARGET, PREVIEW, check_dependencies, command, digest, macos_minimum
 
 VERSION = re.search(r'^version = "([^"]+)"$', (ROOT / "Cargo.toml").read_text(), re.M).group(1)
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", VERSION):
@@ -34,7 +34,7 @@ def stage(base, archive=ARCHIVE):
                  CFBundleIdentifier="org.routesmith.desktop", CFBundleExecutable="routesmith-native",
                  CFBundleShortVersionString=version, CFBundleVersion=VERSION.replace("-rc.", "fc"),
                  LSApplicationCategoryType="public.app-category.sports")
-    assert plist["LSMinimumSystemVersion"] == "14.0"
+    minimum = plist["LSMinimumSystemVersion"]
     (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
     for asset in (PREVIEW / "assets/icon.icns", ROOT / "LICENSE",
                   PREVIEW / "assets/OFL.txt", PREVIEW / "assets/LICENSE-LUCIDE"):
@@ -43,8 +43,8 @@ def stage(base, archive=ARCHIVE):
     for name, source in SOURCES.items():
         binary = mac / name
         shutil.copy2(source, binary)
-        assert command("lipo", "-archs", binary) == platform.machine()
-        assert "minos 14.0" in command("otool", "-l", binary), name
+        assert command("lipo", "-archs", binary) == "arm64"
+        assert macos_minimum(binary) == minimum, name
         links = command("otool", "-L", binary)
         assert "WebKit" not in links and "JavaScriptCore" not in links
         data = binary.read_bytes()
@@ -68,6 +68,8 @@ def main():
     parser.parse_args()
     if not __debug__:
         parser.error("Package verification requires Python assertions")
+    if sys.platform == "darwin" and platform.machine() != "arm64":
+        raise SystemExit("Mac packages require Apple silicon")
     command("cargo", "build", "--release", "--locked", "-p", "routesmith-native", "-p", "routesmith-worker")
     check_dependencies()
     out = TARGET / "packages"
@@ -78,7 +80,7 @@ def main():
             archive = base / "candidate.zip"
             stage(base, archive)
             print("Ad hoc macOS signature. First launch may require approval in System Settings.")
-            archive = archive.replace(out / f"Routesmith_{VERSION}_{platform.machine()}.zip")
+            archive = archive.replace(out / f"Routesmith_{VERSION}_arm64.zip")
         elif sys.platform == "win32":
             archive = out / f"Routesmith_{VERSION}_x64-setup.exe"
             command("makensis", f"/DVERSION={VERSION}", f"/DOUTPUT={archive}", PREVIEW / "windows.nsi")

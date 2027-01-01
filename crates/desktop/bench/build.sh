@@ -1,5 +1,4 @@
 #!/bin/sh
-export MACOSX_DEPLOYMENT_TARGET=14.0
 set -eu
 cd "$(dirname "$0")/../../.."
 cargo test --release --frozen -p routesmith-application --features synthetic --test fixtures -- --ignored --exact large_libraries touring --test-threads=1

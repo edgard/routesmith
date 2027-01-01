@@ -6,6 +6,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -153,10 +154,10 @@ class Delivery(ReleaseTest):
             release.draft()
         self.upload.assert_not_called()
 
-    def test_six_assets_verified_by_id(self):
+    def test_all_assets_verified_by_id(self):
         release.draft()
-        self.assertEqual(self.upload.call_count, 6)
-        self.assertEqual(self.api.call_count, 9)  # two lookups, draft metadata and six assets
+        self.assertEqual(self.upload.call_count, len(self.files))
+        self.assertEqual(self.api.call_count, 3 + len(self.files))  # two lookups, metadata and assets
         summary = Path('summary').read_text()
         for value in (SHA, self.metadata['html_url'], 'v1.0.0'):
             self.assertIn(value, summary)
@@ -194,7 +195,7 @@ class Signing(ReleaseTest):
             p.write_bytes(b'installer')
         with patch('release.subprocess.run') as run:
             files = release.sign(packages, Path('.'))
-            self.assertEqual(len(files), 6)
+            self.assertEqual(len(files), 5)
             digest = sha256(b'installer').hexdigest()
             self.assertEqual(files[-2].read_text().splitlines(), [f'{digest}  {p.name}' for p in packages])
             verify = run.call_args.args[0]
@@ -240,11 +241,11 @@ class Artifacts(ReleaseTest):
                 release.collect('1.0.0', Path('.'))
         self.upload('arm64.zip')
         packages = release.collect('1.0.0', Path('.'))
-        self.assertEqual([p.read_text() for p in packages], ['4', '1', '2', '3'])
+        self.assertEqual([p.read_text() for p in packages], ['3', '1', '2'])
         for target in release.TARGETS:
             self.upload(target)
         packages = release.collect('1.0.0', Path('.'))
-        self.assertEqual([p.read_text() for p in packages], ['5', '6', '7', '8'])
+        self.assertEqual([p.read_text() for p in packages], ['4', '5', '6'])
 
     def test_invalid_installer_set(self):
         target = 'arm64.zip'
@@ -272,8 +273,17 @@ class Artifacts(ReleaseTest):
         self.assertNotIn('continue-on-error', workflow)
         self.assertIn('fail-fast: false', workflow)
         self.assertIn('overwrite: true', workflow)
-        for target in release.TARGETS:
-            self.assertIn(f'target: {target}', workflow)
+
+    def test_release_targets_match_supported_platforms(self):
+        workflow = (Path(__file__).resolve().parents[1] / 'workflows/release.yml').read_text()
+        expected = ('arm64.zip', 'x64-setup.exe', 'amd64.deb')
+        self.assertEqual(release.TARGETS, expected)
+        self.assertCountEqual(re.findall(r'target: ([\w.-]+)', workflow), expected)
+        for target in expected:
+            self.upload(target)
+        self.upload('x86_64.zip')
+        with self.assertRaisesRegex(ValueError, 'additional release artifact'):
+            release.collect('1.0.0', Path('.'))
 
 
 class PublishedTest(unittest.TestCase):

@@ -24,12 +24,11 @@ Choose the installer for your computer and download both checksum files from the
 
 | Platform | File |
 | --- | --- |
-| macOS 14 or later, Apple silicon | `Routesmith_<version>_arm64.zip` |
-| macOS 14 or later, Intel | `Routesmith_<version>_x86_64.zip` |
+| macOS 26 or later, Apple silicon | `Routesmith_<version>_arm64.zip` |
 | Windows x64 | `Routesmith_<version>_x64-setup.exe` |
 | Ubuntu 24.04 amd64 | `Routesmith_<version>_amd64.deb` |
 
-Mac builds use ad hoc signatures and may require [first-open approval](docs/release.md#install-on-mac).
+New Mac releases require Apple silicon. For older packages, check the platform list in the corresponding release notes. Mac builds use ad hoc signatures and may require [first-open approval](docs/release.md#install-on-mac).
 
 ## How it works
 

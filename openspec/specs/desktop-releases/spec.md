@@ -55,7 +55,7 @@ A release SHALL require one verified installer per supported target from the sam
 
 #### Scenario: Verify all supported targets
 - **WHEN** a valid release request runs
-- **THEN** the checks exercise the Apple silicon and Intel Mac ZIPs, Windows x64 setup EXE and Ubuntu amd64 Debian package
+- **THEN** the checks exercise the Apple silicon ZIP for macOS 26 or later, Windows x64 setup EXE and Ubuntu amd64 Debian package
 - **AND** Windows and Ubuntu removal checks and offline Windows daily task definition validation pass before the set is accepted
 
 #### Scenario: Refuse incomplete or substituted output
@@ -63,8 +63,8 @@ A release SHALL require one verified installer per supported target from the sam
 - **THEN** the workflow fails without offering a release for approval or substituting a previous build
 
 #### Scenario: Retry only the unavailable platform
-- **WHEN** Apple silicon is cancelled twice while the other three targets pass, then succeeds on a partial retry of the same run and commit
-- **THEN** the release uses the newly verified Apple silicon ZIP and the three retained verified installers without rebuilding them
+- **WHEN** Apple silicon is cancelled twice while the other two targets pass, then succeeds on a partial retry of the same run and commit
+- **THEN** the release uses the newly verified Apple silicon ZIP and the two retained verified installers without rebuilding them
 - **AND** signing still requires exactly one valid installer for each target
 
 #### Scenario: Refuse stale retry output
@@ -73,10 +73,10 @@ A release SHALL require one verified installer per supported target from the sam
 - **AND** an installer from a different run is never accepted, even for the same commit
 
 ### Requirement: Verified draft and manual publication
-Automation SHALL deliver a GitHub draft containing exactly the four checked installers, their `SHA256SUMS` and its Sigstore bundle. It MUST verify the signature against the release workflow and commit and compare uploaded files with the originals before reporting success. Only a maintainer publishing the reviewed draft in GitHub Releases SHALL make the release public.
+Automation SHALL deliver a GitHub draft containing exactly the three checked installers, their `SHA256SUMS` and its Sigstore bundle. It MUST verify the signature against the release workflow and commit and compare uploaded files with the originals before reporting success. Only a maintainer publishing the reviewed draft in GitHub Releases SHALL make the release public.
 
 #### Scenario: Bind evidence to verified installers
-- **WHEN** all four uploaded installers have been validated
+- **WHEN** all three uploaded installers have been validated
 - **THEN** automation SHALL attest their build provenance and the source dependency inventory from Cargo.lock before creating a draft
 - **AND** changed installers or missing attestations MUST fail verification
 
@@ -87,7 +87,7 @@ Automation SHALL deliver a GitHub draft containing exactly the four checked inst
 #### Scenario: Review the prepared release
 - **WHEN** draft verification succeeds
 - **THEN** the maintainer receives the draft link, version and full source commit SHA for review
-- **AND** the review instructions verify the draft target and signed manifest against the successful run's SHA and all four installers against that manifest without requiring a published tag
+- **AND** the review instructions verify the draft target and signed manifest against the successful run's SHA and all three installers against that manifest without requiring a published tag
 - **AND** publication requires no additional workflow, rebuild, manual tag creation or digest entry
 - **AND** absent manual publication the release stays in draft
 
@@ -100,7 +100,7 @@ The README SHALL direct users to the latest published stable release and its not
 
 #### Scenario: Find the current installers
 - **WHEN** a new stable release is published, followed by a draft or prerelease
-- **THEN** the README still leads to the latest stable download and notes, with version-independent filename examples for all four targets
+- **THEN** the README still leads to the latest stable download and notes, with version-independent filename examples for all three targets
 
 #### Scenario: Verify a published download
 - **WHEN** a user verifies a download from a published release after master has advanced

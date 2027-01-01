@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 REPO = 'edgard/routesmith'
 REF = 'refs/heads/master'
-TARGETS = ('arm64.zip', 'x86_64.zip', 'x64-setup.exe', 'amd64.deb')
+TARGETS = ('arm64.zip', 'x64-setup.exe', 'amd64.deb')
 
 
 def api(endpoint, *args, **kwargs):
@@ -114,7 +114,7 @@ def sign(packages, directory):
 
 
 def verify_published(tag):
-    """Check all six public assets without draft or publication permissions."""
+    """Check all public assets without draft or publication permissions."""
     if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?', tag):
         raise ValueError('Unsupported desktop tag')
     release = json.loads(api(f'releases/tags/{tag}'))

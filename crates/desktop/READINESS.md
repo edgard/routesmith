@@ -1,6 +1,6 @@
 # Apple silicon readiness for Routesmith 1.2.0
 
-**Local assessment: 86/100. All mandatory gates passed.** The [test inventory](measurements/migration/checks.json) binds the installed checks and measurements to `9a6a019d579cc8818ff6e6510bcd8760be5f7b19`. This is not a published release or a substitute for installer checks on all four platforms. Earlier CI on `b24ab8f` predates the version change.
+**Local assessment: 86/100. All mandatory gates passed.** The [test inventory](measurements/migration/checks.json) binds the installed checks and measurements to `9a6a019d579cc8818ff6e6510bcd8760be5f7b19`. This is not a published release or a substitute for installer checks on all supported platforms. Earlier CI on `b24ab8f` predates the version change.
 
 ## Installed app and upgrade
 
