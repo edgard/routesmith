@@ -7,7 +7,7 @@ Give maintainers quick feedback during development and one manual way to prepare
 ## Requirements
 
 ### Requirement: Local-first development checks
-Routine desktop CI SHALL run only lightweight formatting and static validation on every pull request. Quality Gate SHALL report success only when those checks succeed. Compilation, functional and regression suites, native installation checks and benchmarks MUST NOT run as part of routine CI. Contributors SHALL have documented local commands for development and regression testing.
+Routine desktop CI SHALL check formatting, locked workspace resolution, workflow safety, title format and dependency changes on every pull request. It SHALL run the domain library tests and offline release tests. Quality Gate SHALL require all these checks. Routine CI MUST NOT build the desktop, run the full application suite, install packages or run benchmarks. Contributors SHALL have documented local commands for development and regression testing.
 
 #### Scenario: Update an application pull request
 - **WHEN** a pull request includes source or build changes, even alongside documentation
@@ -22,13 +22,16 @@ Routine desktop CI SHALL run only lightweight formatting and static validation o
 - **WHEN** a branch is pushed, a change merges to master or a tag is pushed
 - **THEN** the push itself starts neither routine checks nor a release build
 
-### Requirement: Weekly security scanning
-CodeQL SHALL scan the default branch on a weekly schedule only, covering GitHub Actions, Python, Rust and Swift independently of desktop packaging.
+### Requirement: Code scanning
+CodeQL SHALL scan Actions, Python and Rust on pull requests targeting master. Weekly and manually dispatched scans SHALL also cover the Swift probes independently of desktop packaging.
 
-#### Scenario: Scan outside the development loop
-- **WHEN** a pull request is opened or updated, a push lands on master or a release is requested
-- **THEN** the event does not trigger a CodeQL scan
-- **AND** the weekly scheduled run analyzes all four languages without creating installers or a release
+#### Scenario: Scan a pull request
+- **WHEN** a pull request targets master
+- **THEN** CodeQL analyzes Actions, Python and Rust on Linux without building Swift probes or desktop installers
+
+#### Scenario: Verify all languages
+- **WHEN** the weekly or manual scan runs
+- **THEN** CodeQL analyzes all four languages without creating installers or a release
 
 ### Requirement: One manual release request
 A maintainer SHALL be able to request a release from upstream master without supplying a tag, operation, previous run identifier or checksum. The release SHALL use the dispatched commit for its workspace version, notes, installers, signature identity and automatic version tag.
