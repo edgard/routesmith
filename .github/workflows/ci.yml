@@ -3,6 +3,7 @@ name: Pull Request
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -17,26 +18,18 @@ defaults:
 
 jobs:
   check:
-    name: Rust checks
+    name: Rust checks and release tests
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo fmt --all -- --check
-      - name: Resolve locked workspace dependencies
-        run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
+      - uses: edgard/.github/.github/actions/setup-task@b1674931983a53bc6115d69407801f4a087d8391 # master
+      - run: task check
 
-  dependency-review:
-    name: Dependency Review
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-scopes: runtime, development, unknown
-          retry-on-snapshot-warnings: true
+  shared:
+    uses: edgard/.github/.github/workflows/pr-checks.yml@b1674931983a53bc6115d69407801f4a087d8391 # master
 
   quality-gate:
     name: Quality Gate
@@ -44,7 +37,7 @@ jobs:
     timeout-minutes: 5
     needs:
       - check
-      - dependency-review
+      - shared
     if: ${{ always() }}
     steps:
       - name: Check Job Results

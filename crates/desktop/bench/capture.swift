@@ -148,7 +148,7 @@ private struct Capture {
         config.showsCursor = false
         config.capturesAudio = false
         config.ignoreShadowsSingleWindow = true
-        if #available(macOS 14.2, *) { config.includeChildWindows = false }
+        config.includeChildWindows = false
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.colorSpaceName = CGColorSpace.sRGB
         config.width = 1440

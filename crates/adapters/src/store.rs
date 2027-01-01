@@ -335,7 +335,7 @@ impl Store {
                 _ => return Err(RECOVERY.into()),
             }
         }
-        Ok(format!("{:x}", h.finalize()))
+        Ok(hex::encode(h.finalize()))
     }
 
     pub fn read<T: DeserializeOwned>(&self, id: &str, record: Record) -> Result<Option<T>> {

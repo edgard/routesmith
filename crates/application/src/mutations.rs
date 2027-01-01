@@ -44,9 +44,9 @@ pub struct Change {
 }
 
 pub fn track_id(route: &Route) -> String {
-    let mut hash = Sha256::new();
+    let mut hash = digest_io::IoWrapper(Sha256::new());
     serde_json::to_writer(&mut hash, &(&route.sport, &route.segments)).expect("route track");
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.0.finalize())
 }
 
 #[cfg(feature = "synthetic")]
@@ -155,7 +155,7 @@ pub struct Plan {
 }
 
 fn binding(s: &Snapshot, j: &Journal) -> Result<[u8; 32]> {
-    let mut hash = Sha256::new();
+    let mut hash = digest_io::IoWrapper(Sha256::new());
     serde_json::to_writer(
         &mut hash,
         &(
@@ -172,7 +172,7 @@ fn binding(s: &Snapshot, j: &Journal) -> Result<[u8; 32]> {
         ),
     )
     .map_err(|_| STALE)?;
-    Ok(hash.finalize().into())
+    Ok(hash.0.finalize().into())
 }
 
 fn archived(org: &Organization, id: &str) -> bool {

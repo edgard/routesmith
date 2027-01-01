@@ -7,7 +7,7 @@ Give maintainers quick feedback during development and one manual way to prepare
 ## Requirements
 
 ### Requirement: Local-first development checks
-Routine desktop CI SHALL run only lightweight formatting and static validation on every pull request. Quality Gate SHALL report success only when those checks succeed. Compilation, functional and regression suites, native installation checks and benchmarks MUST NOT run as part of routine CI. Contributors SHALL have documented local commands for development and regression testing.
+Routine desktop CI SHALL check formatting, locked workspace resolution, workflow safety, title format and dependency changes on every pull request. It SHALL run the domain library tests and offline release tests. Quality Gate SHALL require all these checks. Routine CI MUST NOT build the desktop, run the full application suite, install packages or run benchmarks. Contributors SHALL have documented local commands for development and regression testing.
 
 #### Scenario: Update an application pull request
 - **WHEN** a pull request includes source or build changes, even alongside documentation
@@ -20,15 +20,19 @@ Routine desktop CI SHALL run only lightweight formatting and static validation o
 
 #### Scenario: Avoid duplicate runs
 - **WHEN** a branch is pushed, a change merges to master or a tag is pushed
-- **THEN** the push itself starts neither routine checks nor a release build
+- **THEN** the push itself starts neither the PR workflow nor a release build
 
-### Requirement: Weekly security scanning
-CodeQL SHALL scan the default branch on a weekly schedule only, covering GitHub Actions, Python, Rust and Swift independently of desktop packaging.
+### Requirement: Code scanning
+CodeQL SHALL scan Actions, Python, Rust and Swift on pull requests targeting master, pushes to master, weekly scans and manual dispatches. All runs SHALL use the same language categories independently of desktop packaging.
 
-#### Scenario: Scan outside the development loop
-- **WHEN** a pull request is opened or updated, a push lands on master or a release is requested
-- **THEN** the event does not trigger a CodeQL scan
-- **AND** the weekly scheduled run analyzes all four languages without creating installers or a release
+#### Scenario: Scan a pull request
+- **WHEN** a pull request targets master
+- **THEN** CodeQL analyzes Actions, Python and Rust on Linux and builds only the Swift probes on macOS
+- **AND** scans produce no desktop builds or installers
+
+#### Scenario: Verify all languages
+- **WHEN** a push to master, weekly schedule or manual dispatch starts a scan
+- **THEN** CodeQL analyzes all four languages without creating installers or a release
 
 ### Requirement: One manual release request
 A maintainer SHALL be able to request a release from upstream master without supplying a tag, operation, previous run identifier or checksum. The release SHALL use the dispatched commit for its workspace version, notes, installers, signature identity and automatic version tag.
@@ -51,7 +55,7 @@ A release SHALL require one verified installer per supported target from the sam
 
 #### Scenario: Verify all supported targets
 - **WHEN** a valid release request runs
-- **THEN** the checks exercise the Apple silicon and Intel Mac ZIPs, Windows x64 setup EXE and Ubuntu amd64 Debian package
+- **THEN** the checks exercise the Apple silicon ZIP for macOS 26 or later, Windows x64 setup EXE and Ubuntu amd64 Debian package
 - **AND** Windows and Ubuntu removal checks and offline Windows daily task definition validation pass before the set is accepted
 
 #### Scenario: Refuse incomplete or substituted output
@@ -59,8 +63,8 @@ A release SHALL require one verified installer per supported target from the sam
 - **THEN** the workflow fails without offering a release for approval or substituting a previous build
 
 #### Scenario: Retry only the unavailable platform
-- **WHEN** Apple silicon is cancelled twice while the other three targets pass, then succeeds on a partial retry of the same run and commit
-- **THEN** the release uses the newly verified Apple silicon ZIP and the three retained verified installers without rebuilding them
+- **WHEN** Apple silicon is cancelled twice while the other two targets pass, then succeeds on a partial retry of the same run and commit
+- **THEN** the release uses the newly verified Apple silicon ZIP and the two retained verified installers without rebuilding them
 - **AND** signing still requires exactly one valid installer for each target
 
 #### Scenario: Refuse stale retry output
@@ -69,7 +73,12 @@ A release SHALL require one verified installer per supported target from the sam
 - **AND** an installer from a different run is never accepted, even for the same commit
 
 ### Requirement: Verified draft and manual publication
-Automation SHALL deliver a GitHub draft containing exactly the four checked installers, their `SHA256SUMS` and its Sigstore bundle. It MUST verify the signature against the release workflow and commit and compare uploaded files with the originals before reporting success. Only a maintainer publishing the reviewed draft in GitHub Releases SHALL make the release public.
+Automation SHALL deliver a GitHub draft containing exactly the three checked installers, their `SHA256SUMS` and its Sigstore bundle. It MUST verify the signature against the release workflow and commit and compare uploaded files with the originals before reporting success. Only a maintainer publishing the reviewed draft in GitHub Releases SHALL make the release public.
+
+#### Scenario: Bind evidence to verified installers
+- **WHEN** all three uploaded installers have been validated
+- **THEN** automation SHALL attest their build provenance and the source dependency inventory from Cargo.lock before creating a draft
+- **AND** changed installers or missing attestations MUST fail verification
 
 #### Scenario: Detect conflicts with draft visibility
 - **WHEN** the final job finds a draft for the requested version, a tag or published release has appeared since preflight, or the job cannot verify that the version is available
@@ -78,7 +87,7 @@ Automation SHALL deliver a GitHub draft containing exactly the four checked inst
 #### Scenario: Review the prepared release
 - **WHEN** draft verification succeeds
 - **THEN** the maintainer receives the draft link, version and full source commit SHA for review
-- **AND** the review instructions verify the draft target and signed manifest against the successful run's SHA and all four installers against that manifest without requiring a published tag
+- **AND** the review instructions verify the draft target and signed manifest against the successful run's SHA and all three installers against that manifest without requiring a published tag
 - **AND** publication requires no additional workflow, rebuild, manual tag creation or digest entry
 - **AND** absent manual publication the release stays in draft
 
@@ -91,7 +100,7 @@ The README SHALL direct users to the latest published stable release and its not
 
 #### Scenario: Find the current installers
 - **WHEN** a new stable release is published, followed by a draft or prerelease
-- **THEN** the README still leads to the latest stable download and notes, with version-independent filename examples for all four targets
+- **THEN** the README still leads to the latest stable download and notes, with version-independent filename examples for all three targets
 
 #### Scenario: Verify a published download
 - **WHEN** a user verifies a download from a published release after master has advanced

@@ -53,9 +53,9 @@ fn inventory(routes: &[Route], original: &Route) -> Result<[u8; 32]> {
     if other.len() + 1 != routes.len() || other.iter().any(|r| reserved.contains(&fold(&r.title))) {
         return Err(CHANGED.into());
     }
-    let mut digest = Sha256::new();
+    let mut digest = digest_io::IoWrapper(Sha256::new());
     serde_json::to_writer(&mut digest, &other).map_err(|_| STOP)?;
-    Ok(digest.finalize().into())
+    Ok(digest.0.finalize().into())
 }
 
 fn suitable(r: &Route, org: &Organization) -> bool {

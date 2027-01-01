@@ -98,9 +98,9 @@ impl Assessment {
     }
 }
 fn digest<T: Serialize>(v: &T) -> String {
-    let mut hash = Sha256::new();
+    let mut hash = digest_io::IoWrapper(Sha256::new());
     serde_json::to_writer(&mut hash, v).expect("serializable evidence key");
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.0.finalize())
 }
 fn profile(p: &Preferences) -> String {
     digest(&(

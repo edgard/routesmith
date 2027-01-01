@@ -18,7 +18,7 @@ Routesmith lets a rider organize planned Komoot rides, review proposed edits and
 
 ## Verification boundary
 
-The [assessment](../crates/desktop/READINESS.md) records the source, test inventory, local archives and runtime evidence. The [release procedure](release.md) covers ad hoc signing, download verification and upgrade checks. Local verification cannot establish automatic Keychain access across builds or hosted scheduler behavior. The packaged app rendered live OpenStreetMap tiles for sample rides in an isolated profile. The unattended checks stopped at Keychain before sending an AI request. Intel Macs, Linux and Windows remain best-effort hosted targets.
+The [assessment](../crates/desktop/READINESS.md) records the source, test inventory, local archives and runtime evidence. The [release procedure](release.md) covers ad hoc signing, download verification and upgrade checks. Local verification cannot establish automatic Keychain access across builds or hosted scheduler behavior. The packaged app rendered live OpenStreetMap tiles for sample rides in an isolated profile. The unattended checks stopped at Keychain before sending an AI request. The original evaluation treated Intel Macs, Linux and Windows as best-effort hosted targets. See the [current release checks](verification.md#release-checks) for supported targets.
 
 ## Live provider check
 

@@ -11,7 +11,6 @@ concurrency:
 
 env:
   RUSTUP_TOOLCHAIN: '1.100.1'
-  MACOSX_DEPLOYMENT_TARGET: '14.0'
 
 jobs:
   preflight:
@@ -35,8 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, target: arm64.zip}
-          - {os: macos-15-intel, target: x86_64.zip}
+          - {os: macos-latest, target: arm64.zip}
           - {os: windows-2025, target: x64-setup.exe}
           - {os: ubuntu-24.04, target: amd64.deb}
     runs-on: ${{ matrix.os }}
@@ -109,14 +107,26 @@ jobs:
       actions: read
       contents: write
       id-token: write
+      attestations: write
     steps:
-      - name: Fetch only the release helper at the dispatched commit
+      - name: Fetch the release helper and lockfile at the dispatched commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: /.github/scripts/release.py
+          sparse-checkout: |
+            /.github/scripts/release.py
+            /Cargo.lock
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Validate release files before attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: python3 -B .github/scripts/release.py prepare
+      - uses: edgard/.github/.github/actions/attest-release@b1674931983a53bc6115d69407801f4a087d8391 # master
+        with:
+          dependencies: Cargo.lock
+          checksums: dist/SHA256SUMS
       - name: Verify installers, sign checksums and prepare a draft
         env:
           GH_TOKEN: ${{ github.token }}

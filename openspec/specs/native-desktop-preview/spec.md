@@ -196,12 +196,12 @@ The preview SHALL support a repeatable comparison with the existing desktop acro
 - **AND** if a required check cannot run in the available environment, record the reason as unverified, continue independent checks and never request user intervention
 
 #### Scenario: Build and launch independently
-- **WHEN** automation builds from a clean checkout on the local Apple silicon Mac targeting macOS 14+
+- **WHEN** automation builds from a clean checkout on the local Apple silicon Mac targeting macOS 26+
 - **THEN** the preview has one documented Cargo launch command and one test command, with the presentation and geometry tests runnable headlessly
 - **AND** the standalone preview opens offline in a clean Apple silicon macOS environment without developer tools or a required browser runtime
 
 #### Scenario: Report secondary platform coverage
-- **WHEN** the prototype is evaluated for Intel macOS 14+, Windows 11 x64 and Ubuntu 24.04 x64
+- **WHEN** the prototype is evaluated for Windows 11 x64 and Ubuntu 24.04 x64
 - **THEN** testing on these targets runs only in CI on a best-effort basis, with no local runs required or requested
 - **AND** the report distinguishes passed, failed and unverified checks by target and records why a runner or check was unavailable
 - **AND** build and headless results alone cannot establish native window, input or packaging behavior
