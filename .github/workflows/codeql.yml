@@ -2,6 +2,8 @@ name: CodeQL
 on:
   pull_request:
     branches: [master]
+  push:
+    branches: [master]
   workflow_dispatch:
   schedule:
     - cron: '23 4 * * 1'
@@ -21,19 +23,6 @@ jobs:
       matrix:
         # Match the protected branch's language set on every PR.
         language: [actions, python, rust, swift]
-    runs-on: ${{ matrix.language == 'swift' && 'macos-latest' || 'ubuntu-24.04' }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.language == 'swift' && 'manual' || 'none' }}
-      - name: Build only the Swift test probes in Package.swift
-        if: matrix.language == 'swift'
-        run: swift build --arch arm64
-      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          category: /language:${{ matrix.language }}
+    uses: edgard/.github/.github/workflows/analyze.yml@b1674931983a53bc6115d69407801f4a087d8391 # master
+    with:
+      language: ${{ matrix.language }}
