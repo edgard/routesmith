@@ -23,6 +23,14 @@ print("Verified", file.name)
 PYTHON
 ```
 
+For releases marked **Immutable** on GitHub, also verify GitHub's attestation
+for the exact installer. Older releases, including `v1.2.0`, predate this
+setting. Continue to verify the signed manifest above for every version.
+
+```sh
+gh release verify-asset "$TAG" "$FILE" --repo edgard/routesmith
+```
+
 See [recovery](recovery.md) for profile locations and removal. Back up your profile before replacing an older installation. Verify the installed app before enabling a schedule.
 
 ## Install on Windows or Ubuntu
@@ -79,3 +87,8 @@ shasum -a 256 -c SHA256SUMS
 ```
 
 Require four successful checks. If anything changed, failed or is missing, **do not publish**. Inspect and discard the affected draft before retrying. Otherwise click **Publish release** in GitHub Releases without changing the tag, target or assets. GitHub creates the tag at the reviewed commit. Never move or reuse a tag. After publication use [tag-based verification](#verify-a-download), including for prereleases.
+
+Confirm that GitHub marks the release **Immutable** and run
+`gh release verify "$TAG" --repo edgard/routesmith` with the published tag.
+Publication locks the tag and all six assets. If an installer or checksum
+needs correction, prepare a new version and repeat the complete release process.
