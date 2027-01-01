@@ -25,7 +25,8 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo fmt --all -- --check
-      - run: cargo metadata --locked --no-deps --format-version 1 > /dev/null
+      - name: Resolve locked workspace dependencies
+        run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
 
   dependency-review:
     name: Dependency Review
