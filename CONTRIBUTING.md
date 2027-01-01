@@ -27,12 +27,10 @@ Build Preview in its own Cargo invocation. It enables synthetic providers. Do no
 
 Before merging code, run `make setup` for new dependencies, then `make check` and `make test` locally. For desktop, profile or packaging changes, also run `make verify-mac` on Apple silicon and the relevant [upgrade checks](docs/release.md#check-an-upgrade). See the [verification guide](docs/verification.md). Benchmarking is optional.
 
-Every PR runs Rust formatting and workspace manifest checks on Linux, including documentation-only changes. Quality Gate reports their combined result. Run build and regression checks locally. Only a [manual release](docs/release.md) builds and verifies all four installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
+Every PR runs Rust formatting, workspace manifest checks and dependency review on Linux, including documentation-only changes. Quality Gate reports their combined result. Run build and regression checks locally. Only a [manual release](docs/release.md) builds and verifies all four installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
 
 For workflow changes, run `actionlint` and `python3 -B -m unittest discover -s .github/scripts` with Python 3.11 or newer. The release tests use offline Cargo fixtures and simulated GitHub and signing operations. Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.
 
 ## Weekly security scans
 
-[Weekly CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python, Rust and Swift on Mondays at 04:23 UTC. The schedule applies on `master` only. GitHub's **default setup** also scans pushes and PRs even when its schedule says weekly.
-
-One-time owner action: when the workflow lands on `master`, go to **Settings → Advanced Security → CodeQL analysis** and switch from default to advanced setup. Disable default setup and use the committed workflow, not an additional generated workflow. Confirm default setup is off, a subsequent PR and push do not trigger CodeQL, and the next scheduled run reports all four languages under Security. If reverting, remove the scheduled workflow and re-enable default setup for the same languages.
+[Weekly CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python, Rust and Swift on Mondays at 04:23 UTC. The schedule applies to `master`. Maintainers can also run the workflow manually. Keep GitHub default setup disabled while this workflow handles code scanning. CodeQL runs independently of Quality Gate.
