@@ -245,18 +245,22 @@ The installed app SHALL reuse the desktop account, private profile, credential n
 - **THEN** the connected profile, credentials, permissions and jobs are unchanged and Preview has issued no external requests
 
 ### Requirement: Native release qualification
-The replacement SHALL remain internal until all required Apple silicon checks pass, the runtime score is at least 80/100 and release is separately approved. Failed or missing mandatory evidence MUST block release. Mac releases SHALL use ad hoc app and worker signatures and a Sigstore-signed SHA-256 manifest. They MUST NOT require an Apple developer account, Developer ID, notarization or stapling.
+Native releases SHALL require verified installers and manual publication of the reviewed draft, not a local assessment, source-bound evidence or a minimum runtime score. Mac releases SHALL use ad hoc app and worker signatures and a Sigstore-signed SHA-256 manifest. They MUST NOT require an Apple developer account, Developer ID, notarization or stapling.
 
 #### Scenario: Evaluate a native candidate
-- **WHEN** qualification runs on the local Apple silicon Mac
-- **THEN** the report identifies the exact native build, results across the six capabilities, profile continuity, interrupted recovery and measured native performance and memory
-- **AND** the extracted app and worker pass signature and integrity checks, and upgrade checks verify profile continuity and safe handling of restricted credentials without assuming continued Keychain access
-- **AND** release instructions explain how to verify the download, handle a macOS first-open warning for this app and reauthorize credentials if needed
-- **AND** no paired run, build duration or package size contributes to the decision
+- **WHEN** a maintainer checks a native build on the local Apple silicon Mac
+- **THEN** local checks remain available for the six capabilities, profile continuity, interrupted recovery and upgrades, including restricted credentials without assuming continued Keychain access
+- **AND** performance and memory measurement is optional and its results do not authorize or block packaging or release
+- **AND** the extracted app and worker pass signature and integrity checks, and release instructions explain how to verify the download, handle a macOS first-open warning for this app and reauthorize credentials if needed
 
 #### Scenario: Withhold an unqualified release
-- **WHEN** any mandatory evidence is missing or fails, the weighted score is below 80, or the proposed ZIP differs from the approved candidate
-- **THEN** the native candidate remains unpublished and the report lists the outstanding checks
+- **WHEN** a required installer check fails, the release files differ from the checked packages or the signed manifest cannot be verified
+- **THEN** the release remains unpublished and the failed check is reported
+
+#### Scenario: Prepare a release without migration evidence
+- **WHEN** the workspace version changes and the local assessment is absent, stale or below the former 80-point threshold
+- **THEN** local packaging and preparation of a verified release draft do not require new measurements, a weighted score or a committed evidence update
+- **AND** passing local checks alone never replaces installer verification or manual publication
 
 ### Requirement: Update preferences
 Update preferences SHALL offer independent automatic title, description and stop controls, daily sync, run notifications, an explanation of how they work and a separate automatic deletion permission. The three reversible categories SHALL start enabled. Saving ordinary preferences MUST NOT start a run or grant deletion permission. The default interactive approval SHALL be review before applying. Riders may save automatic approval as the initial choice. Every Update requires explicit confirmation.

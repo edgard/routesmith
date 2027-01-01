@@ -30,7 +30,7 @@
 ## 5. Integration and handoff
 
 - [x] 5.1 Lint all three workflows together, run the local workflow tests and `openspec validate simplify-desktop-releases --strict --no-interactive`. Confirm no dangling `package.yml` calls, routine installer uploads, automatic release triggers or active candidate/score prerequisites remain.
-- [ ] 5.2 With explicit repository-owner authorization, coordinate the CodeQL settings switch as the weekly workflow lands on master. Verify default setup is disabled and the active default-branch workflow has only its weekly trigger; report pending external work rather than claiming the switch from local validation alone.
+- [x] 5.2 With explicit repository-owner authorization, coordinate the CodeQL settings switch as the weekly workflow lands on master. Verify default setup is disabled and the active default-branch workflow has only its weekly trigger; report pending external work rather than claiming the switch from local validation alone.
 
 ## Workflow follow-up
 
