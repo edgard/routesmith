@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RUSTUP_TOOLCHAIN: '1.100.1'
+  RUSTUP_TOOLCHAIN: '1.101.0'
 
 jobs:
   preflight:
@@ -117,7 +117,7 @@ jobs:
           sparse-checkout: |
             /.github/scripts/release.py
             /Cargo.lock
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Validate release files before attestation
         env:
           GH_TOKEN: ${{ github.token }}

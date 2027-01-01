@@ -28,7 +28,7 @@ Use `task --list` for the available commands.
 
 ## Run the app
 
-Use Rust 1.100.1 with rustfmt, Python 3, Make and Git. The reference Mac uses Apple silicon, macOS 26 or later, Xcode with the Metal toolchain, Swift and jq. Run `make setup` once to cache locked dependencies. The release executable needs none of these developer tools.
+Use Rust 1.101.0 with rustfmt, Python 3, Make and Git. The reference Mac uses Apple silicon, macOS 26 or later, Xcode with the Metal toolchain, Swift and jq. Run `make setup` once to cache locked dependencies. The release executable needs none of these developer tools.
 
 | Command | Result |
 | --- | --- |
