@@ -27,7 +27,7 @@ Build Preview in its own Cargo invocation. It enables synthetic providers. Do no
 
 Before merging code, run `make setup` for new dependencies, then `make check` and `make test` locally. For desktop, profile or packaging changes, also run `make verify-mac` on Apple silicon and the relevant [upgrade checks](docs/release.md#check-an-upgrade). See the [verification guide](docs/verification.md). Benchmarking is optional.
 
-PRs check only Rust formatting and workspace manifests on Linux. A green check does not mean the app builds or passes tests. Documentation, OpenSpec, agent skills and `.gitignore` alone do not trigger it. Only a [manual release](docs/release.md) builds and verifies all four installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
+Every PR runs Rust formatting and workspace manifest checks on Linux, including documentation-only changes. Quality Gate reports their combined result. Run build and regression checks locally. Only a [manual release](docs/release.md) builds and verifies all four installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
 
 For workflow changes, run `actionlint` and `python3 -B -m unittest discover -s .github/scripts` with Python 3.11 or newer. The release tests use offline Cargo fixtures and simulated GitHub and signing operations. Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.
 
