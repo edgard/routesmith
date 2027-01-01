@@ -88,7 +88,20 @@ shasum -a 256 -c SHA256SUMS
 
 Require four successful checks. If anything changed, failed or is missing, **do not publish**. Inspect and discard the affected draft before retrying. Otherwise click **Publish release** in GitHub Releases without changing the tag, target or assets. GitHub creates the tag at the reviewed commit. Never move or reuse a tag. After publication use [tag-based verification](#verify-a-download), including for prereleases.
 
-Confirm that GitHub marks the release **Immutable** and run
-`gh release verify "$TAG" --repo edgard/routesmith` with the published tag.
+Confirm that GitHub marks the release **Immutable** and that
+[Verify published desktop release](../.github/workflows/verify-release.yml)
+passes. This read-only workflow runs after manual publication, including for
+release candidates. It checks the tagged commit, GitHub's attestations for
+all six assets, the signing workflow and all four installer checksums.
+
+Repeat the check from a checkout with Python 3.11+, GitHub CLI and Cosign.
+Use the published tag. Older releases such as `v1.2.0` lack immutable release
+attestations and require the individual signature check above.
+
+```sh
+python3 -B .github/scripts/release.py verify "$TAG"
+```
+
+If GitHub's attestation is still pending, rerun the verification job later.
 Publication locks the tag and all six assets. If an installer or checksum
 needs correction, prepare a new version and repeat the complete release process.
