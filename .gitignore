@@ -2,8 +2,6 @@
 .env
 .env.local
 /openspec/changes/**/doop.local.md
-/.agents/skills/.openspec-target
-/.agents/skills/openspec*/
 .DS_Store
 .vscode/
 .idea/
