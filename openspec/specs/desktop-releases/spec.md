@@ -20,10 +20,10 @@ Routine desktop CI SHALL check formatting, locked workspace resolution, workflow
 
 #### Scenario: Avoid duplicate runs
 - **WHEN** a branch is pushed, a change merges to master or a tag is pushed
-- **THEN** the push itself starts neither routine checks nor a release build
+- **THEN** the push itself starts neither the PR workflow nor a release build
 
 ### Requirement: Code scanning
-CodeQL SHALL scan Actions, Python, Rust and Swift on pull requests targeting master, weekly scans and manual dispatches. All runs SHALL use the same language categories independently of desktop packaging.
+CodeQL SHALL scan Actions, Python, Rust and Swift on pull requests targeting master, pushes to master, weekly scans and manual dispatches. All runs SHALL use the same language categories independently of desktop packaging.
 
 #### Scenario: Scan a pull request
 - **WHEN** a pull request targets master
@@ -31,7 +31,7 @@ CodeQL SHALL scan Actions, Python, Rust and Swift on pull requests targeting mas
 - **AND** scans produce no desktop builds or installers
 
 #### Scenario: Verify all languages
-- **WHEN** the weekly or manual scan runs
+- **WHEN** a push to master, weekly schedule or manual dispatch starts a scan
 - **THEN** CodeQL analyzes all four languages without creating installers or a release
 
 ### Requirement: One manual release request

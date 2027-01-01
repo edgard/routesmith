@@ -23,7 +23,7 @@ include the operating system and architecture you tested.
 ## Developer commands
 
 Install [Task](https://taskfile.dev/installation/) (`brew install go-task` on macOS).
-Run `task setup` to cache dependencies and `task check` to reproduce the lightweight Linux PR checks. Use `make check` and `task test` for full local coverage. The existing Make targets remain available.
+Run `task setup` to cache dependencies and `task check` to reproduce the lightweight Linux PR checks. Use `task fmt` to format Rust, `task lint` for formatting and dependency checks, and `make check` and `task test` for full local coverage. The existing Make targets remain available.
 Use `task --list` for the available commands.
 
 ## Run the app
@@ -59,7 +59,7 @@ For workflow changes, run `python3 -B -m unittest discover -s .github/scripts` w
 
 ## Security scans
 
-[CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python and Rust on Linux and the three Swift probes on macOS. Pull requests targeting `master`, weekly scans and manual runs use the same languages so merge protection can compare the results. Only the Swift probes need a build. Keep GitHub default setup disabled while this workflow handles code scanning. CodeQL runs independently of Quality Gate.
+[CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python and Rust on Linux and the three Swift probes on macOS. Pull requests targeting `master`, pushes to `master`, weekly scans and manual runs use the same languages so merge protection can compare the results. The [shared workflow](https://github.com/edgard/.github/blob/master/.github/workflows/analyze.yml) builds only the Swift probes. Run `swift build --arch arm64` to check them on Apple silicon. Keep GitHub default setup disabled while this workflow handles code scanning. CodeQL runs independently of Quality Gate.
 
 ## Check workflows
 
