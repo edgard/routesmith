@@ -1,5 +1,7 @@
-name: Weekly CodeQL
+name: CodeQL
 on:
+  pull_request:
+    branches: [master]
   workflow_dispatch:
   schedule:
     - cron: '23 4 * * 1'
@@ -8,12 +10,17 @@ permissions:
   contents: read
   security-events: write
 
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, python, rust, swift]
+        # Swift probes require a macOS build. Keep PR analysis on Linux.
+        language: ${{ fromJSON(github.event_name == 'pull_request' && '["actions","python","rust"]' || '["actions","python","rust","swift"]') }}
     runs-on: ${{ matrix.language == 'swift' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:

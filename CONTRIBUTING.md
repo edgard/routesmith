@@ -7,7 +7,15 @@ Search [existing issues](https://github.com/edgard/routesmith/issues) first. Use
 for public feedback. For a suspected vulnerability, follow the
 [security policy](SECURITY.md) and report it privately.
 
+Follow the [code of conduct](CODE_OF_CONDUCT.md) in project discussions.
+
 ## Open a pull request
+
+Use a [Conventional Commit](https://www.conventionalcommits.org/) title such as
+`fix(api): handle missing inputs` or `docs: explain setup`. The title becomes the
+squash commit subject. Choose `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`,
+`refactor`, `revert`, `style` or `test`. A scope is optional. Put `!` before
+the colon for a breaking change. CI checks the title again after edits.
 
 Work on a branch based on `master`. Keep the change focused, explain why
 it helps and link any related issue. Open the PR against `master`. In the PR
@@ -46,10 +54,17 @@ Build Preview in its own Cargo invocation. It enables synthetic providers. Do no
 
 Before merging code, run `make setup` for new dependencies, then `make check` and `make test` locally. For desktop, profile or packaging changes, also run `make verify-mac` on Apple silicon and the relevant [upgrade checks](docs/release.md#check-an-upgrade). See the [verification guide](docs/verification.md). Benchmarking is optional.
 
-Every PR runs Rust formatting, locked workspace dependency resolution and dependency review on Linux, including documentation-only changes. Cargo validates dependency features and rejects stale lockfiles without building the desktop. Quality Gate reports the combined result. Run build and regression checks locally. Only a [manual release](docs/release.md) builds and verifies all four installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
+Every PR runs Rust formatting, locked workspace dependency resolution, dependency review, domain library tests and offline release tests on Linux. Run `cargo test --locked -p routesmith-domain --lib` to reproduce the domain checks. Quality Gate combines these results with the title and workflow checks. Run the full application suite locally. Only a [manual release](docs/release.md) builds and verifies all four installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
 
-For workflow changes, run `actionlint` and `python3 -B -m unittest discover -s .github/scripts` with Python 3.11 or newer. The release tests use offline Cargo fixtures and simulated GitHub and signing operations. Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.
+For workflow changes, run `python3 -B -m unittest discover -s .github/scripts` with Python 3.11 or newer and run the [workflow checks](#check-workflows). The release tests use offline Cargo fixtures and simulated GitHub and signing operations. Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.
 
-## Weekly security scans
+## Security scans
 
-[Weekly CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python, Rust and Swift on Mondays at 04:23 UTC. The schedule applies to `master`. Maintainers can also run the workflow manually. Keep GitHub default setup disabled while this workflow handles code scanning. CodeQL runs independently of Quality Gate.
+[CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python and Rust on Linux for PRs targeting `master`. The Monday 04:23 UTC scan of `master` and manual runs also build and scan the Swift probes on macOS. Keep GitHub default setup disabled while this workflow handles code scanning. CodeQL runs independently of Quality Gate.
+
+## Check workflows
+
+Run `actionlint -shellcheck shellcheck` and
+`zizmor --offline --min-severity medium .github` from the repository root.
+Quality Gate requires both checks. The [PR workflow](.github/workflows/ci.yml)
+pins the tool images by digest.
