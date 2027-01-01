@@ -1,5 +1,24 @@
 # Contributing to Routesmith
 
+## Report a problem or suggest a change
+
+Search [existing issues](https://github.com/edgard/routesmith/issues) first. Use the
+[bug report or feature request form](https://github.com/edgard/routesmith/issues/new/choose)
+for public feedback. For a suspected vulnerability, follow the
+[security policy](SECURITY.md) and report it privately.
+
+## Open a pull request
+
+Work on a branch based on `master`. Keep the change focused, explain why
+it helps and link any related issue. Open the PR against `master`. In the PR
+template, record what you tested and any checks you could not run.
+
+Before merging, bring the branch up to date, resolve review conversations
+and wait for the [required `Quality Gate`](.github/workflows/ci.yml) to pass.
+
+Use the offline sample for screenshots and reproduction steps. For desktop changes,
+include the operating system and architecture you tested.
+
 ## Run the app
 
 Use Rust 1.100.1 with rustfmt, Python 3, Make and Git. The reference Mac uses Xcode with the Metal toolchain, Swift and jq. Run `make setup` once to cache locked dependencies. The release executable needs none of these developer tools.

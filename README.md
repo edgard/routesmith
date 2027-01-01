@@ -12,7 +12,7 @@ A native desktop library for planned Komoot rides. Search and organize routes, c
 
 Building from source? See [Build and test](#build-and-test). Try the offline Preview with `make preview` to explore sample rides without an account.
 
-[User guide](docs/guide.md) · [Recovery](docs/recovery.md) · [Contributing](CONTRIBUTING.md) · [Native verification](docs/verification.md)
+[User guide](docs/guide.md) · [Recovery](docs/recovery.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Native verification](docs/verification.md)
 
 ![Routesmith Library with the offline sample rides](docs/screenshots/library.png)
 
