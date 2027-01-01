@@ -7,17 +7,16 @@ Give maintainers quick feedback during development and one manual way to prepare
 ## Requirements
 
 ### Requirement: Local-first development checks
-Routine desktop CI SHALL run only lightweight formatting and static validation on relevant pull requests. Compilation, functional and regression suites, native installation checks and benchmarks MUST NOT run as part of routine CI. Contributors SHALL have documented local commands for development and regression testing.
+Routine desktop CI SHALL run only lightweight formatting and static validation on every pull request. Quality Gate SHALL report success only when those checks succeed. Compilation, functional and regression suites, native installation checks and benchmarks MUST NOT run as part of routine CI. Contributors SHALL have documented local commands for development and regression testing.
 
 #### Scenario: Update an application pull request
 - **WHEN** a pull request includes source or build changes, even alongside documentation
 - **THEN** one Linux job checks formatting and basic project validity without building the desktop or uploading installers
 - **AND** a newer revision cancels unfinished checks for the same pull request without affecting other pull requests or releases
 
-#### Scenario: Skip unrelated work
+#### Scenario: Report a gate on documentation-only changes
 - **WHEN** a pull request changes only documentation, OpenSpec artifacts, agent skills or the root `.gitignore`, including agent skills and `.gitignore` together
-- **THEN** no desktop CI job starts
-- **AND** adding a source, build or workflow change to that set triggers the lightweight check
+- **THEN** the same lightweight checks run and Quality Gate reports their result
 
 #### Scenario: Avoid duplicate runs
 - **WHEN** a branch is pushed, a change merges to master or a tag is pushed
