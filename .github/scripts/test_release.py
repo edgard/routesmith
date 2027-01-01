@@ -128,7 +128,12 @@ class Delivery(ReleaseTest):
         self.metadata = dict(id=19, html_url='https://github.com/draft', tag_name='v1.0.0',
                              draft=True, prerelease=False, target_commitish=SHA,
                              assets=[dict(id=i, name=p.name, state='uploaded') for i, p in enumerate(self.files)])
-        self.enterContext(patch.object(release, 'collect'))
+        dist = Path('dist')
+        dist.mkdir()
+        packages = [dist / f'Routesmith_1.0.0_{target}' for target in release.TARGETS]
+        for package in packages:
+            package.write_bytes(b'installer')
+        (dist / 'SHA256SUMS').write_text(release.checksums(packages))
         self.enterContext(patch.object(release, 'sign', return_value=self.files))
         self.enterContext(patch.object(release, 'create_draft', return_value=self.metadata))
         self.upload = self.enterContext(patch.object(release, 'upload'))
@@ -141,6 +146,12 @@ class Delivery(ReleaseTest):
             return json.dumps(self.metadata)
         self.assertTrue(endpoint.startswith('releases/assets/'))
         return self.files[int(endpoint.split('/')[-1])].name.encode()
+
+    def test_changed_installer_blocks_draft(self):
+        Path('dist/Routesmith_1.0.0_arm64.zip').write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'attested'):
+            release.draft()
+        self.upload.assert_not_called()
 
     def test_six_assets_verified_by_id(self):
         release.draft()
@@ -295,6 +306,10 @@ class PublishedTest(unittest.TestCase):
                 (Path(cmd[cmd.index('--dir') + 1]) / name).write_bytes(data)
         elif cmd[:4] == ['gh', 'release', 'verify-asset', self.tag]:
             self.verified.append(cmd[4].name)
+        elif cmd[:3] == ["gh", "attestation", "verify"]:
+            self.assertEqual(cmd[cmd.index("--source-digest") + 1], self.sha)
+            self.assertIn(f"https://github.com/{release.REPO}/.github/workflows/release.yml@{release.REF}", cmd)
+            self.verified.append((cmd[3].name, cmd[-1]))
         else:
             self.assertEqual(cmd[:2], ['cosign', 'verify-blob'])
             self.assertEqual(cmd[cmd.index('--certificate-github-workflow-sha') + 1], self.sha)
@@ -302,7 +317,9 @@ class PublishedTest(unittest.TestCase):
 
     def test_all_assets_and_signature_checked(self):
         release.verify_published(self.tag)
-        self.assertCountEqual(self.verified, [*self.files, 'cosign'])
+        expected = [(name, predicate) for name in self.packages
+                    for predicate in ("https://slsa.dev/provenance/v1", "https://spdx.dev/Document/v2.3")]
+        self.assertCountEqual(self.verified, [*self.files, "cosign", *expected])
 
     def test_reject_invalid_publication_before_download(self):
         with patch.object(release.subprocess, 'run') as run:
