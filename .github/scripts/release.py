@@ -1,4 +1,4 @@
-"""Prepare a desktop release from a manual GitHub Actions run (Python 3.11+)."""
+"""Prepare a desktop draft or verify a published release (Python 3.11+)."""
 
 from hashlib import sha256
 from http.client import HTTPSConnection
@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 REPO = 'edgard/routesmith'
 REF = 'refs/heads/master'
-TARGETS = ('arm64.zip', 'x86_64.zip', 'x64-setup.exe', 'amd64.deb')
+TARGETS = ('arm64.zip', 'x64-setup.exe', 'amd64.deb')
 
 
 def api(endpoint, *args, **kwargs):
@@ -93,16 +93,58 @@ def collect(version, directory):
     return packages
 
 
+def checksums(packages):
+    return ''.join(f'{sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in packages)
+
+
+def verify_signature(directory, commit):
+    subprocess.run(['cosign', 'verify-blob', '--bundle', directory / 'SHA256SUMS.sigstore.json',
+                    '--certificate-identity', f'https://github.com/{REPO}/.github/workflows/release.yml@{REF}',
+                    '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
+                    '--certificate-github-workflow-sha', commit, directory / 'SHA256SUMS'], check=True)
+
+
 def sign(packages, directory):
     manifest = directory / 'SHA256SUMS'
     bundle = directory / 'SHA256SUMS.sigstore.json'
-    manifest.write_text(''.join(f'{sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in packages))
+    manifest.write_text(checksums(packages))
     subprocess.run(['cosign', 'sign-blob', '--yes', '--bundle', bundle, manifest], check=True)
-    subprocess.run(['cosign', 'verify-blob', '--bundle', bundle,
-                    '--certificate-identity', f'https://github.com/{REPO}/.github/workflows/release.yml@{REF}',
-                    '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
-                    '--certificate-github-workflow-sha', os.environ['GITHUB_SHA'], manifest], check=True)
+    verify_signature(directory, os.environ['GITHUB_SHA'])
     return [*packages, manifest, bundle]
+
+
+def verify_published(tag):
+    """Check all public assets without draft or publication permissions."""
+    if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?', tag):
+        raise ValueError('Unsupported desktop tag')
+    release = json.loads(api(f'releases/tags/{tag}'))
+    commit = json.loads(api(f'commits/{tag}'))['sha']
+    if (not re.fullmatch(r'[0-9a-f]{40}', commit) or release['draft'] or not release['immutable']
+            or release['tag_name'] != tag or release['target_commitish'] != commit
+            or release['prerelease'] != ('-rc.' in tag)):
+        raise ValueError('Expected an immutable release at the tagged commit')
+    installers = [f'Routesmith_{tag[1:]}_{target}' for target in TARGETS]
+    names = [*installers, 'SHA256SUMS', 'SHA256SUMS.sigstore.json']
+    if (sorted(a['name'] for a in release['assets']) != sorted(names)
+            or any(a['state'] != 'uploaded' for a in release['assets'])):
+        raise ValueError('Unexpected published assets')
+    with TemporaryDirectory() as work:
+        directory = Path(work)
+        subprocess.run(['gh', 'release', 'download', tag, '-R', REPO, '--dir', work], check=True)
+        for name in names:
+            subprocess.run(['gh', 'release', 'verify-asset', tag, directory / name, '-R', REPO], check=True)
+        verify_signature(directory, commit)
+        expected = checksums(directory / name for name in installers)
+        if (directory / 'SHA256SUMS').read_bytes() != expected.encode():
+            raise ValueError('Published installers differ from signed checksums')
+        for name in installers:
+            for predicate in ("https://slsa.dev/provenance/v1", "https://spdx.dev/Document/v2.3"):
+                subprocess.run([
+                    "gh", "attestation", "verify", directory / name, "--repo", REPO,
+                    "--cert-identity", f"https://github.com/{REPO}/.github/workflows/release.yml@{REF}",
+                    "--source-digest", commit, "--predicate-type", predicate,
+                ], check=True)
+    print(f'Verified {REPO} {tag} at {commit} ({len(names)} assets)')
 
 
 def create_draft(tag):
@@ -153,35 +195,51 @@ def verify_draft(release_id, tag, files):
         raise ValueError(f'Missing assets: {sorted(expected)}')
 
 
+def prepare():
+    """Validate all uploads before passing their digests to the attestation action."""
+    check_source()
+    version = os.environ['VERSION']
+    check_available('v' + version)
+    directory = Path('dist')
+    directory.mkdir()
+    packages = collect(version, directory)
+    (directory / 'SHA256SUMS').write_text(checksums(packages))
+
+
 def draft():
     check_source()
     version = os.environ['VERSION']
     tag = 'v' + version
     check_available(tag)
-    with TemporaryDirectory() as work:
-        directory = Path(work)
-        packages = collect(version, directory)
-        files = sign(packages, directory)
-        created = create_draft(tag)
-        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
-            link = created['html_url']
-            print(f'Draft {created["id"]}: {link}', flush=True)
-            try:
-                for path in files:
-                    upload(created['id'], path)
-                verify_draft(created['id'], tag, files)
-            except Exception:
-                print(f'**Do not publish.** Inspect and discard [incomplete {tag}]({link}) before retrying.',
-                      file=summary)
-                raise
-            print(f'Review [verified draft {tag}]({link}) (ID {created["id"]}) '
-                  f'for commit `{os.environ["GITHUB_SHA"]}`. Publish manually after review.', file=summary)
+    directory = Path('dist')
+    packages = [directory / f'Routesmith_{version}_{target}' for target in TARGETS]
+    if (directory / 'SHA256SUMS').read_bytes() != checksums(packages).encode():
+        raise ValueError('Installers differ from the attested checksums')
+    files = sign(packages, directory)
+    created = create_draft(tag)
+    with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+        link = created['html_url']
+        print(f'Draft {created["id"]}: {link}', flush=True)
+        try:
+            for path in files:
+                upload(created['id'], path)
+            verify_draft(created['id'], tag, files)
+        except Exception:
+            print(f'**Do not publish.** Inspect and discard [incomplete {tag}]({link}) before retrying.',
+                  file=summary)
+            raise
+        print(f'Review [verified draft {tag}]({link}) (ID {created["id"]}) '
+              f'for commit `{os.environ["GITHUB_SHA"]}`. Publish manually after review.', file=summary)
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['preflight']:
         preflight()
+    elif sys.argv[1:] == ['prepare']:
+        prepare()
     elif sys.argv[1:] == ['draft']:
         draft()
+    elif len(sys.argv) == 3 and sys.argv[1] == 'verify':
+        verify_published(sys.argv[2])
     else:
-        sys.exit('Expected preflight or draft')
+        sys.exit('Expected preflight, prepare, draft or verify TAG')

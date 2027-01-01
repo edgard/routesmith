@@ -11,7 +11,7 @@ let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
 
 let package = Package(
     name: "RoutesmithChecks",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("26.0")],
     targets: ["capture", "close", "visible-window"].map { name in
         let source = name + ".swift"
         return .executableTarget(

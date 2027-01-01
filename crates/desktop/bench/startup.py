@@ -79,19 +79,22 @@ def check(installed=None):
             if seed.with_name("Cache").exists():
                 shutil.copytree(seed.with_name("Cache"), cache)
             device = data / "device.sqlite"
+            if case == "damaged":
+                device.write_bytes(b"damaged")
+
+            def records():
+                return {p: digest(p) for p in home.glob("Library/**/*.sqlite")}
+
+            # Closing the file after hashing can release this process's SQLite lock.
+            before = records()
             with contextlib.ExitStack() as stack:
                 if case == "locked":
                     conn = stack.enter_context(contextlib.closing(sqlite3.connect(device)))
                     conn.execute("BEGIN EXCLUSIVE")
-                elif case == "damaged":
-                    device.write_bytes(b"damaged")
-                def records():
-                    return {p: digest(p) for p in home.glob("Library/**/*.sqlite")}
-                before = records()
                 with observe(native, home, "All routes, 9" if case == "saved" else "Retry"):
                     assert not (home / "Library/LaunchAgents").exists()
-                assert records() == before, case
-                print(case, "unchanged")
+            assert records() == before, case
+            print(case, "unchanged")
         home = base / "maps"
         shutil.copytree(seed, home / "Library/Application Support/Routesmith Desktop")
         shutil.copytree(base / "Cache", home / "Library/Caches/Routesmith Desktop")
