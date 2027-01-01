@@ -6,8 +6,8 @@ Download the installer for your platform, `SHA256SUMS` and `SHA256SUMS.sigstore.
 
 ```sh
 set -eu
-TAG=v1.1.0
-FILE=Routesmith_1.1.0_arm64.zip
+TAG=v1.2.0  # example: replace with your published tag
+FILE=Routesmith_1.2.0_arm64.zip  # replace with your installer
 COMMIT=$(gh api "repos/edgard/routesmith/commits/$TAG" --jq .sha)
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-identity https://github.com/edgard/routesmith/.github/workflows/release.yml@refs/heads/master \
@@ -27,7 +27,7 @@ See [recovery](recovery.md) for profile locations and removal. Back up your prof
 
 ## Install on Windows or Ubuntu
 
-On Windows x64, run the verified setup EXE for your account and open Routesmith from Start. The installer has no Authenticode signature. On Ubuntu 24.04 amd64, run `sudo apt install ./Routesmith_1.1.0_amd64.deb` from the download directory and open Routesmith from Applications.
+On Windows x64, run the verified setup EXE for your account and open Routesmith from Start. The installer has no Authenticode signature. On Ubuntu 24.04 amd64, run `sudo apt install ./Routesmith_<version>_amd64.deb` from the download directory, replacing `<version>` with the downloaded version, and open Routesmith from Applications.
 
 ## Install on Mac
 
@@ -35,15 +35,15 @@ Routesmith uses ad hoc signatures for the app and worker. These let macOS check 
 
 Extract the ZIP for your processor and move Routesmith.app to Applications before launching it. Keep the worker inside the app. If macOS cannot verify the developer, review [Apple’s first-open guidance](https://support.apple.com/en-us/102445). For a verified download you trust, try opening it once, then choose **System Settings → Privacy & Security → Open Anyway** for Routesmith if macOS offers that option. Keep system protections enabled. Stop if the checksum fails or macOS reports damage or malware.
 
-## Prepare a candidate
+## Build locally
 
 `make package` creates a ZIP on Mac, a per-user NSIS installer on Windows or an amd64 Debian package on Linux. Artifacts go to `target/packages`. Publication requires both Mac ZIPs, the Windows installer and the Debian package to pass the hosted checks in the same run.
 
-On an Apple silicon Mac, `make candidate` checks the current [qualification](../crates/desktop/READINESS.md), then builds the app and its worker, signs them ad hoc and verifies the extracted archive. The ZIP and its local `.zip.sha256` file stay on the Mac. This requires no Apple account, certificate or submission to Apple. A local checksum helps detect file changes. Publication separately signs the checksum manifest.
+On Mac, `make package` builds the app and its worker, signs them ad hoc and verifies the extracted archive. No benchmark or migration assessment is required. The ZIP and its local `.zip.sha256` file stay on the Mac. This requires no Apple account, certificate or submission to Apple. A local checksum helps detect file changes. Publication separately signs the checksum manifest.
 
 ## Check an upgrade
 
-Use two trusted native archives. Verify the prior release as above and compare the candidate ZIP digest with the approved candidate record. With the [local checks](verification.md) built, run the following unattended check.
+Use two trusted native archives. Verify the prior release as above. Use the replacement ZIP from your local build or a verified release draft. With the [local checks](verification.md) built, run the following unattended check.
 
 ~~~sh
 python3 -B crates/desktop/bench/vault.py --upgrade "$PREVIOUS_ZIP" "$CANDIDATE_ZIP"
@@ -51,12 +51,31 @@ python3 -B crates/desktop/bench/vault.py --upgrade "$PREVIOUS_ZIP" "$CANDIDATE_Z
 
 The previous build saves a favorite in a disposable library. Its replacement opens the same profile at the same path, preserves the records, reverses the favorite and checks the result after restart. The test checks the worker handoff and exercises the candidate with a disposable Keychain, including a restricted session. A new build may require [fresh Keychain permission](guide.md#keychain-access-on-mac). Scheduled work must stop safely if access is unavailable.
 
-## Publication
+## Prepare a release
 
-The [release workflow](../.github/workflows/release.yml) has three operations. Supply the workspace version with a leading v for all three.
+1. Set the workspace version in `Cargo.toml` to `X.Y.Z` or `X.Y.Z-rc.N`. Run `cargo metadata --format-version 1 > /dev/null` to refresh `Cargo.lock`, review the diff and commit both files with nonempty `docs/releases/v<version>.md`. Run the [local checks](verification.md) and merge to `master`.
+2. On `edgard/routesmith`, choose **Actions → Release desktop → Run workflow** on `master`. Do not create a tag. Preflight checks the source, version, notes, tags, published releases and locked dependency resolution before allocating native runners. The final job also checks for unpublished drafts.
+3. Wait for the four [installer checks](verification.md#release-checks) and signed draft. **Temporary build artifacts are publicly accessible** in this repository for up to seven days. Use local builds for private testing.
 
-1. **verify** is the default. It runs package checks.
-2. **candidate** collects all four verified installers and records their SHA-256 digests in SHA256SUMS. It reports the SHA-256 of that manifest for approval and uploads the unchanged installers and manifest without creating a tag or GitHub release. **Artifacts of this public repository can be downloaded by others.** Use the local path above for a private build.
-3. **publish** requires separate approval, the successful candidate run ID, the verified SHA256SUMS manifest digest in lowercase and an existing matching tag on the same master commit. The job checks the run, repository, branch, workflow, commit and latest attempt. It verifies the manifest digest and recomputes all four installer hashes, signs the manifest with Sigstore using GitHub OIDC, compares the downloaded draft with the originals and rechecks the tag before publication. It never rebuilds or executes the candidate. If the artifact expires, prepare and verify a new candidate.
+For a runner outage, use **Re-run failed jobs**. Other successful installers from this run and commit remain valid. If an upload expired, is missing or fails integrity checks, rerun its platform job; rerun all jobs if needed. If a failure left an incomplete draft, inspect and discard that draft before retrying. Do not overwrite another draft or reuse a tag. For source fixes, merge the changes and dispatch a new run: it builds all four targets independently.
 
-Candidate preparation and publication require upstream master, matching release notes, current passing source-bound qualification and the protected desktop-release environment. Never move or reuse a release tag. Keep the workspace version, release notes and qualification together. Changing the version changes the binaries and requires fresh evidence.
+## Review and publish
+
+The [workflow](../.github/workflows/release.yml) stops after verifying the six draft assets. Open the **successful run's** draft link. Check the notes, `v` tag, four installer names and prerelease flag (`-rc.N` only). A draft can change after the job finishes. Download its four installers, `SHA256SUMS` and `SHA256SUMS.sigstore.json` into an empty directory.
+
+On the maintainer Mac, use the numeric draft ID and full commit SHA from the run summary. The tag does **not** need to exist yet. Do not substitute the current head of `master`.
+
+```sh
+set -eu
+DRAFT_ID='replace-with-draft-id'
+COMMIT='replace-with-full-run-sha'
+TARGET=$(gh api "repos/edgard/routesmith/releases/$DRAFT_ID" --jq 'select(.draft) | .target_commitish')
+test "$TARGET" = "${COMMIT:?Missing run commit}"
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/edgard/routesmith/.github/workflows/release.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-sha "$COMMIT" SHA256SUMS
+shasum -a 256 -c SHA256SUMS
+```
+
+Require four successful checks. If anything changed, failed or is missing, **do not publish**. Inspect and discard the affected draft before retrying. Otherwise click **Publish release** in GitHub Releases without changing the tag, target or assets. GitHub creates the tag at the reviewed commit. Never move or reuse a tag. After publication use [tag-based verification](#verify-a-download), including for prereleases.

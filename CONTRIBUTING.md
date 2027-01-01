@@ -25,6 +25,14 @@ Build Preview in its own Cargo invocation. It enables synthetic providers. Do no
 
 ## Scope of verification
 
-Use the [verification guide](docs/verification.md) and [release guide](docs/release.md). Local qualification runs only on Apple silicon. The CI matrix tries the connected build, package, headless tests and offline window on secondary platforms. Secondary checks are best effort on ordinary pushes and pull requests. A release requires passing checks and a verified installer on all four targets. Keep real credentials, profiles, exported tracks and live operations out of CI.
+Before merging code, run `make setup` for new dependencies, then `make check` and `make test` locally. For desktop, profile or packaging changes, also run `make verify-mac` on Apple silicon and the relevant [upgrade checks](docs/release.md#check-an-upgrade). See the [verification guide](docs/verification.md). Benchmarking is optional.
 
-Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.
+PRs check only Rust formatting and workspace manifests on Linux. A green check does not mean the app builds or passes tests. Documentation, OpenSpec, agent skills and `.gitignore` alone do not trigger it. Only a [manual release](docs/release.md) builds and verifies all four installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
+
+For workflow changes, run `actionlint` and `python3 -B -m unittest discover -s .github/scripts` with Python 3.11 or newer. The release tests use offline Cargo fixtures and simulated GitHub and signing operations. Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.
+
+## Weekly security scans
+
+[Weekly CodeQL](.github/workflows/codeql.yml) scans GitHub Actions, Python, Rust and Swift on Mondays at 04:23 UTC. The schedule applies on `master` only. GitHub's **default setup** also scans pushes and PRs even when its schedule says weekly.
+
+One-time owner action: when the workflow lands on `master`, go to **Settings → Advanced Security → CodeQL analysis** and switch from default to advanced setup. Disable default setup and use the committed workflow, not an additional generated workflow. Confirm default setup is off, a subsequent PR and push do not trigger CodeQL, and the next scheduled run reports all four languages under Security. If reverting, remove the scheduled workflow and re-enable default setup for the same languages.

@@ -1,212 +1,124 @@
 name: Release desktop
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Desktop version with v prefix. Publishing requires an existing tag on the selected commit.
-        required: true
-        type: string
-      operation:
-        description: Verify, prepare a candidate without releasing it, or publish a verified candidate
-        type: choice
-        required: true
-        default: verify
-        options: [verify, candidate, publish]
-      candidate_run:
-        description: Successful candidate workflow run ID (publish only)
-        type: string
-      candidate_sha256:
-        description: Verified SHA-256 of the candidate SHA256SUMS manifest (publish only)
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-release
   cancel-in-progress: false
 
+env:
+  RUSTUP_TOOLCHAIN: '1.100.1'
+  MACOSX_DEPLOYMENT_TARGET: '14.0'
+
 jobs:
-  plan:
+  preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Match the native workspace version
-        id: version
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - id: plan
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
-          OPERATION: ${{ inputs.operation }}
-          RUN: ${{ inputs.candidate_run }}
-          DIGEST: ${{ inputs.candidate_sha256 }}
-        run: |
-          python3 - <<'PYTHON'
-          import os, re, tomllib
-          from pathlib import Path
-          version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
-          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version):
-              raise SystemExit("Invalid desktop version")
-          tag = "v" + version
-          if os.environ["RELEASE_TAG"] != tag:
-              raise SystemExit("Tag must match the workspace version")
-          operation = os.environ["OPERATION"]
-          if operation not in {"verify", "candidate", "publish"}:
-              raise SystemExit("Unknown release operation")
-          if operation == "publish":
-              if not re.fullmatch(r"[1-9][0-9]*", os.environ["RUN"]) or not re.fullmatch(r"[0-9a-f]{64}", os.environ["DIGEST"]):
-                  raise SystemExit("Publication requires a candidate run ID and the verified manifest digest")
-          elif os.environ["RUN"] or os.environ["DIGEST"]:
-              raise SystemExit("Candidate inputs are only valid for publication")
-          if operation != "verify":
-              if os.environ["GITHUB_REPOSITORY"] != "edgard/routesmith" or os.environ["GITHUB_REF"] != "refs/heads/master":
-                  raise SystemExit("Prepare and publish candidates only from upstream master")
-              if not Path(f"docs/releases/{tag}.md").read_text().strip():
-                  raise SystemExit("Missing release notes")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              print(f"tag={tag}", file=out)
-              print("prerelease=" + str("-rc." in tag).lower(), file=out)
-          PYTHON
-      - name: Verify native qualification for this source
-        if: inputs.operation != 'verify'
-        run: python3 -B crates/desktop/bench/qualification.py crates/desktop/measurements/migration --release
-      - name: Require an existing tag on this commit before a publishing run
-        if: inputs.operation == 'publish'
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: test "$(git rev-parse --verify "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/scripts/release.py preflight
 
-  verify:
-    needs: plan
-    if: inputs.operation != 'publish'
-    uses: ./.github/workflows/package.yml
-
-  candidate:
-    needs: [plan, verify]
-    if: inputs.operation == 'candidate' && github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
-    environment: desktop-release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      actions: read
+  package:
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, target: arm64.zip}
+          - {os: macos-15-intel, target: x86_64.zip}
+          - {os: windows-2025, target: x64-setup.exe}
+          - {os: ubuntu-24.04, target: amd64.deb}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Fetch all four verified installers from this run
-        uses: actions/download-artifact@v8
+      - uses: actions/checkout@v6
         with:
-          pattern: Routesmith-native-*-${{ github.sha }}
-          merge-multiple: true
-          path: installers
-          digest-mismatch: error
-      - name: Record all installer digests and the manifest digest
-        working-directory: installers
-        env:
-          TAG: ${{ needs.plan.outputs.tag }}
+          persist-credentials: false
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
         run: |
-          set -euo pipefail
-          test "$(find . -mindepth 1 | wc -l)" -eq 4
-          packages=(Routesmith_"${TAG#v}"_{arm64.zip,x86_64.zip,x64-setup.exe,amd64.deb})
-          for file in "${packages[@]}"; do test -f "$file" && test ! -L "$file" || exit 1; done
-          sha256sum "${packages[@]}" | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
-          sha256sum SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libdbus-1-dev libfontconfig1-dev libwayland-dev \
+            libxkbcommon-x11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool
+      - name: Install NSIS and verify Windows task definitions offline
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          "${env:ProgramFiles(x86)}\NSIS" >> $env:GITHUB_PATH
+          $report = & ./crates/application/src/schedule/native/task.tests.ps1
+          $report | Write-Output
+          if ($report -notcontains 'Verified 35 Windows task definitions with no OS registration.') {
+            throw 'Incomplete Windows task definition checks.'
+          }
+      - name: Fetch locked dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          if [[ "$RUNNER_OS" == macOS ]]; then sh crates/desktop/bench/fetch-macos.sh; else cargo fetch --locked; fi
+      - name: Package and launch the installed app and worker
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: |
+          python3 -B crates/desktop/package.py
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 1600x1080x24' python3 -B .github/scripts/check-install.py
+          else
+            python3 -B .github/scripts/check-install.py
+          fi
+      - name: Check daily registration on the disposable Mac
+        if: matrix.target == 'arm64.zip'
+        env:
+          ROUTESMITH_SMOKE_HOST: ${{ runner.environment }}
+        run: |
+          cargo test --frozen --release -p routesmith-application --lib \
+            schedule::native::launchd::platform::hosted_launch_agent -- --ignored --exact --nocapture
       - uses: actions/upload-artifact@v7
         with:
-          name: Routesmith-distribution-${{ github.run_id }}-${{ github.run_attempt }}
-          path: installers/
+          name: installer-${{ github.run_id }}-${{ github.sha }}-${{ matrix.target }}
+          path: target/packages/Routesmith_${{ needs.preflight.outputs.version }}_${{ matrix.target }}
           if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
 
-  publish:
-    needs: plan
+  draft:
+    needs: [preflight, package]
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.operation == 'publish' &&
+      success() && needs.package.result == 'success' &&
       github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
-    environment: desktop-release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: desktop-release
     permissions:
       actions: read
       contents: write
       id-token: write
-    env:
-      TAG: ${{ needs.plan.outputs.tag }}
-      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
-      - name: Require a successful candidate run from this workflow and commit
-        id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.candidate_run }}
-        run: |
-          set -euo pipefail
-          attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
-            jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
-              select(.head_repository.full_name == $repo and .head_branch == "master" and
-                     .path == ".github/workflows/release.yml" and .event == "workflow_dispatch" and
-                     .head_sha == $sha and .conclusion == "success") | .run_attempt')
-          echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v8
+      - name: Fetch only the release helper at the dispatched commit
+        uses: actions/checkout@v6
         with:
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.candidate_run }}
-          name: Routesmith-distribution-${{ inputs.candidate_run }}-${{ steps.source.outputs.attempt }}
-          path: installers
-          digest-mismatch: error
-      - name: Verify the exact approved installers
-        env:
-          EXPECTED: ${{ inputs.candidate_sha256 }}
-        working-directory: installers
-        run: |
-          set -euo pipefail
-          test "$(find . -mindepth 1 | wc -l)" -eq 5
-          packages=(Routesmith_"${TAG#v}"_{arm64.zip,x86_64.zip,x64-setup.exe,amd64.deb})
-          for file in "${packages[@]}" SHA256SUMS; do test -f "$file" && test ! -L "$file" || exit 1; done
-          printf '%s  SHA256SUMS\n' "$EXPECTED" | sha256sum --strict --check -
-          sha256sum "${packages[@]}" | cmp - SHA256SUMS
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/release.py
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-      - name: Sign and verify the checksum manifest with GitHub OIDC
-        working-directory: installers
-        run: |
-          set -euo pipefail
-          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
-          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --certificate-github-workflow-sha "$GITHUB_SHA" SHA256SUMS
-      - name: Verify the draft assets before making the release public
+      - name: Verify installers, sign checksums and prepare a draft
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          verify_release_tag() {
-            local object id
-            object=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object)
-            if [[ $(jq -r .type <<< "$object") == tag ]]; then
-              id=$(jq -r .sha <<< "$object")
-              object=$(gh api "repos/$GH_REPO/git/tags/$id" --jq .object)
-            fi
-            jq -e --arg sha "$GITHUB_SHA" '.type == "commit" and .sha == $sha' <<< "$object" >/dev/null
-          }
-          verify_release_tag
-          # Read the reviewed notes at this exact commit without checking out
-          # or executing source code in the publishing job.
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GH_REPO/contents/docs/releases/$TAG.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
-          test -s "$RUNNER_TEMP/notes.md"
-          sed -i "s|](\\.\\./|](https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs/|g" "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" --verify-tag --draft --prerelease="$PRERELEASE" \
-            --title "Routesmith $TAG" --target "$GITHUB_SHA" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            installers/*.zip installers/*.exe installers/*.deb installers/SHA256SUMS installers/SHA256SUMS.sigstore.json
-          gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded"
-          diff --recursive --brief installers "$RUNNER_TEMP/uploaded"
-          verify_release_tag
-          if [[ "$PRERELEASE" == true ]]; then
-            gh release edit "$TAG" --verify-tag --draft=false --prerelease
-          else
-            gh release edit "$TAG" --verify-tag --draft=false --prerelease=false --latest
-          fi
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: python3 -B .github/scripts/release.py draft

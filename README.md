@@ -18,16 +18,16 @@ Building from source? See [Build and test](#build-and-test). Try the offline Pre
 
 ## Download
 
-[Download Routesmith 1.1.0](https://github.com/edgard/routesmith/releases/tag/v1.1.0) · [Release notes](docs/releases/v1.1.0.md)
+[Latest stable download and release notes](https://github.com/edgard/routesmith/releases/latest)
 
-Choose the installer for your computer and download both checksum files. [Verify the download and install](docs/release.md#verify-a-download) before opening the app.
+Choose the installer for your computer and download both checksum files from the same release. `<version>` is the release number without the leading `v`. [Verify the download and install](docs/release.md#verify-a-download) before opening the app.
 
 | Platform | File |
 | --- | --- |
-| macOS 14 or later, Apple silicon | `Routesmith_1.1.0_arm64.zip` |
-| macOS 14 or later, Intel | `Routesmith_1.1.0_x86_64.zip` |
-| Windows x64 | `Routesmith_1.1.0_x64-setup.exe` |
-| Ubuntu 24.04 amd64 | `Routesmith_1.1.0_amd64.deb` |
+| macOS 14 or later, Apple silicon | `Routesmith_<version>_arm64.zip` |
+| macOS 14 or later, Intel | `Routesmith_<version>_x86_64.zip` |
+| Windows x64 | `Routesmith_<version>_x64-setup.exe` |
+| Ubuntu 24.04 amd64 | `Routesmith_<version>_amd64.deb` |
 
 Mac builds use ad hoc signatures and may require [first-open approval](docs/release.md#install-on-mac).
 
