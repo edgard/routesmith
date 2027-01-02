@@ -112,12 +112,13 @@ release candidates. It checks the tagged commit, GitHub's attestations for
 all five assets, the signing workflow, all three installer checksums and each
 installer’s build provenance and SPDX inventory.
 
-Repeat the check from a checkout with Python 3.11+, GitHub CLI and Cosign.
-Use the published tag. Older releases such as `v1.2.0` lack immutable release
-attestations and require the individual signature check above.
+Repeat the read-only check from a checkout with Task, Python 3.11+, GitHub CLI
+and Cosign. Set `TAG` to the published tag, including its leading `v`.
+Older releases such as `v1.2.0` lack immutable release attestations and
+require the individual signature check above.
 
 ```sh
-python3 -B .github/scripts/release.py verify "$TAG"
+task release:verify TAG="$TAG"
 ```
 
 If GitHub's attestation is still pending, rerun the verification job later.
