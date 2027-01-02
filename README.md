@@ -45,6 +45,7 @@ On an Apple silicon Mac with [Task](https://taskfile.dev/installation/), Rust, X
 
 ```sh
 task setup
+task check
 task test
 task run
 ```
