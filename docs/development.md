@@ -1,12 +1,12 @@
 # Routesmith development
 
 Install [Task](https://taskfile.dev/installation/) (`brew install go-task` on macOS).
-Run `task setup` to cache dependencies and `task check` to reproduce the lightweight Linux PR checks. Use `task fmt` to format Rust, `task lint` for formatting and dependency checks, and `make check` and `task test` for full local coverage. The existing Make targets remain available.
+Run `task setup` to cache dependencies and `task check` to run the cross-platform Rust and release checks. Use `task fmt` to format Rust, `task lint` for formatting and dependency checks, and `make check` and `task test` for full local coverage. The existing Make targets remain available.
 Use `task --list` for the available commands.
 
 ## Run the app
 
-Use the Rust version set by `RUSTUP_TOOLCHAIN` in the [release workflow](../.github/workflows/release.yml) with rustfmt, Python 3, Make and Git. The reference Mac uses Apple silicon, macOS 26 or later, Xcode with the Metal toolchain, Swift and jq. Run `make setup` once to cache locked dependencies. The release executable needs none of these developer tools.
+Use the Rust version set by `RUSTUP_TOOLCHAIN` in the [release workflow](../.github/workflows/release.yml) with rustfmt, ShellCheck, Python 3, Make and Git. The reference Mac uses Apple silicon, macOS 26 or later, Xcode with the Metal toolchain, Swift and jq. Run `make setup` once to cache locked dependencies. The release executable needs none of these developer tools.
 
 | Command | Result |
 | --- | --- |
@@ -31,7 +31,7 @@ Build Preview in its own Cargo invocation. It enables synthetic providers. Do no
 
 Before merging code, run `make setup` for new dependencies, then `make check` and `make test` locally. For desktop, profile or packaging changes, also run `make verify-mac` on Apple silicon and the relevant [upgrade checks](release.md#check-an-upgrade). See the [verification guide](verification.md). Benchmarking is optional.
 
-Every PR runs Rust formatting, locked workspace dependency resolution, dependency review, domain library tests and offline release tests on Linux. Run `cargo test --locked -p routesmith-domain --lib` to reproduce the domain checks. Quality Gate combines these results with the title and workflow checks. Run the full application suite locally. Only a [manual release](release.md) builds and verifies all three installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
+Every PR runs ShellCheck, Rust formatting, locked workspace compilation, domain, adapter, application and worker tests (including synthetic integration fixtures), and offline release tests on Linux. CI reads the Rust version from the release workflow. Desktop or build input changes also run `cargo test --locked -p routesmith-native --lib`. Windows PowerShell checks the 35 scheduled task fixtures without registering a task. Quality Gate combines these results with the shared workflow, Renovate and dependency checks. Only a [manual release](release.md) builds and verifies all three installers. Keep real credentials, profiles, exported tracks and live operations out of CI.
 
 For workflow changes, run `python3 -B -m unittest discover -s .github/scripts` with Python 3.11 or newer and run the [workflow checks](https://github.com/edgard/.github/blob/master/CONTRIBUTING.md#check-workflows). The release tests use offline Cargo fixtures and simulated GitHub and signing operations. Use `openspec validate --all --strict --no-interactive` to check changes to the product specifications.
 

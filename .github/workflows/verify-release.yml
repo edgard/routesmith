@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: /.github/scripts/release.py
-      - uses: edgard/.github/.github/actions/setup-cosign@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
+      - uses: edgard/.github/.github/actions/setup-cosign@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
       - name: Verify immutable release and signed installers
         env:
           GH_TOKEN: ${{ github.token }}
