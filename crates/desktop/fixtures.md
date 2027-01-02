@@ -5,7 +5,7 @@ The native Preview calls [Desktop::open_preview](../application/src/synthetic/fi
 Run from the repository root with dependencies cached. The [fixture tests](../application/tests/fixtures.rs) verify the refreshed data after reopening SQLite. These timings exclude rendering.
 
 ~~~sh
-ROUTESMITH_PREVIEW_FIXTURE=overview make preview
+ROUTESMITH_PREVIEW_FIXTURE=overview task preview
 cargo test --release --frozen -p routesmith-application --features synthetic --test fixtures -- --ignored --exact large_libraries touring --test-threads=1
 ~~~
 

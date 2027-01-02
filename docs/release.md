@@ -55,11 +55,11 @@ For new releases, use an Apple silicon Mac with macOS 26 or later. Extract the a
 
 ## Build locally
 
-`make package` creates an arm64 ZIP on Apple silicon, a per-user NSIS installer on Windows or an amd64 Debian package on Linux. Artifacts go to `target/packages`. Publication requires the Apple silicon ZIP, the Windows installer and the Debian package to pass the hosted checks in the same run.
+`task package` creates an arm64 ZIP on Apple silicon, a per-user NSIS installer on Windows or an amd64 Debian package on Linux. Artifacts go to `target/packages`. Publication requires the Apple silicon ZIP, the Windows installer and the Debian package to pass the hosted checks in the same run.
 
 The Mac jobs use `macos-latest`. When raising the minimum macOS version, update `.cargo/config.toml`, `crates/desktop/Info.plist` and `Package.swift` together and verify the hosted runner can launch that version.
 
-On Mac, `make package` builds the app and its worker, signs them ad hoc and verifies the extracted archive. No benchmark or migration assessment is required. The ZIP and its local `.zip.sha256` file stay on the Mac. This requires no Apple account, certificate or submission to Apple. A local checksum helps detect file changes. Publication separately signs the checksum manifest.
+On Mac, `task package` builds the app and its worker, signs them ad hoc and verifies the extracted archive. No benchmark or migration assessment is required. The ZIP and its local `.zip.sha256` file stay on the Mac. This requires no Apple account, certificate or submission to Apple. A local checksum helps detect file changes. Publication separately signs the checksum manifest.
 
 ## Check an upgrade
 

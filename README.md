@@ -10,7 +10,7 @@ A native desktop library for planned Komoot rides. Search and organize routes, c
 2. Choose any optional services or go straight to **Open library**. AI helps name rides. Map headers and expanded maps use OpenStreetMap by default, sharing the visible area. You can turn it off here or on the map.
 3. Select a ride and choose **Update → Review before applying**. Inspect the proposed changes before saving. Use **History** to restore eligible edits.
 
-Building from source? See [Build and test](#build-and-test). Try the offline Preview with `make preview` to explore sample rides without an account.
+Building from source? See [Build and test](#build-and-test). Try the offline Preview with `task preview` to explore sample rides without an account.
 
 [User guide](docs/guide.md) · [Recovery](docs/recovery.md) · [Contributing](https://github.com/edgard/.github/blob/master/CONTRIBUTING.md) · [Security](https://github.com/edgard/.github/blob/master/SECURITY.md) · [Native verification](docs/verification.md)
 
@@ -41,15 +41,15 @@ New Mac releases require Apple silicon. For older packages, check the platform l
 
 ## Build and test
 
-On an Apple silicon Mac with Rust, Xcode and Metal tools installed, run the following from the repository root.
+On an Apple silicon Mac with [Task](https://taskfile.dev/installation/), Rust, Xcode and Metal tools installed, run the following from the repository root.
 
 ```sh
-make setup
-make test
-make run
+task setup
+task test
+task run
 ```
 
-**The default app opens the real desktop profile.** Use `make preview` to try the same interface with disposable sample data. See the [build guide](docs/development.md) for native packaging, OS dependencies and automated checks.
+**The default app opens the real desktop profile.** Use `task preview` to try the same interface with disposable sample data. See the [build guide](docs/development.md) for native packaging, OS dependencies and automated checks.
 
 For desktop changes, include the OS and architecture you tested. Use the offline sample for screenshots and reproduction steps.
 
