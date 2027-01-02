@@ -1,42 +1,105 @@
 ---
 version: '3'
+
+vars:
+  WINDOW_CHECK: --no-default-features --features window-check --bin routesmith-native-preview
+
 tasks:
   default:
     cmds: [task --list]
 
   setup:
-    desc: Cache locked dependencies
-    cmds: [make setup]
+    desc: Cache locked dependencies, including shader build dependencies on macOS
+    cmds:
+      - |
+        if [ "{{OS}}" = darwin ]; then
+          sh crates/desktop/bench/fetch-macos.sh
+        else
+          cargo fetch --locked
+        fi
+
   fmt:
     desc: Format Rust sources
     cmds: [cargo fmt --all]
+
   lint:
     desc: Check Rust formatting, desktop scripts and locked Linux dependencies
     cmds:
       - shellcheck crates/desktop/bench/*.sh crates/desktop/macos-bundle.sh
       - cargo fmt --all -- --check
       - cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
+
   test:
-    desc: Run the full local test suite
+    desc: Run the full local test suite in release mode
     cmds:
-      - make test
+      - cargo test --locked --release -p routesmith-native --lib
+      - cargo test --locked --release -p routesmith-worker
+      - cargo test --locked --release -p routesmith-application --lib
+      - >-
+        cargo test --locked --release -p routesmith-domain -p routesmith-adapters
+        -p routesmith-application --features synthetic --lib
+      - >-
+        cargo test --locked --release -p routesmith-application --features synthetic
+        --test desktop --test workflows --test mutations --test upgrade --test fixtures
+      - task: test:bench
       - task: test:release
+
+  test:bench:
+    desc: Test the desktop measurement and reporting tools
+    cmds: [python3 -B -m unittest discover -s crates/desktop/bench -p 'test_*.py']
+
   test:release:
     desc: Exercise release safeguards offline
     cmds: [python3 -B -m unittest discover -s .github/scripts]
+
   check:
-    desc: Compile the workspace and run synthetic and offline PR tests
+    desc: Check the workspace and window driver, then run synthetic and offline PR tests
     cmds:
       - task: lint
       - cargo check --locked --workspace
+      - cargo check --locked {{.WINDOW_CHECK}}
       - >-
         cargo test --locked -p routesmith-domain -p routesmith-adapters
         -p routesmith-application -p routesmith-worker
         --features routesmith-application/synthetic --lib --bins --tests
+      - task: test:bench
       - task: test:release
+
   build:
     desc: Build the release workspace
-    cmds: [make build]
+    cmds: [cargo build --locked --release --workspace]
+
+  run:
+    desc: Build the app and worker, then open the connected profile
+    cmds:
+      - task: build
+      - cargo run --locked --release --bin routesmith-native
+
+  preview:
+    desc: Open the offline sample with a disposable profile
+    cmds:
+      - cargo run --locked --release --no-default-features --features preview --bin routesmith-native-preview
+
+  smoke:
+    desc: Exercise the offline window and controls
+    cmds:
+      - cargo run --locked --release {{.WINDOW_CHECK}}
+
+  package:
+    desc: Build and verify the native package for this platform
+    cmds: [python3 -B crates/desktop/package.py]
+
+  verify-mac:
+    desc: Build, test and verify the native app on an unlocked Apple silicon Mac
+    cmds:
+      - task: build
+      - task: test
+      - sh crates/desktop/bench/verify-mac.sh
+
+  benchmark:
+    desc: Run desktop performance trials
+    cmds: [sh crates/desktop/bench/benchmark.sh]
+
   clean:
     desc: Remove Cargo build outputs
     cmds: [cargo clean]

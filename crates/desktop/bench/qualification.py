@@ -39,7 +39,7 @@ def decision(ratings, checks):
 
 def source_hashes():
     paths = command("git", "ls-files", "-co", "--exclude-standard", "--",
-                    "crates", "Cargo.toml", "Cargo.lock", ".cargo/config.toml", "Makefile", "LICENSE")
+                    "crates", "Cargo.toml", "Cargo.lock", ".cargo/config.toml", "Taskfile.yml", "LICENSE")
     return {name: digest(ROOT / name) for name in sorted(paths.splitlines())
             if "/measurements/" not in name and not name.endswith(".md") and (ROOT / name).is_file()}
 
