@@ -37,4 +37,6 @@ For workflow changes, run `python3 -B -m unittest discover -s .github/scripts` w
 
 ## Security scans
 
-[CodeQL](../.github/workflows/codeql.yml) scans GitHub Actions, Python and Rust on Linux and the three Swift probes on macOS. Pull requests targeting `master`, pushes to `master`, weekly scans and manual runs use the same languages so merge protection can compare the results. The [shared workflow](https://github.com/edgard/.github/blob/master/.github/workflows/analyze.yml) builds only the Swift probes. Run `swift build --arch arm64` to check them on Apple silicon. Keep GitHub default setup disabled while this workflow handles code scanning. CodeQL runs independently of Quality Gate.
+GitHub's [CodeQL default setup](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types) scans GitHub Actions, Python, Rust and Swift. GitHub builds the three Swift probes from the [root package](../Package.swift) on macOS. Run `swift build --arch arm64` to check them on Apple silicon. After package or toolchain changes, verify that the managed Swift job builds all three probes.
+
+CodeQL merge protection runs independently of Quality Gate. Confirm all four analyses on `master` and on same-repository pull requests. Default setup excludes pull requests from forks, so check the scan status before merging an outside contribution.
