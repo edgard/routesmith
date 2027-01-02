@@ -14,7 +14,7 @@ env:
 
 jobs:
   preflight:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -100,7 +100,7 @@ jobs:
     if: >-
       success() && needs.package.result == 'success' &&
       github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: desktop-release
     permissions:
