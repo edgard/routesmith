@@ -4,7 +4,7 @@
 
 ## Get started
 
-**The connected app can change your Komoot library.** Review can save selected titles, descriptions and supported stops. History can restore eligible fields. Removing an older exact duplicate is permanent. Use the [offline Preview](../CONTRIBUTING.md#run-the-app) for practice.
+**The connected app can change your Komoot library.** Review can save selected titles, descriptions and supported stops. History can restore eligible fields. Removing an older exact duplicate is permanent. Use the [offline Preview](development.md#run-the-app) for practice.
 
 1. **Connect Komoot** and sign in. The first read-only refresh loads your planned routes, including private and friends-only rides. It performs no maintenance or paid analysis. If a later refresh fails, the last complete library stays available with a retry action.
    After sign-in, Routesmith reads your routes from Komoot and opens Library. You can browse immediately. To configure optional features later, open **Settings → Connections → Service setup**. See [how to configure each service](#services-and-keys).
