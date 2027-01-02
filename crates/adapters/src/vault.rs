@@ -61,23 +61,27 @@ pub fn unattended() -> Result<(), String> {
     Ok(())
 }
 
+// v3 wrote both markers. v4 uses only service and username.
+#[cfg(any(target_os = "linux", test))]
+fn desktop_item(target: Option<&str>, application: Option<&str>) -> bool {
+    matches!(
+        (target, application),
+        (Some("default"), Some("rust-keyring")) | (None, None)
+    )
+}
+
 fn read_slot(slot: &str, _quiet: bool) -> Result<Option<String>, String> {
     #[cfg(target_os = "linux")]
     if _quiet || UNATTENDED.load(Ordering::SeqCst) {
-        // keyring's interactive search can request Unlock. Search for the
-        // exact desktop attributes and read only an already-unlocked item.
+        // The interactive path can request Unlock. Match keyring v4's
+        // service and username, then reject ambiguous or foreign items.
         use dbus_secret_service::{EncryptionType, SecretService};
         let service = SecretService::connect(EncryptionType::Dh).map_err(|_| LOCKED)?;
         let search = service
             .search_items(
-                [
-                    ("service", SERVICE),
-                    ("username", slot),
-                    ("target", "default"),
-                    ("application", "rust-keyring"),
-                ]
-                .into_iter()
-                .collect(),
+                [("service", SERVICE), ("username", slot)]
+                    .into_iter()
+                    .collect(),
             )
             .map_err(|_| LOCKED)?;
         if !search.locked.is_empty() || search.unlocked.len() > 1 {
@@ -86,6 +90,13 @@ fn read_slot(slot: &str, _quiet: bool) -> Result<Option<String>, String> {
         let Some(item) = search.unlocked.first() else {
             return Ok(None);
         };
+        let attributes = item.get_attributes().map_err(|_| LOCKED)?;
+        if !desktop_item(
+            attributes.get("target").map(String::as_str),
+            attributes.get("application").map(String::as_str),
+        ) {
+            return Err(LOCKED.into());
+        }
         let secret =
             String::from_utf8(item.get_secret().map_err(|_| LOCKED)?).map_err(|_| UNVERIFIED)?;
         return validate_secret(secret).map(Some);
@@ -373,15 +384,25 @@ mod tests {
     }
 
     #[test]
+    fn background_lookup_accepts_only_current_and_legacy_desktop_items() {
+        assert!(desktop_item(Some("default"), Some("rust-keyring")));
+        assert!(desktop_item(None, None));
+        assert!(!desktop_item(Some("other"), Some("rust-keyring")));
+        assert!(!desktop_item(Some("default"), Some("other")));
+        assert!(!desktop_item(Some("default"), None));
+        assert!(!desktop_item(None, Some("rust-keyring")));
+    }
+
+    #[test]
     fn keyring_errors_and_corrupt_entries_are_redacted_and_fail_closed() {
-        use keyring::mock::MockCredential;
-        // Exercise the same Entry implementation as production without
-        // changing the process-wide builder or opening a native vault.
-        let entry = Entry::new_with_credential(Box::<MockCredential>::default());
-        let mock = entry
-            .get_credential()
-            .downcast_ref::<MockCredential>()
-            .unwrap();
+        use keyring_core::{CredentialStore, mock};
+        use std::sync::Arc;
+        // Keep the mock local. Never install it as the process-wide store.
+        let store: Arc<CredentialStore> = mock::Store::new().unwrap();
+        let entry = Entry {
+            inner: keyring_core::Entry::new_in_store(&store, SERVICE, "test").unwrap(),
+        };
+        let mock = entry.inner.as_any().downcast_ref::<mock::Cred>().unwrap();
         let locked = || Error::NoStorageAccess("synthetic credential at private endpoint".into());
         assert!(entry.read().unwrap().is_none());
         replace(&entry, "synthetic").unwrap();
