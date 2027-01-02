@@ -14,7 +14,7 @@ env:
 
 jobs:
   preflight:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -36,6 +36,7 @@ jobs:
         include:
           - {os: macos-latest, target: arm64.zip}
           - {os: windows-2025, target: x64-setup.exe}
+          # Build on the oldest supported Ubuntu to preserve Debian package compatibility.
           - {os: ubuntu-24.04, target: amd64.deb}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -100,7 +101,7 @@ jobs:
     if: >-
       success() && needs.package.result == 'success' &&
       github.repository == 'edgard/routesmith' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: desktop-release
     permissions:
@@ -117,13 +118,13 @@ jobs:
           sparse-checkout: |
             /.github/scripts/release.py
             /Cargo.lock
-      - uses: edgard/.github/.github/actions/setup-cosign@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
+      - uses: edgard/.github/.github/actions/setup-cosign@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
       - name: Validate release files before attestation
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.preflight.outputs.version }}
         run: python3 -B .github/scripts/release.py prepare
-      - uses: edgard/.github/.github/actions/attest-release@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
+      - uses: edgard/.github/.github/actions/attest-release@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
         with:
           dependencies: Cargo.lock
           checksums: dist/SHA256SUMS

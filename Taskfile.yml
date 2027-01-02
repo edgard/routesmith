@@ -11,8 +11,9 @@ tasks:
     desc: Format Rust sources
     cmds: [cargo fmt --all]
   lint:
-    desc: Check formatting and locked dependency resolution for Linux
+    desc: Check Rust formatting, desktop scripts and locked Linux dependencies
     cmds:
+      - shellcheck crates/desktop/bench/*.sh crates/desktop/macos-bundle.sh
       - cargo fmt --all -- --check
       - cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
   test:
@@ -24,10 +25,14 @@ tasks:
     desc: Exercise release safeguards offline
     cmds: [python3 -B -m unittest discover -s .github/scripts]
   check:
-    desc: Run the lightweight PR suite
+    desc: Compile the workspace and run synthetic and offline PR tests
     cmds:
       - task: lint
-      - cargo test --locked -p routesmith-domain --lib
+      - cargo check --locked --workspace
+      - >-
+        cargo test --locked -p routesmith-domain -p routesmith-adapters
+        -p routesmith-application -p routesmith-worker
+        --features routesmith-application/synthetic --lib --bins --tests
       - task: test:release
   build:
     desc: Build the release workspace
