@@ -36,6 +36,7 @@ jobs:
         include:
           - {os: macos-latest, target: arm64.zip}
           - {os: windows-2025, target: x64-setup.exe}
+          # Build on the oldest supported Ubuntu to preserve Debian package compatibility.
           - {os: ubuntu-24.04, target: amd64.deb}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
