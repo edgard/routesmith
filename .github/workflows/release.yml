@@ -118,13 +118,13 @@ jobs:
           sparse-checkout: |
             /.github/scripts/release.py
             /Cargo.lock
-      - uses: edgard/.github/.github/actions/setup-cosign@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
+      - uses: edgard/.github/.github/actions/setup-cosign@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
       - name: Validate release files before attestation
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.preflight.outputs.version }}
         run: python3 -B .github/scripts/release.py prepare
-      - uses: edgard/.github/.github/actions/attest-release@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
+      - uses: edgard/.github/.github/actions/attest-release@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
         with:
           dependencies: Cargo.lock
           checksums: dist/SHA256SUMS

@@ -20,16 +20,53 @@ jobs:
   check:
     name: Rust checks and release tests
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install the release Rust toolchain and Linux build dependencies
+        run: |
+          version=$(awk -F"'" '/^  RUSTUP_TOOLCHAIN: / { print $2 }' .github/workflows/release.yml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          rustup toolchain install "$version" --profile minimal --component rustfmt --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libdbus-1-dev libfontconfig1-dev libwayland-dev \
+            libxkbcommon-x11-dev libxcb1-dev libvulkan1
+      - uses: edgard/.github/.github/actions/setup-task@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - run: task check
+      - name: Test the desktop library when its code or build inputs change
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- crates/desktop .cargo Cargo.lock Cargo.toml \
+            'crates/*/Cargo.toml' Taskfile.yml .github/workflows/ci.yml .github/workflows/release.yml; then
+            cargo test --locked -p routesmith-native --lib
+          fi
+
+  windows:
+    name: Windows task definitions
+    runs-on: windows-2025
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: edgard/.github/.github/actions/setup-task@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
-      - run: task check
+      - name: Verify all scheduler fixtures without registering tasks
+        shell: powershell
+        run: |
+          $report = & ./crates/application/src/schedule/native/task.tests.ps1
+          $report | Write-Output
+          if ($report -notcontains 'Verified 35 Windows task definitions with no OS registration.') {
+            throw 'Incomplete Windows task definition checks.'
+          }
 
   shared:
-    uses: edgard/.github/.github/workflows/pr-checks.yml@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
+    uses: edgard/.github/.github/workflows/pr-checks.yml@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
 
   quality-gate:
     name: Quality Gate
@@ -37,9 +74,10 @@ jobs:
     timeout-minutes: 5
     needs:
       - check
+      - windows
       - shared
     if: ${{ always() }}
     steps:
-      - uses: edgard/.github/.github/actions/quality-gate@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
+      - uses: edgard/.github/.github/actions/quality-gate@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
         with:
           results: ${{ toJSON(needs) }}
