@@ -1,11 +1,19 @@
 # Native desktop qualification on macOS
 
-Use the local Apple silicon Mac with an existing graphical session, 1× or 2× display, 1440 × 940 logical client area and existing window capture permission. Keep the preview in front for interaction and memory trials. Losing focus invalidates the run because GPUI throttles background frames and macOS can reclaim resident pages. The preflight records the current rate and scale. The app and recorder must agree on the scale, and all 34 trials must use one display mode. Restart the suite if either value changes. It does not prompt or change settings. Use a new output directory for each run. Retain rejected trials separately.
+Run from the repository root on an Apple silicon Mac with window capture
+permission. Use a fresh output directory and keep rejected trials separate.
+
+- Keep Preview in front at 1440 × 940 logical pixels. Losing focus can throttle
+  frames or change resident memory.
+- Use one display mode for all 34 trials. Preflight records the refresh rate and
+  scale (1× or 2×). The app and recorder must agree on scale. Restart the suite
+  if either setting changes.
 
 ~~~sh
 set -e
 b=crates/desktop/bench
-out=target/native-qualification
+mkdir -p target
+out=$(mktemp -d "$PWD/target/native-qualification.XXXXXXXX")
 sh "$b/build.sh"
 python3 -B "$b/test_report.py"
 python3 -uB "$b/run.py" --phase p2 "$out/p2"
@@ -14,7 +22,7 @@ python3 -uB "$b/resources.py" "$out/resources"
 python3 -B "$b/report.py" "$out/p2" --matched "$out/p3" "$out/resources"
 ~~~
 
-The last command replays the traces without starting a GUI. Run `python3 -B "$b/qualification.py" "$out"` to check the native limits and combine them with the evidence ratings in assessment.json when present. Bind an assessment to its candidate by recording the mapping returned by `qualification.evidence(Path(out))` under `sha256`. Replay checks the raw interaction and resource traces, build records and test logs against that assessment. The release check also compares the installed check revision and lockfile to the timing runs. Set out to crates/desktop/measurements/migration to replay the release evidence.
+The report command replays the traces without opening a window. Run `python3 -B "$b/qualification.py" "$out"` to check the native limits and combine them with the evidence ratings in assessment.json when present. Bind an assessment to its candidate by recording the mapping returned by `qualification.evidence(Path(out))` under `sha256`. Replay checks the raw interaction and resource traces, build records and test logs against that assessment. The release check also compares the installed check revision and lockfile to the timing runs. To replay the release evidence, set `out=crates/desktop/measurements/migration` before running the report and qualification commands.
 
 ## Launch and resource traces
 
