@@ -12,7 +12,7 @@ A native desktop library for planned Komoot rides. Search and organize routes, c
 
 Building from source? See [Build and test](#build-and-test). Try the offline Preview with `make preview` to explore sample rides without an account.
 
-[User guide](docs/guide.md) · [Recovery](docs/recovery.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Native verification](docs/verification.md)
+[User guide](docs/guide.md) · [Recovery](docs/recovery.md) · [Contributing](https://github.com/edgard/.github/blob/master/CONTRIBUTING.md) · [Security](https://github.com/edgard/.github/blob/master/SECURITY.md) · [Native verification](docs/verification.md)
 
 ![Routesmith Library with the offline sample rides](docs/screenshots/library.png)
 
@@ -49,9 +49,16 @@ make test
 make run
 ```
 
-**The default app opens the real desktop profile.** Use `make preview` to try the same interface with disposable sample data. See the [build guide](CONTRIBUTING.md) for native packaging, OS dependencies and automated checks.
+**The default app opens the real desktop profile.** Use `make preview` to try the same interface with disposable sample data. See the [build guide](docs/development.md) for native packaging, OS dependencies and automated checks.
+
+For desktop changes, include the OS and architecture you tested. Use the offline sample for screenshots and reproduction steps.
 
 ## Privacy and recovery
+
+[Report a vulnerability privately](https://github.com/edgard/routesmith/security/advisories/new).
+Use the offline Preview with sample rides when possible. Remove account
+details, tokens, private profile data and precise locations. Check screenshots
+and route files for identifying landmarks or coordinates.
 
 Komoot owns the planned tracks. Downloads are a cache. Local organization and the recovery journal belong to your profile. Credentials use OS secure storage. Read [Services, privacy and cost](docs/guide.md#services-privacy-and-cost) before enabling providers and [Recovery](docs/recovery.md) before replacing the app or deleting local data.
 

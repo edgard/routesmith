@@ -123,7 +123,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.preflight.outputs.version }}
         run: python3 -B .github/scripts/release.py prepare
-      - uses: edgard/.github/.github/actions/attest-release@b1674931983a53bc6115d69407801f4a087d8391 # master
+      - uses: edgard/.github/.github/actions/attest-release@f4fd5a9836e980e373717308b35cecd604b7f7ca # master
         with:
           dependencies: Cargo.lock
           checksums: dist/SHA256SUMS
