@@ -2,8 +2,15 @@
 
 [Build commands](../../docs/development.md) · [User guide](../../docs/guide.md) · [Native readiness](READINESS.md) · [Scenario coverage](parity.md)
 
-The workspace runs [the connected entry point](src/main.rs) by default. It opens the installed desktop profile, shows Welcome if no rider is connected, and presents recovery options when records cannot be read. The separate [worker](../worker) runs beside the installed executable. The app and worker share a writer lock. The connected Mac app also raises its existing window on subsequent launches.
+Run these commands from the workspace root.
 
-[Preview](src/preview.rs) is a development binary with a disposable store and simulated services. Run it from the root with `task preview`. See [fixtures](fixtures.md), [native checks](bench/README.md) and [recovery tests](recovery.md).
+- `task preview` starts [Preview](src/preview.rs) with disposable data and simulated services.
+  See [fixtures](fixtures.md) and [native checks](bench/README.md).
+- `task run` opens the [connected app](src/main.rs) with your installed profile.
+  It shows Welcome on first use and offers [recovery](recovery.md) for unreadable records.
+  On macOS, launching again brings the existing window forward.
 
-The shipping app requires the connected feature. Preview and window checks use `--no-default-features`. Cargo unit tests use the disposable service even when started from the default workspace. Use separate invocations for each service configuration so synthetic provider features never reach the packaged worker.
+The app and its [worker](../worker) share a writer lock. Package them together
+with the connected feature. Build Preview and window checks separately with
+`--no-default-features` so synthetic providers stay out of the packaged worker.
+Unit tests use disposable services even in the default workspace.
