@@ -223,7 +223,7 @@ fn provider_slot(account: &str, provider: &str, endpoint: &str) -> Result<String
         return Err(INVALID.into());
     }
     let digest = Sha256::digest(url.as_str().as_bytes());
-    Ok(format!("{provider}/{account}/{digest:x}"))
+    Ok(format!("{provider}/{account}/{}", hex::encode(digest)))
 }
 
 fn provider_entry(account: &str, provider: &str, endpoint: &str) -> Result<Entry, String> {

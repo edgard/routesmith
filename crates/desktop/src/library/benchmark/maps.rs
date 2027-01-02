@@ -171,9 +171,9 @@ pub(super) async fn areas(handle: AnyWindowHandle, view: &Entity<Library>, cx: &
                     })
                     .collect();
                 assert_eq!(ids.len(), count);
-                let hash = Sha256::digest(serde_json::to_vec(&ids).unwrap());
+                let hash = hex::encode(Sha256::digest(serde_json::to_vec(&ids).unwrap()));
                 println!(
-                    "P2 AREA {seq} {dispatch:.3} {checked:.3} {count} {tenths} {ascent} {hash:x}"
+                    "P2 AREA {seq} {dispatch:.3} {checked:.3} {count} {tenths} {ascent} {hash}"
                 );
             })
             .unwrap();

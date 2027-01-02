@@ -195,7 +195,7 @@ impl Desktop {
             &org,
             Utc::now().timestamp_millis(),
         )?;
-        let mut hash = Sha256::new();
+        let mut hash = digest_io::IoWrapper(Sha256::new());
         serde_json::to_writer(
             &mut hash,
             &(
@@ -212,7 +212,7 @@ impl Desktop {
             ),
         )
         .map_err(|_| "Invalid library data.")?;
-        let version = format!("{:x}", hash.finalize());
+        let version = hex::encode(hash.0.finalize());
         if self.store.read_account()?.as_ref() != Some(&account) {
             return Err(STALE.into());
         }

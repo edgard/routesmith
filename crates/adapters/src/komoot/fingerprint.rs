@@ -55,9 +55,9 @@ impl Serialize for Stable<'_> {
 }
 
 fn digest(value: Stable<'_>) -> Result<sha2::digest::Output<Sha256>, String> {
-    let mut hash = Sha256::new();
+    let mut hash = digest_io::IoWrapper(Sha256::new());
     serde_json::to_writer(&mut hash, &value).map_err(|_| UNVERIFIED)?;
-    Ok(hash.finalize())
+    Ok(hash.0.finalize())
 }
 
 pub(super) fn metadata(document: &Value) -> Result<[u8; 32], String> {
@@ -69,10 +69,10 @@ pub(super) fn metadata(document: &Value) -> Result<[u8; 32], String> {
 
 pub(super) fn timeline(timeline: &Value) -> Result<String, String> {
     let hash = digest(Stable(timeline, Scope::Nested))?;
-    Ok(format!("{hash:x}"))
+    Ok(hex::encode(hash))
 }
 
 pub(super) fn editable(body: &Value) -> Result<String, String> {
     let hash = digest(Stable(body, Scope::Tour))?;
-    Ok(format!("{hash:x}"))
+    Ok(hex::encode(hash))
 }
